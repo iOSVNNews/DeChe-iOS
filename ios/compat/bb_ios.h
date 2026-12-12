@@ -31,6 +31,20 @@ void tick(SDL_Window *win);
 // Called every frame while a game is shown: enables pinch zoom.
 void game_frame();
 
+// Draw the on-screen touch buttons (call while a game is shown, inside the ImGui frame).
+void overlay();
+
+// Screen rectangles of the game's top and bottom bars (logical px), so a drag
+// that starts on them is not taken as a camera pan.
+void hud_rects(int tx, int ty, int tw, int th, int bx, int by, int bw, int bh);
+
+// Next pending button action, 0 if none:
+// 1 idle villagers, 2 town center, 3 army, 4 deselect, 5 pause, 6 build menu,
+// 7 centre the camera on the town center (sent at game start).
+int take_action();
+// Report whether an action could be carried out (7 is retried for a while).
+void action_done(int action, bool ok);
+
 // Camera pan requested by a two-finger drag since the last call (logical px).
 void take_pan(float &dx, float &dy);
 

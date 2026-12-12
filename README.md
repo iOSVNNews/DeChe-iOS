@@ -2,7 +2,7 @@
 
 Đế Chế (Age of Empires 1 / Rise of Rome) trên iPhone/iPad, dựa trên engine viết lại mã nguồn mở của Folkert van Verseveld ([folkertvanverseveld/aoe](https://github.com/folkertvanverseveld/aoe), Apache-2.0).
 
-> **Trạng thái của engine gốc:** gameplay còn rất cơ bản. Nút "Single Player → Start Game" chưa làm. Muốn chơi thì vào **Multiplayer → host game**, nhập tên, bấm Claim, tăng số người chơi, tích "I'm Ready" rồi bấm Start Game. Máy chỉ biết đi lấy tài nguyên.
+> **Trạng thái của engine gốc:** gameplay còn rất cơ bản, máy chỉ biết đi lấy tài nguyên. Chơi một mình: **Single Player → Random Map → Start Game**, app tự tạo trận và thêm máy.
 
 ## Cài đặt
 
@@ -24,11 +24,14 @@ Font gốc của game (không bắt buộc): chép `COPRGTB.TTF`, `COPRGTL.TTF`,
 
 | Thao tác | Tác dụng |
 |---|---|
-| Chạm | Click chuột trái: chọn quân, bấm nút |
-| Giữ khoảng 0,4 giây | Click chuột phải: ra lệnh đi, đánh, khai thác |
-| Kéo 1 ngón | Khoanh chọn nhiều quân |
+| Chạm vào lính / nhà của mình | Chọn |
+| Chạm chỗ khác khi đang chọn lính | Ra lệnh: đi, đánh, khai thác, xây |
+| Kéo 1 ngón | Cuộn bản đồ |
+| Giữ 1 ngón rồi kéo | Khoanh chọn nhiều quân |
 | Kéo 2 ngón | Cuộn bản đồ |
-| Chụm / tách 2 ngón (trong trận) | Thu nhỏ / phóng to |
+| Chụm / tách 2 ngón | Thu nhỏ / phóng to |
+| Nút tròn bên phải | Nông dân rảnh, Chọn quân, Nhà chính, Bỏ chọn |
+| Nút II góc trái | Tạm dừng |
 | Chạm ô chữ | Hiện bàn phím (tên người chơi, chat) |
 
 ## Cách hoạt động

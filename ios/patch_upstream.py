@@ -196,6 +196,193 @@ PATCHES = [
     ('game/src/engine/ci_file.c',
      '#else\n\tif ((options & CI_AUTO_CASE) && str_is_mixed_case(path)) {\n',
      '#else\n#ifdef BB_IOS\n\treturn bb_ci_open(f, path, options, flags, mode);\n#endif\n\tif ((options & CI_AUTO_CASE) && str_is_mixed_case(path)) {\n'),
+    # ---------------------------------------------------------------- mobile game feel
+    # Single Player > Start Game really starts a local game (upstream: TODO).
+    ('game/src/engine.hpp',
+     '\tvoid start_singleplayer_game();\n',
+     '\tvoid start_singleplayer_game();\npublic:\n\tvoid bb_quick_game();\n\tvoid bb_quick_tick();\nprivate:\n\tint bb_quick_stage = 0;\n\tunsigned bb_quick_frames = 0;\n'),
+    ('game/src/engine/menu.cpp',
+     '\tcase SingleplayerHostButtonIdx::settings:\n\tcase SingleplayerHostButtonIdx::start_game:\n\t\tbreak;\n',
+     '\tcase SingleplayerHostButtonIdx::settings:\n\t\tbreak;\n'
+     '\tcase SingleplayerHostButtonIdx::start_game:\n'
+     '#ifdef BB_IOS\n\t\tsp_player_count = sp_player_ui_count + 1;\n\t\teng->bb_quick_game();\n#endif\n'
+     '\t\tbreak;\n'),
+    # Smart tap: with own units selected, tapping the ground / an enemy / a
+    # resource / own building gives an order (like a right click) instead of
+    # changing the selection. Tapping one of your own units selects it.
+    ('game/src/ui.hpp',
+     '\tvoid mouse_right_process();\n',
+     '\tvoid mouse_right_process();\n\tvoid command_at(float mx, float my);\n'),
+    ('game/src/ui/cache.cpp',
+     '\t} else {\n\t\tcollect(this->selected, io.MousePos.x, io.MousePos.y);\n\t}\n',
+     '\t} else {\n'
+     '#ifdef BB_IOS\n'
+     '\t\t{\n'
+     '\t\t\tstd::vector<IdPoolRef> hit;\n'
+     '\t\t\tcollect(hit, io.MousePos.x, io.MousePos.y);\n'
+     '\t\t\tEntity *he = hit.empty() ? nullptr : e->gv.try_get(hit.front());\n'
+     '\t\t\tbool own_unit_hit = he && he->playerid == player_index() && !is_building(he->type) && !is_resource(he->type);\n'
+     '\t\t\tbool own_units_selected = false;\n'
+     '\t\t\tfor (IdPoolRef r : this->selected) {\n'
+     '\t\t\t\tEntity *se = e->gv.try_get(r);\n'
+     '\t\t\t\tif (se && se->playerid == player_index() && !is_building(se->type) && !is_resource(se->type)) { own_units_selected = true; break; }\n'
+     '\t\t\t}\n'
+     '\t\t\tif (own_units_selected && !own_unit_hit) {\n'
+     '\t\t\t\tcommand_at(io.MousePos.x, io.MousePos.y);\n'
+     '\t\t\t\treturn;\n'
+     '\t\t\t}\n'
+     '\t\t}\n'
+     '#endif\n'
+     '\t\tcollect(this->selected, io.MousePos.x, io.MousePos.y);\n\t}\n'),
+    ('game/src/ui/cache.cpp',
+     '\tif (!(io.MouseDown[1] && io.MouseDownDuration[1] <= 0.0f))\n\t\treturn;\n\n\tif (selected.empty())\n\t\treturn;\n',
+     '\tif (!(io.MouseDown[1] && io.MouseDownDuration[1] <= 0.0f))\n\t\treturn;\n\n'
+     '\tcommand_at(io.MousePos.x, io.MousePos.y);\n}\n\n'
+     'void UICache::command_at(float mx, float my) {\n'
+     '\tif (selected.empty())\n\t\treturn;\n'),
+    ('game/src/ui/cache.cpp',
+     '\tfloat mx = io.MousePos.x, my = io.MousePos.y;\n\n\t//printf("right click at',
+     '\t//printf("right click at'),
+    # On-screen touch buttons during a game.
+    ('game/src/engine.cpp',
+     '\t\tui.show_world();\n\t\tui.show_multiplayer_game();\n\t\tbreak;\n',
+     '\t\tui.show_world();\n\t\tui.show_multiplayer_game();\n#ifdef BB_IOS\n\t\tbb::overlay();\n#endif\n\t\tbreak;\n'),
+    ('game/src/ui/game.cpp',
+     '#include "../engine.hpp"\n\nnamespace aoe {\n',
+     '#include "../engine.hpp"\n#ifdef BB_IOS\n#include "bb_ios.h"\n#endif\n\nnamespace aoe {\n'),
+    ('game/src/ui/game.cpp',
+     '\tgmb_bottom.h = menubar_h;\n',
+     '\tgmb_bottom.h = menubar_h;\n'
+     '#ifdef BB_IOS\n\tbb::hud_rects(gmb_top.x, gmb_top.y, gmb_top.w, gmb_top.h, gmb_bottom.x, gmb_bottom.y, gmb_bottom.w, gmb_bottom.h);\n#endif\n'),
+    # Button actions: idle villagers, town center, army, deselect (+ camera focus).
+    ('game/src/ui.hpp',
+     '\tbool find_idle_villager(unsigned playerid);\n',
+     '\tbool find_idle_villager(unsigned playerid);\n\tbool bb_action(int action);\n'),
+    ('game/src/ui/cache.cpp',
+     'void UICache::mouse_right_process() {\n',
+     '#ifdef BB_IOS\n'
+     'bool UICache::bb_action(int action) {\n'
+     '\tif (action == 4) { selected.clear(); build_menu = -1; return true; }\n'
+     '\tstd::vector<IdPoolRef> pick;\n'
+     '\tconst Entity *focus = nullptr;\n'
+     '\tfor (const Entity &ent : e->gv.entities) {\n'
+     '\t\tif (ent.playerid != player_index() || !ent.is_alive() || is_resource(ent.type))\n\t\t\tcontinue;\n'
+     '\t\tbool take = false;\n'
+     '\t\tswitch (action) {\n'
+     '\t\tcase 1: take = is_worker(ent.type) && ent.state == EntityState::alive; break;\n'
+     '\t\tcase 2: case 7: take = ent.is_type(EntityType::town_center); break;\n'
+     '\t\tcase 3: take = !is_building(ent.type) && !is_worker(ent.type); break;\n'
+     '\t\t}\n'
+     '\t\tif (!take)\n\t\t\tcontinue;\n'
+     '\t\tif (!focus)\n\t\t\tfocus = &ent;\n'
+     '\t\tpick.emplace_back(ent.ref);\n'
+     '\t\tif (action == 2 || action == 7)\n\t\t\tbreak;\n'
+     '\t}\n'
+     '\tif (!focus) {\n\t\tif (action != 7)\n\t\t\te->sfx.play_sfx(SfxId::invalid_select);\n\t\treturn false;\n\t}\n'
+     '\tif (action != 7) {\n'
+     '\t\tselected = pick;\n'
+     '\t\tbuild_menu = -1;\n'
+     '\t\te->sfx.play_sfx(action == 2 ? SfxId::towncenter : SfxId::villager_random);\n'
+     '\t}\n'
+     '\t// centre the camera on it\n'
+     '\tImGuiViewport *vp = ImGui::GetMainViewport();\n'
+     '\tint h = e->gv.t.h_at((int)focus->x, (int)focus->y);\n'
+     '\tImVec2 p(e->tilepos(focus->x, focus->y, left, top, h));\n'
+     '\te->cam_x += p.x - (vp->WorkPos.x + vp->WorkSize.x / 2);\n'
+     '\te->cam_y += p.y - (vp->WorkPos.y + vp->WorkSize.y / 2);\n'
+     '\treturn true;\n'
+     '}\n'
+     '#endif\n\n'
+     'void UICache::mouse_right_process() {\n'),
+    ('game/src/engine.cpp',
+     '\t{\n\t\tbb::game_frame();\n',
+     '\t{\n\t\tbb::game_frame();\n'
+     '\t\tint act = bb::take_action();\n'
+     '\t\tif (act == 5)\n\t\t\tkbp_game(GameKey::toggle_pause);\n'
+     '\t\telse if (act == 6)\n\t\t\tkbp_game(GameKey::open_buildmenu);\n'
+     '\t\telse if (act)\n\t\t\tbb::action_done(act, ui.bb_action(act));\n'),
+    # Vietnamese letters in the UI font.
+    ('game/src/engine/font.cpp',
+     '\t\tfnt = a->AddFontFromMemoryTTF(blob, fsize, size, &cfg);\n',
+     '#ifdef BB_IOS\n\t\tfnt = a->AddFontFromMemoryTTF(blob, fsize, size, &cfg, a->GetGlyphRangesVietnamese());\n#else\n'
+     '\t\tfnt = a->AddFontFromMemoryTTF(blob, fsize, size, &cfg);\n#endif\n'),
+    # Skip the setup screen once the game data is found.
+    ('game/src/engine.cpp',
+     '\t\t\tset_game_data();\n\t\t\tif (cfg.autostart)\n',
+     '\t\t\tset_game_data();\n#ifdef BB_IOS\n\t\t\tcfg.autostart = true;\n#endif\n\t\t\tif (cfg.autostart)\n'),
+    # The local single-player client upstream is a stub (no world updates), so
+    # "Start Game" hosts a private game on this phone and fills it with
+    # computer players automatically: claim slot 1, ready, start.
+    ('game/src/engine.cpp',
+     'void Engine::start_singleplayer_game() {\n',
+     '#ifdef BB_IOS\n'
+     'void Engine::bb_quick_game() {\n'
+     '\tif (bb_quick_stage)\n\t\treturn;\n'
+     '\tif (username.find_first_not_of(" \\t") == std::string::npos)\n\t\tusername = "Player";\n'
+     '\tconnection_mode = 0;\n'
+     '\tstart_server(connection_port);\n'
+     '\tbb_quick_stage = 1;\n'
+     '\tbb_quick_frames = 0;\n'
+     '}\n\n'
+     'void Engine::bb_quick_tick() {\n'
+     '\tif (!bb_quick_stage)\n\t\treturn;\n'
+     '\tif (menu_state == MenuState::multiplayer_game || ++bb_quick_frames > 900) {\n'
+     '\t\tbb_quick_stage = 0;\n\t\treturn;\n\t}\n'
+     '\tIClient *c = client.get();\n'
+     '\tif (menu_state != MenuState::multiplayer_host || !c || !c->connected() || !server.get())\n\t\treturn;\n'
+     '\tScenarioSettings &scn = cv.scn;\n'
+     '\tswitch (bb_quick_stage) {\n'
+     '\tcase 1: {\n'
+     '\t\tunsigned n = std::max(2u, std::min<unsigned>(sp_player_ui_count, MAX_PLAYERS - 1)) + 1;\n'
+     '\t\tc->send_players_resize(n);\n'
+     '\t\tscn.players.resize(n);\n'
+     '\t\tc->claim_player(1);\n'
+     '\t\tbb_quick_stage = 2;\n'
+     '\t\tbb_quick_frames = 0;\n'
+     '\t\tbreak;\n'
+     '\t}\n'
+     '\tcase 2: {\n'
+     '\t\tauto it = scn.owners.find(cv.me);\n'
+     '\t\tif ((it == scn.owners.end() || it->second != 1) && bb_quick_frames < 120)\n\t\t\tbreak;\n'
+     '\t\tmultiplayer_ready = true;\n'
+     '\t\tc->send_ready(true);\n'
+     '\t\tbb_quick_stage = 3;\n'
+     '\t\tbb_quick_frames = 0;\n'
+     '\t\tbreak;\n'
+     '\t}\n'
+     '\tcase 3:\n'
+     '\t\tif (bb_quick_frames < 15)\n\t\t\tbreak;\n'
+     '\t\tc->send_start_game();\n'
+     '\t\tbb_quick_stage = 4;\n'
+     '\t\tbb_quick_frames = 0;\n'
+     '\t\tbreak;\n'
+     '\tcase 4:\n'
+     '\t\t// retry once if nothing happened\n'
+     '\t\tif (bb_quick_frames == 180)\n\t\t\tc->send_start_game();\n'
+     '\t\tbreak;\n'
+     '\t}\n'
+     '}\n'
+     '#endif\n\n'
+     'void Engine::start_singleplayer_game() {\n'),
+    ('game/src/engine.cpp',
+     '\tif (menu_state != next_menu_state)\n\t\tgoto_menu(next_menu_state);\n\n\tIClient *c = client.get();\n',
+     '\tif (menu_state != next_menu_state)\n\t\tgoto_menu(next_menu_state);\n\n'
+     '#ifdef BB_IOS\n\tbb_quick_tick();\n#endif\n'
+     '\tIClient *c = client.get();\n'),
+    # Pixel-exact sprites: linear filtering blends tile edges with the
+    # transparent pixels around them, which shows up as a dark grid on the map.
+    ('game/src/engine/tileset.cpp',
+     '\t\tglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);\n\t\tglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);\n',
+     '#ifdef BB_IOS\n'
+     '\t\tglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);\n\t\tglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);\n'
+     '#else\n'
+     '\t\tglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);\n\t\tglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);\n'
+     '#endif\n'),
+    # Hosting again right after a game must not fail with "address in use".
+    ('game/src/net/net.hpp',
+     '\tvoid bind(uint16_t port) { bind("0.0.0.0", port); }\n',
+     '#ifdef BB_IOS\n\tvoid bind(uint16_t port) { bind("0.0.0.0", port, true); }\n#else\n'
+     '\tvoid bind(uint16_t port) { bind("0.0.0.0", port); }\n#endif\n'),
 ]
 
 
