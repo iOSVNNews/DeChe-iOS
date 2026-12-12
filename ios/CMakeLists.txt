@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(NOT PATCHED)
-	message(FATAL_ERROR "set -DPATCHED=<dir made by patch_upstream.py>")
+	set(PATCHED ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
 endif()
 
 set(COMPAT ${CMAKE_CURRENT_SOURCE_DIR}/compat)
