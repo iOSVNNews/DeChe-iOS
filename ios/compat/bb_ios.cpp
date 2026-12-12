@@ -221,7 +221,28 @@ void frame(SDL_Window *win) {
 		st.TouchExtraPadding = ImVec2(6, 6);
 		st.ScrollbarSize = std::max(st.ScrollbarSize, 20.0f);
 		st.GrabMinSize = std::max(st.GrabMinSize, 18.0f);
-		st.FramePadding.y = std::max(st.FramePadding.y, 6.0f);
+		st.FramePadding = ImVec2(std::max(st.FramePadding.x, 10.0f), std::max(st.FramePadding.y, 7.0f));
+		st.ItemSpacing = ImVec2(std::max(st.ItemSpacing.x, 10.0f), std::max(st.ItemSpacing.y, 8.0f));
+		st.FrameRounding = st.GrabRounding = 6.0f;
+		st.WindowRounding = st.PopupRounding = st.ChildRounding = 8.0f;
+		st.FrameBorderSize = 1.0f;
+		// Bronze and gold, like the game's own art, with clear contrast for touch.
+		ImVec4 *c = st.Colors;
+		c[ImGuiCol_Button]           = ImVec4(0.44f, 0.29f, 0.11f, 0.95f);
+		c[ImGuiCol_ButtonHovered]    = ImVec4(0.60f, 0.41f, 0.16f, 1.00f);
+		c[ImGuiCol_ButtonActive]     = ImVec4(0.80f, 0.58f, 0.22f, 1.00f);
+		c[ImGuiCol_FrameBg]          = ImVec4(0.18f, 0.12f, 0.06f, 0.90f);
+		c[ImGuiCol_FrameBgHovered]   = ImVec4(0.28f, 0.19f, 0.09f, 0.95f);
+		c[ImGuiCol_FrameBgActive]    = ImVec4(0.36f, 0.25f, 0.11f, 1.00f);
+		c[ImGuiCol_Header]           = ImVec4(0.44f, 0.29f, 0.11f, 0.85f);
+		c[ImGuiCol_HeaderHovered]    = ImVec4(0.60f, 0.41f, 0.16f, 0.95f);
+		c[ImGuiCol_HeaderActive]     = ImVec4(0.80f, 0.58f, 0.22f, 1.00f);
+		c[ImGuiCol_Border]           = ImVec4(0.90f, 0.75f, 0.45f, 0.55f);
+		c[ImGuiCol_CheckMark]        = ImVec4(1.00f, 0.85f, 0.40f, 1.00f);
+		c[ImGuiCol_SliderGrab]       = ImVec4(0.95f, 0.75f, 0.35f, 1.00f);
+		c[ImGuiCol_SliderGrabActive] = ImVec4(1.00f, 0.88f, 0.50f, 1.00f);
+		c[ImGuiCol_PopupBg]          = ImVec4(0.14f, 0.10f, 0.05f, 0.96f);
+		c[ImGuiCol_Text]             = ImVec4(1.00f, 0.95f, 0.84f, 1.00f);
 		styled = true;
 	}
 	// Show the on-screen keyboard while a text box is focused.
@@ -516,19 +537,84 @@ void hud_rects(int tx, int ty, int tw, int th, int bx, int by, int bw, int bh) {
 	g_hud_bottom = Rect{(float)bx, (float)by, (float)bw, (float)bh};
 }
 
-static void round_button(ImDrawList *dl, const char *l1, const char *l2, ImVec2 c, float r, ImU32 tint, bool held) {
-	dl->AddCircleFilled(c, r, held ? IM_COL32(255, 230, 150, 235) : IM_COL32(20, 16, 10, 205), 32);
-	dl->AddCircle(c, r, tint, 32, 2.5f);
-	ImFont *f = ImGui::GetFont();
-	float fs = ImGui::GetFontSize() * 0.95f;
-	ImU32 col = held ? IM_COL32(30, 20, 0, 255) : IM_COL32(255, 245, 220, 255);
-	ImVec2 s1 = f->CalcTextSizeA(fs, 1e9f, 0, l1);
-	if (l2 && *l2) {
-		ImVec2 s2 = f->CalcTextSizeA(fs, 1e9f, 0, l2);
-		dl->AddText(f, fs, ImVec2(c.x - s1.x / 2, c.y - s1.y), col, l1);
-		dl->AddText(f, fs, ImVec2(c.x - s2.x / 2, c.y), col, l2);
-	} else {
-		dl->AddText(f, fs, ImVec2(c.x - s1.x / 2, c.y - s1.y / 2), col, l1);
+enum class Icon { villager, army, home, none, pause };
+
+static ImU32 scale_rgb(ImU32 c, float f, int alpha = -1) {
+	int r = (int)std::min(255.0f, ((c >> IM_COL32_R_SHIFT) & 255) * f);
+	int g = (int)std::min(255.0f, ((c >> IM_COL32_G_SHIFT) & 255) * f);
+	int b = (int)std::min(255.0f, ((c >> IM_COL32_B_SHIFT) & 255) * f);
+	int a = alpha >= 0 ? alpha : (int)((c >> IM_COL32_A_SHIFT) & 255);
+	return IM_COL32(r, g, b, a);
+}
+
+static void draw_icon(ImDrawList *dl, Icon icon, ImVec2 c, float r, ImU32 col) {
+	const float t = std::max(2.0f, r * 0.13f);  // stroke width
+	switch (icon) {
+	case Icon::villager: {  // a worker with a hammer
+		dl->AddCircleFilled(ImVec2(c.x - r * 0.12f, c.y - r * 0.38f), r * 0.17f, col, 16);
+		dl->AddQuadFilled(ImVec2(c.x - r * 0.40f, c.y + r * 0.42f), ImVec2(c.x - r * 0.30f, c.y - r * 0.15f),
+		                  ImVec2(c.x + r * 0.06f, c.y - r * 0.15f), ImVec2(c.x + r * 0.16f, c.y + r * 0.42f), col);
+		dl->AddLine(ImVec2(c.x + r * 0.08f, c.y - r * 0.05f), ImVec2(c.x + r * 0.42f, c.y - r * 0.40f), col, t * 0.8f);
+		dl->AddRectFilled(ImVec2(c.x + r * 0.28f, c.y - r * 0.58f), ImVec2(c.x + r * 0.56f, c.y - r * 0.36f), col, r * 0.04f);
+		break;
+	}
+	case Icon::army: {  // two crossed swords
+		for (int sgn = -1; sgn <= 1; sgn += 2) {
+			ImVec2 h(c.x - sgn * r * 0.48f, c.y + r * 0.48f), tip(c.x + sgn * r * 0.50f, c.y - r * 0.50f);
+			ImVec2 d(tip.x - h.x, tip.y - h.y);
+			float len = std::sqrt(d.x * d.x + d.y * d.y);
+			d.x /= len; d.y /= len;
+			ImVec2 n(-d.y, d.x);
+			ImVec2 g(h.x + d.x * r * 0.30f, h.y + d.y * r * 0.30f);
+			// blade (tapered), guard, grip, pommel
+			dl->AddTriangleFilled(ImVec2(g.x + n.x * t * 0.6f, g.y + n.y * t * 0.6f), ImVec2(g.x - n.x * t * 0.6f, g.y - n.y * t * 0.6f), tip, col);
+			dl->AddLine(ImVec2(g.x + n.x * r * 0.22f, g.y + n.y * r * 0.22f), ImVec2(g.x - n.x * r * 0.22f, g.y - n.y * r * 0.22f), col, t);
+			dl->AddLine(h, g, col, t * 0.9f);
+			dl->AddCircleFilled(h, t * 0.8f, col, 12);
+		}
+		break;
+	}
+	case Icon::home: {  // house
+		dl->AddTriangleFilled(ImVec2(c.x, c.y - r * 0.55f), ImVec2(c.x - r * 0.55f, c.y - r * 0.02f),
+		                      ImVec2(c.x + r * 0.55f, c.y - r * 0.02f), col);
+		dl->AddRectFilled(ImVec2(c.x - r * 0.38f, c.y - r * 0.04f), ImVec2(c.x + r * 0.38f, c.y + r * 0.48f), col);
+		dl->AddRectFilled(ImVec2(c.x - r * 0.10f, c.y + r * 0.14f), ImVec2(c.x + r * 0.10f, c.y + r * 0.48f), IM_COL32(40, 28, 14, 255));
+		break;
+	}
+	case Icon::none: {  // X
+		float k = r * 0.38f;
+		dl->AddLine(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), col, t * 1.2f);
+		dl->AddLine(ImVec2(c.x - k, c.y + k), ImVec2(c.x + k, c.y - k), col, t * 1.2f);
+		break;
+	}
+	case Icon::pause: {
+		float w = r * 0.18f, h = r * 0.42f;
+		dl->AddRectFilled(ImVec2(c.x - w * 2.0f, c.y - h), ImVec2(c.x - w * 0.6f, c.y + h), col, w * 0.3f);
+		dl->AddRectFilled(ImVec2(c.x + w * 0.6f, c.y - h), ImVec2(c.x + w * 2.0f, c.y + h), col, w * 0.3f);
+		break;
+	}
+	}
+}
+
+// A round game button: dark bronze disc, coloured ring, icon, label underneath.
+static void round_button(ImDrawList *dl, Icon icon, const char *label, ImVec2 c, float r, ImU32 tint, bool held) {
+	const float k = held ? 0.92f : 1.0f;  // pressed buttons shrink a little
+	const float rr = r * k;
+	dl->AddCircleFilled(ImVec2(c.x + r * 0.06f, c.y + r * 0.10f), rr * 1.04f, IM_COL32(0, 0, 0, 110), 40);  // shadow
+	dl->AddCircleFilled(c, rr, held ? scale_rgb(tint, 0.55f, 245) : IM_COL32(52, 38, 22, 235), 40);
+	dl->AddCircleFilled(ImVec2(c.x, c.y - rr * 0.18f), rr * 0.78f, held ? scale_rgb(tint, 0.70f, 120) : IM_COL32(92, 70, 42, 120), 40);  // soft highlight
+	dl->AddCircle(c, rr, IM_COL32(230, 196, 120, 255), 40, std::max(2.0f, r * 0.07f));                 // gold rim
+	dl->AddCircle(c, rr - std::max(3.0f, r * 0.12f), tint, 40, std::max(2.0f, r * 0.09f));           // colour ring
+	draw_icon(dl, icon, c, rr * 0.82f, held ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 244, 214, 255));
+	if (label && *label) {
+		ImFont *f = ImGui::GetFont();
+		float fs = std::max(ImGui::GetFontSize(), r * 0.55f);
+		ImVec2 ts = f->CalcTextSizeA(fs, 1e9f, 0, label);
+		ImVec2 p(c.x - ts.x / 2, c.y + r + r * 0.12f);
+		dl->AddRectFilled(ImVec2(p.x - 6, p.y - 1), ImVec2(p.x + ts.x + 6, p.y + ts.y + 1), IM_COL32(0, 0, 0, 170), (ts.y + 2) / 2);
+		dl->AddText(f, fs, ImVec2(p.x + 1, p.y + 1), IM_COL32(0, 0, 0, 255), label);
+		dl->AddText(f, fs, p, IM_COL32(255, 238, 190, 255), label);
+		dl->AddText(f, fs, ImVec2(p.x + 0.6f, p.y), IM_COL32(255, 238, 190, 255), label);  // a touch bolder
 	}
 }
 
@@ -536,7 +622,7 @@ void overlay() {
 	ImGuiIO &io = ImGui::GetIO();
 	const float W = io.DisplaySize.x, H = io.DisplaySize.y;
 	// The buttons keep the same size on screen whatever the zoom.
-	const float r = 30.0f * (H / 600.0f);
+	const float u = H / 600.0f;
 	const float top = g_hud_top.h > 0 ? g_hud_top.y + g_hud_top.h : 0;
 	const float bottom = g_hud_bottom.h > 0 ? g_hud_bottom.y : H;
 
@@ -546,33 +632,35 @@ void overlay() {
 	std::vector<Rect> rects;
 	std::vector<Button> buttons;
 
-	struct Btn { const char *id, *l1, *l2; int action; ImU32 tint; };
-	auto add = [&](const char *l1, const char *l2, ImVec2 c, float rr, ImU32 tint, int action) {
+	auto add = [&](Icon icon, const char *label, ImVec2 c, float rr, ImU32 tint, int action) {
 		int idx = (int)buttons.size();
-		round_button(dl, l1, l2, c, rr, tint, g_mode == Mode::button && g_pressed == idx);
-		Rect hit{c.x - rr - 4, c.y - rr - 4, 2 * rr + 8, 2 * rr + 8};
+		round_button(dl, icon, label, c, rr, tint, g_mode == Mode::button && g_pressed == idx);
+		float lab = label ? rr * 0.7f : 0;
+		Rect hit{c.x - rr - 6, c.y - rr - 6, 2 * rr + 12, 2 * rr + 12 + lab};
 		buttons.push_back(Button{hit, action});
 		rects.push_back(hit);
 	};
+	struct Btn { Icon icon; const char *label; int action; ImU32 tint; };
 	static const Btn right[] = {
-		{"##idle", "N\xC3\xB4ng d\xC3\xA2n", "r\xE1\xBA\xA3nh", 1, IM_COL32(120, 220, 120, 255)},
-		{"##army", "Ch\xE1\xBB\x8Dn", "qu\xC3\xA2n", 3, IM_COL32(230, 110, 90, 255)},
-		{"##home", "Nh\xC3\xA0", "ch\xC3\xADnh", 2, IM_COL32(120, 170, 240, 255)},
-		{"##none", "B\xE1\xBB\x8F", "ch\xE1\xBB\x8Dn", 4, IM_COL32(200, 200, 200, 255)},
+		{Icon::villager, "N\xC3\xB4ng d\xC3\xA2n r\xE1\xBA\xA3nh", 1, IM_COL32(110, 215, 110, 255)},
+		{Icon::army, "Ch\xE1\xBB\x8Dn qu\xC3\xA2n", 3, IM_COL32(235, 95, 75, 255)},
+		{Icon::home, "Nh\xC3\xA0 ch\xC3\xADnh", 2, IM_COL32(95, 160, 245, 255)},
+		{Icon::none, "B\xE1\xBB\x8F ch\xE1\xBB\x8Dn", 4, IM_COL32(190, 190, 190, 255)},
 	};
-	const float gap = 10.0f * (H / 600.0f);
-	float avail = bottom - top;
-	float step = std::min(2 * r + gap, avail / 4.0f);
-	float x = W - r - gap;
-	float y = top + (avail - step * 4) / 2 + step / 2;
+	const float gap = 8.0f * u;
+	float avail = bottom - top - 2 * gap;
+	float r = std::min(32.0f * u, avail / 4.0f / 2.7f);
+	float step = avail / 4.0f;
+	float x = W - std::max(r, 52.0f * u) - gap;
+	float y = top + gap + step / 2 - r * 0.3f;
 	for (const Btn &b : right) {
-		add(b.l1, b.l2, ImVec2(x, y), std::min(r, step / 2 - 2), b.tint, b.action);
+		add(b.icon, b.label, ImVec2(x, y), r, b.tint, b.action);
 		y += step;
 	}
 	// Pause, top left under the bar.
 	{
-		ImVec2 c(gap + r * 0.8f, top + gap + r * 0.8f);
-		add("II", nullptr, c, r * 0.8f, IM_COL32(240, 200, 90, 255), 5);
+		float pr = 24.0f * u;
+		add(Icon::pause, nullptr, ImVec2(gap + pr + 4 * u, top + gap + pr + 4 * u), pr, IM_COL32(240, 200, 90, 255), 5);
 	}
 
 	// Long-press feedback: a ring where the selection box starts.
@@ -589,7 +677,7 @@ void overlay() {
 		};
 		float a = since > 7500 ? (9000 - since) / 1500.0f : 1.0f;
 		float lh = ImGui::GetTextLineHeightWithSpacing();
-		float ty = top + gap + 2 * r;
+		float ty = top + gap + 60.0f * u;
 		float bw = 0;
 		for (const char *t : tips) bw = std::max(bw, ImGui::CalcTextSize(t).x);
 		float bx = (W - bw) / 2;

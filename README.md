@@ -18,7 +18,7 @@
 
 Repo không có dữ liệu game, bạn phải dùng bản game của chính mình. Bản Definitive Edition trên Steam không dùng được.
 
-Font gốc của game (không bắt buộc): chép `COPRGTB.TTF`, `COPRGTL.TTF`, `ARIAL.TTF` vào thư mục `Fonts`. Nếu không có, app dùng font DejaVu đi kèm.
+Chữ trong game dùng font Open Sans (đi kèm app, đủ dấu tiếng Việt).
 
 ## Điều khiển cảm ứng
 
@@ -42,4 +42,4 @@ Font gốc của game (không bắt buộc): chép `COPRGTB.TTF`, `COPRGTL.TTF`,
 
 ## Giấy phép
 
-Engine gốc: Apache-2.0 (Folkert van Verseveld). Phần iOS trong repo này: Apache-2.0. Font DejaVu: xem `ios/fonts/LICENSE-DejaVu.txt`. Age of Empires là thương hiệu của Microsoft; repo này không chứa dữ liệu game.
+Engine gốc: Apache-2.0 (Folkert van Verseveld). Phần iOS trong repo này: Apache-2.0. Font Open Sans: SIL Open Font License, xem `ios/fonts/LICENSE-OpenSans.txt`. Age of Empires là thương hiệu của Microsoft; repo này không chứa dữ liệu game.

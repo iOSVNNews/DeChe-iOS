@@ -91,9 +91,9 @@ PATCHES = [
     ('game/src/engine/font.cpp',
      '#elif defined(__APPLE__)\n\t#define FONT_DIR "/System/Library/Fonts/"\n',
      '#elif defined(BB_IOS)\n'
-     '\tarial.load(io.Fonts, bb::font("ARIAL.TTF", "DejaVuSans.ttf").c_str());\n'
-     '\tcopper.load(io.Fonts, bb::font("COPRGTB.TTF", "DejaVuSerif-Bold.ttf").c_str());\n'
-     '\tcopper2.load(io.Fonts, bb::font("COPRGTL.TTF", "DejaVuSerif.ttf").c_str());\n'
+     '\tarial.load(io.Fonts, bb::font("OpenSans-SemiBold.ttf", "OpenSans-SemiBold.ttf").c_str());\n'
+     '\tcopper.load(io.Fonts, bb::font("OpenSans-Bold.ttf", "OpenSans-Bold.ttf").c_str());\n'
+     '\tcopper2.load(io.Fonts, bb::font("OpenSans-SemiBold.ttf", "OpenSans-SemiBold.ttf").c_str());\n'
      '#elif defined(__APPLE__)\n\t#define FONT_DIR "/System/Library/Fonts/"\n'),
     ('game/src/engine/font.cpp',
      'namespace aoe {\n\nFontCache fnt;\n',

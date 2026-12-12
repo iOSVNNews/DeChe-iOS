@@ -68,9 +68,9 @@ endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	set(FONTS
-		${CMAKE_CURRENT_SOURCE_DIR}/fonts/DejaVuSans.ttf
-		${CMAKE_CURRENT_SOURCE_DIR}/fonts/DejaVuSerif.ttf
-		${CMAKE_CURRENT_SOURCE_DIR}/fonts/DejaVuSerif-Bold.ttf)
+		${CMAKE_CURRENT_SOURCE_DIR}/fonts/OpenSans-Regular.ttf
+		${CMAKE_CURRENT_SOURCE_DIR}/fonts/OpenSans-SemiBold.ttf
+		${CMAKE_CURRENT_SOURCE_DIR}/fonts/OpenSans-Bold.ttf)
 	set(ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/Assets.xcassets)
 	set_source_files_properties(${FONTS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/fonts)
 	set_source_files_properties(${ASSETS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
