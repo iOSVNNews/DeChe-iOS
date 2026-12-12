@@ -15,6 +15,22 @@ PlayerSetting::PlayerSetting(const std::string &name, int civ, unsigned team, Re
 	: name(name), color(0), civ(civ), team(team), res(res)
 	, active(false), type(PlayerType::human) {}
 
+const std::string &PlayerSetting::civilization() const {
+	static const std::string none;
+	return (unsigned)civ < old_lang.civ_names.size() ? old_lang.civ_names[civ] : none;
+}
+
+Resources PlayerSetting::cost(EntityType type) const {
+	Resources result = entity_info.at((unsigned)type).cost;
+	if (type == EntityType::villager) {
+		if (civilization() == "Shang") result.food = 35;
+		else if (civilization() == "Palmyran") result.food = 75;
+	}
+	if (type == EntityType::barracks && civilization() == "Roman")
+		result.wood = result.wood * 85 / 100;
+	return result;
+}
+
 void sp_game_settings_randomize() {
 	unsigned civs = old_lang.civ_names.size();
 

@@ -44,6 +44,14 @@ class GameplayTest {
 	}
 public:
 	static void run() {
+		old_lang.civ_names = {"Shang","Palmyran","Roman"};
+		PlayerSetting variant;
+		require(variant.cost(EntityType::villager).food == 35, "Shang villager cost");
+		variant.civ = 1;
+		require(variant.cost(EntityType::villager).food == 75, "Palmyran villager cost");
+		variant.civ = 2;
+		require(variant.cost(EntityType::barracks).wood == 106, "Roman construction cost");
+		old_lang.civ_names.clear();
 		Resources invalid(-5, 200000, 50, -1);
 		invalid.clamp();
 		require(invalid.wood == 0 && invalid.food == 99999 && invalid.gold == 50 && invalid.stone == 0, "Resource clamp");

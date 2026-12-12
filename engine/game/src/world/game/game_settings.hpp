@@ -35,6 +35,8 @@ public:
 	bool active;
 	PlayerType type;
 
+	const std::string &civilization() const;
+	Resources cost(EntityType type) const;
 	PlayerSetting();
 	PlayerSetting(const std::string &name, int civ, unsigned team, Resources res);
 	PlayerSetting(const PlayerSetting&) = default;

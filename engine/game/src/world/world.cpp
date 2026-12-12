@@ -138,15 +138,16 @@ void WorldView::collect(unsigned player, const Resources &res) {
 	Player &p = w.players.at(player);
 	p.res += res;
 	// Keep the fractional 25% per age even when deposits arrive one at a time.
-	auto bonus = [&](int amount, int &credit, int &stock) {
-		credit += amount * (p.development.age - 1);
-		stock += credit / 4;
-		credit %= 4;
+	const auto &civ = p.init.civilization();
+	auto bonus = [&](int amount, int &credit, int &stock, bool specialty) {
+		credit += amount * (5 * (p.development.age - 1) + (specialty || civ == "Palmyran" ? 4 : 0));
+		stock += credit / 20;
+		credit %= 20;
 	};
-	bonus(res.wood, p.yield_credit.wood, p.res.wood);
-	bonus(res.food, p.yield_credit.food, p.res.food);
-	bonus(res.gold, p.yield_credit.gold, p.res.gold);
-	bonus(res.stone, p.yield_credit.stone, p.res.stone);
+	bonus(res.wood, p.yield_credit.wood, p.res.wood, civ == "Phoenician");
+	bonus(res.food, p.yield_credit.food, p.res.food, false);
+	bonus(res.gold, p.yield_credit.gold, p.res.gold, civ == "Egyptian");
+	bonus(res.stone, p.yield_credit.stone, p.res.stone, civ == "Babylonian");
 	p.res.clamp();
 	w.resources_out.emplace(player);
 }
@@ -897,7 +898,7 @@ bool World::queue_unit(Entity &building, EntityType type) {
 	if ((unsigned)type >= entity_info.size() || !building.task_train_unit(type))
 		return false;
 	Player &owner = players.at(building.playerid);
-	const Resources &cost = entity_info.at((unsigned)type).cost;
+	Resources cost = owner.init.cost(type);
 	TrainQueue &q = train_queues[building.ref];
 	if (q.units.size() >= 5 || !owner.res.can_afford(cost))
 		return false;
@@ -954,8 +955,8 @@ void World::task_build(Entity &worker, IdPoolRef src, EntityType type, int x, in
 		return;
 	}
 
-	Resources cost = entity_info.at((unsigned)type).cost;
 	Player &p = players.at(worker.playerid);
+	Resources cost = p.init.cost(type);
 
 	if (!p.res.can_afford(cost))
 		return;

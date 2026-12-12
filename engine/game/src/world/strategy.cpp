@@ -23,7 +23,7 @@ Entity *World::nearest_enemy(const Entity &unit, float radius) {
 }
 
 bool World::ai_build(Entity &worker, EntityType type, int x, int y) {
-	if (!players.at(worker.playerid).res.can_afford(entity_info.at((unsigned)type).cost)) return false;
+	if (!players.at(worker.playerid).res.can_afford(players.at(worker.playerid).init.cost(type))) return false;
 	for (int radius = 4; radius <= 14; ++radius) {
 		for (int dy = -radius; dy <= radius; ++dy) {
 			for (int dx = -radius; dx <= radius; ++dx) {

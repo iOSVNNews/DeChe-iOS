@@ -110,8 +110,8 @@ void Engine::show_mobile_home() {
 	ImGui::SetNextWindowPos(ImVec2(origin.x + W / 2, origin.y + H / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSize(ImVec2(std::min(742 * u, W - 50), 0));
 	ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(W - 50, H - 40 * u));
+	ImGui::PushFont(fnt.copper.fnt);
 	if (ImGui::BeginPopupModal("Cài đặt##home", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
-		FontGuard fg(fnt.copper);
 		auto save = [&]() { cfg.game_dir = game_dir; cfg.autostart = assets_good; cfg.save("config.ini"); };
 		auto choices = [&](const char *title, const char **labels, int n, int value) {
 			ImGui::PushID(title);
@@ -196,6 +196,7 @@ void Engine::show_mobile_home() {
 		if (ImGui::Button("Đóng", ImVec2(-1, 52 * u))) ImGui::CloseCurrentPopup();
 		ImGui::EndPopup();
 	}
+	ImGui::PopFont();
 	ImGui::PopStyleVar(2);
 	ImGui::PopStyleColor();
 	ImGui::End();

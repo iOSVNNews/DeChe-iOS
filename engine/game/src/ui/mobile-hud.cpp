@@ -195,8 +195,8 @@ void UICache::show_mobile_hud() {
 			float factor = std::min(58*u/icon.bnds.h, (w-8*u)/icon.bnds.w);
 			image(icon, x+(w-icon.bnds.w*factor)/2, y+5*u, factor);
 			centered(x,y+64*u,w,22*u,choice.name,18,ivory);
-			centered(x,y+86*u,w,20*u,std::to_string(data.cost.wood)+" gỗ",16,
-				p.res.can_afford(data.cost) ? gold : IM_COL32(255,138,105,255));
+			centered(x,y+86*u,w,20*u,std::to_string(p.init.cost(choice.type).wood)+" gỗ",16,
+				p.res.can_afford(p.init.cost(choice.type)) ? gold : IM_COL32(255,138,105,255));
 		}
 		key(4,0,bb::clear,"Bỏ chọn");
 		break;
@@ -224,7 +224,7 @@ void UICache::show_mobile_hud() {
 			}
 			if (producer) {
 				ET recruit = town ? ET::villager : ET::melee1;
-				card(0,town ? bb::train_worker : bb::train_soldier,recruit,town ? "Xin dân" : "Xin lính","50 thực",p.res.food>=50);
+				card(0,town ? bb::train_worker : bb::train_soldier,recruit,town ? "Xin dân" : "Xin lính",std::to_string(p.init.cost(recruit).food)+" thực",p.res.can_afford(p.init.cost(recruit)));
 				auto q = host ? host->production(ent->ref) : ProductionStatus{};
 				float x=start+2*cell,w=2*cell-8*u;
 				centered(x,row+4*u,w,26*u,"Hàng đợi   "+std::to_string(q.queued)+"/5",18,gold);

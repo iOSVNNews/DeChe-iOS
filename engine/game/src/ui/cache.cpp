@@ -316,7 +316,7 @@ bool UICache::bb_action(int action) {
 			return notify(gear ? "Đã yêu cầu nâng trang bị" : "Đã yêu cầu lên đời", true);
 		}
 		EntityType train = soldier ? EntityType::melee1 : EntityType::villager;
-		if (!res.can_afford(entity_info.at((unsigned)train).cost)) return notify("Cần 50 thực");
+		if (!res.can_afford(e->gv.players[player_index()].init.cost(train))) return notify("Chưa đủ thực");
 		if (server && server->production(b->ref).queued >= 5) return notify("Hàng đợi đã đầy");
 		e->client->entity_train(b->ref, train);
 		selected = {b->ref};
@@ -333,7 +333,7 @@ bool UICache::bb_action(int action) {
 		EntityType type = action == bb::house ? EntityType::house : action == bb::barracks ? EntityType::barracks :
 			action == bb::granary ? EntityType::granary : EntityType::storage_pit;
 		mobile_panel = bb::build_menu;
-		if (!res.can_afford(entity_info.at((unsigned)type).cost)) return notify("Chưa đủ gỗ để xây");
+		if (!res.can_afford(e->gv.players[player_index()].init.cost(type))) return notify("Chưa đủ gỗ để xây");
 		place_type = (int)type;
 		return true;
 	}
