@@ -28,7 +28,7 @@ set(SOURCES
 	${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp
 	${IMGUI}/imgui_widgets.cpp ${IMGUI}/imgui_demo.cpp
 	${IMGUI}/backends/imgui_impl_sdl2.cpp ${IMGUI}/backends/imgui_impl_opengl3.cpp
-	${COMPAT}/bb_epoll.cpp ${COMPAT}/bb_ios.cpp ${COMPAT}/bb_data.cpp
+	${COMPAT}/bb_epoll.cpp ${COMPAT}/bb_ios.cpp ${COMPAT}/bb_data.cpp ${COMPAT}/bb_smoke.cpp
 )
 if(BB_GAMEPLAY_TESTS)
 	list(REMOVE_ITEM SOURCES ${GAME}/main.cpp)
@@ -147,6 +147,9 @@ if(BB_GAMEPLAY_TESTS)
 endif()
 
 target_compile_definitions(DeChe PRIVATE ${DEFINES})
+if(BB_DATA_SHA256)
+	target_compile_definitions(DeChe PRIVATE BB_DATA_VERSION="${BB_DATA_SHA256}")
+endif()
 target_include_directories(DeChe PRIVATE
 	${COMPAT}
 	${GAME}/src/core ${GAME}/src/external

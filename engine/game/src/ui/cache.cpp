@@ -191,6 +191,53 @@ void UICache::mouse_left_process() {
 #ifdef BB_IOS
 bool UICache::bb_action(int action) {
 	if (action == 4) { selected.clear(); build_menu = -1; place_type = -1; return true; }
+	if (action >= 8 && action <= 13) {
+		const Entity *worker = nullptr, *building = nullptr;
+		EntityType train = action == 8 ? EntityType::villager : EntityType::melee1;
+		EntityType producer = action == 8 ? EntityType::town_center : EntityType::barracks;
+		for (IdPoolRef ref : selected) {
+			Entity *unit = e->gv.try_get(ref);
+			if (unit && unit->playerid == player_index() && unit->is_alive() && is_worker(unit->type)) { worker = unit; break; }
+		}
+		for (const Entity &unit : e->gv.entities) {
+			if (unit.playerid != player_index() || !unit.is_alive()) continue;
+			if (!worker && is_worker(unit.type)) worker = &unit;
+			if (!building && unit.type == producer && !unit.is_constructing()) building = &unit;
+		}
+		if (action <= 9) {
+			if (!building || !e->gv.players.at(player_index()).res.can_afford(entity_info.at((unsigned)train).cost)) {
+				e->sfx.play_sfx(SfxId::invalid_select);
+				return false;
+			}
+			e->client->entity_train(building->ref, train);
+			e->sfx.play_sfx(SfxId::hud_click);
+			return true;
+		}
+		if (!worker) { e->sfx.play_sfx(SfxId::invalid_select); return false; }
+		selected = {worker->ref};
+		build_menu = -1;
+		if (action <= 11) {
+			EntityType type = action == 10 ? EntityType::house : EntityType::barracks;
+			if (!e->gv.players.at(player_index()).res.can_afford(entity_info.at((unsigned)type).cost)) {
+				e->sfx.play_sfx(SfxId::invalid_select);
+				return false;
+			}
+			place_type = (int)type;
+			e->add_chat_text("Chạm ô trống trên bản đồ để đặt nhà.");
+			return true;
+		}
+		const Entity *resource = nullptr;
+		float best = 1e20f;
+		for (const Entity &unit : e->gv.entities) {
+			if (!unit.is_alive() || !(action == 12 ? is_tree(unit.type) : unit.type == EntityType::berries)) continue;
+			float dx = unit.x - worker->x, dy = unit.y - worker->y;
+			if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; resource = &unit; }
+		}
+		if (!resource) return false;
+		place_type = -1;
+		e->client->entity_infer(worker->ref, resource->ref);
+		return true;
+	}
 	std::vector<IdPoolRef> pick;
 	const Entity *focus = nullptr;
 	for (const Entity &ent : e->gv.entities) {

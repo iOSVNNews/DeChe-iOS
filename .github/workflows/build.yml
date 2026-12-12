@@ -19,8 +19,8 @@ concurrency:
 env:
   SDL_TAG: release-2.32.10
   SDL_MIXER_TAG: release-2.8.1
-  DATA_TAG: assets-ror-v1
-  DATA_SHA256: a663cfb53c4873a2706646f92c7be592e2915e498a4429ca578f319bf273c8f1
+  DATA_TAG: assets-ror-v2
+  DATA_SHA256: 46d2db24e732560f54ba4287a7e051822917c49f42bb5d0b7123e1164ad11576
 
 jobs:
   gameplay:
@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install test build dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake ninja-build libsdl2-dev libsdl2-mixer-dev libgles2-mesa-dev
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake ninja-build libsdl2-dev libsdl2-mixer-dev libgles2-mesa-dev xvfb xauth
       - name: Download and verify game data
         run: |
           curl -fL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$DATA_TAG/DeChe-data.zip" -o DeChe-data.zip
@@ -42,8 +42,30 @@ jobs:
           DECHE_TEST_DATA_ZIP: ${{ github.workspace }}/DeChe-data.zip
         run: ctest --test-dir build-tests --output-on-failure --timeout 120
 
+      - name: Load all assets and render the home screen and a local match
+        env:
+          SDL_AUDIODRIVER: dummy
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          DECHE_RENDER_SMOKE: ${{ github.workspace }}/smoke-shots
+        run: |
+          cp DeChe-data.zip build-tests/DeChe-data.zip
+          mkdir -p "$RUNNER_TEMP/deche-render"
+          HOME="$RUNNER_TEMP/deche-render" timeout 100 xvfb-run -a -s '-screen 0 1280x720x24' build-tests/DeChe --render-smoke || {
+            cat "$RUNNER_TEMP/deche-render/DeCheDocuments/log.txt"
+            exit 1
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rendered-smoke
+          path: |
+            smoke-shots/
+            ${{ runner.temp }}/deche-render/DeCheDocuments/log.txt
+          retention-days: 7
+
   ipa:
     needs: gameplay
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -104,7 +126,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           MSG="$(git log -1 --pretty=%s)"
-          printf 'Đế Chế Rebuild %s\n\n%s\n\n© iOSVN · Rebuild GPLv3+; các thành phần gốc giữ giấy phép riêng.\n\n- DeChe.ipa: cài bằng TrollStore / eSign / Sideloadly; hỗ trợ iOS 15 trở lên.\n- Đã nhúng dữ liệu: app tự tạo thư mục và giải nén khi mở lần đầu.\n- Chơi Single Player → Random Map → Start Game; có AI xây nhà, luyện quân và tấn công.\n- Bản làm lại đang phát triển, chưa đủ toàn bộ tính năng của AoE PC.\n- Link luôn trỏ bản mới nhất: https://github.com/%s/releases/latest/download/DeChe.ipa\n\napp:%s\n' \
+          printf 'Đế Chế Rebuild %s\n\n%s\n\n© iOSVN · Rebuild GPLv3+; các thành phần gốc giữ giấy phép riêng.\n\n- DeChe.ipa: cài bằng công cụ ký phù hợp với thiết bị; mục tiêu iOS 15 trở lên.\n- Nhúng gói dữ liệu v2: 382 file, tự tạo thư mục và giải nén/nâng cấp khi mở app.\n- Giao diện mới: Chơi ngay; nút Dân +, Quân +, Nhà ở, Nhà lính, Lấy gỗ và Lấy thực.\n- Đã sửa lỗi ảnh Granary 723 bằng cách ghép dữ liệu data/data2 của Rise of Rome.\n- Có AI xây nhà, luyện quân, tấn công và thắng/thua. Chưa đủ toàn bộ tính năng AoE PC.\n- Link bản mới nhất: https://github.com/%s/releases/latest/download/DeChe.ipa\n\napp:%s\n' \
             "${{ steps.pkg.outputs.version }}" "$MSG" "$GITHUB_REPOSITORY" "${GITHUB_SHA:0:7}" > notes.md
           gh release create "v${{ steps.pkg.outputs.version }}" DeChe.ipa \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \

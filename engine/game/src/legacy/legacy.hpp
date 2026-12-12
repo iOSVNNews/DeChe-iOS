@@ -338,11 +338,14 @@ public:
 };
 
 /** Data resource set */
+enum class DrsKind : uint32_t { slp = 0x736c7020u, wav = 0x77617620u, bina = 0x62696e61u };
 class DRS final {
 	CI_fstream cf;
-	std::set<DrsItem> items;
+	std::map<uint32_t, std::set<DrsItem>> typed_items;
+	std::unique_ptr<DRS> expansion;
 public:
-	DRS(const std::string &path);
+	DRS(const std::string &path, bool layer_expansion = true);
+	bool contains(DrsId id, DrsKind kind) const;
 	DRS(const DRS&) = delete;
 	DRS(DRS&&) = delete;
 

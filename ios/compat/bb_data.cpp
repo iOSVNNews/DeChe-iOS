@@ -7,11 +7,15 @@
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <stdexcept>
 #include <vector>
 
 namespace bb {
+#ifndef BB_DATA_VERSION
+#define BB_DATA_VERSION "local-development"
+#endif
 namespace fs = std::filesystem;
 namespace {
 bool imported = false;
@@ -53,6 +57,10 @@ bool extract_game_zip(const std::string &input, const std::string &output, std::
 	try {
 		fs::remove_all(stage);
 		fs::create_directories(stage);
+		if (fs::is_symlink(destination)) throw std::runtime_error("Game data destination must not be a symbolic link");
+		// Retain custom scenarios and other files that are not replaced by a pack upgrade.
+		if (fs::is_directory(destination)) fs::copy(destination, stage,
+			fs::copy_options::recursive | fs::copy_options::overwrite_existing | fs::copy_options::skip_symlinks);
 		unsigned count = mz_zip_reader_get_num_files(&zip);
 		if (!count || count > 20000) throw std::runtime_error("Invalid ZIP file count");
 		uint64_t total = 0;
@@ -103,14 +111,15 @@ void import_game_data(bool force) {
 	try {
 		fs::path docs(documents());
 		fs::create_directories(docs);
-		// Copy the bundled ZIP only for an installation that has no usable game folder.
-		if (!contains_game(docs, 2)) {
-			char *base = SDL_GetBasePath();
-			fs::path bundled = fs::path(base ? base : ".") / "DeChe-data.zip";
-			SDL_free(base);
-			if (fs::is_regular_file(bundled) && !fs::exists(docs / "DeChe-data.zip"))
-				fs::copy_file(bundled, docs / "DeChe-data.zip");
-		}
+		fs::path bundled_dir = docs / "DeChe-data";
+		std::string installed_version;
+		std::ifstream(bundled_dir / ".bundle-version") >> installed_version;
+		bool upgrade = fs::is_directory(bundled_dir) && installed_version != BB_DATA_VERSION;
+		char *base = SDL_GetBasePath();
+		fs::path bundled = fs::path(base ? base : ".") / "DeChe-data.zip";
+		SDL_free(base);
+		bool install_bundle = fs::is_regular_file(bundled) && (upgrade || !contains_game(docs, 2));
+		if (install_bundle) fs::copy_file(bundled, docs / "DeChe-data.zip", fs::copy_options::overwrite_existing);
 		std::vector<fs::path> archives;
 		for (const auto &entry : fs::directory_iterator(docs)) {
 			std::string ext = entry.path().extension().string();
@@ -126,6 +135,10 @@ void import_game_data(bool force) {
 				continue;
 			}
 			fs::remove(archive);
+			if (install_bundle && archive.filename() == "DeChe-data.zip") {
+				std::ofstream marker(output / ".bundle-version");
+				marker << BB_DATA_VERSION;
+			}
 			status = "Game data is ready";
 			printf("[data] installed %s\n", output.string().c_str());
 		}

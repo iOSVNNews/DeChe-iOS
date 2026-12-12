@@ -185,6 +185,8 @@ private:
 	void display(gfx::GLprogram &prog, GLuint vao);
 	void display_ui_tasks();
 	void show_init();
+	void show_mobile_home();
+	bool mobile_home_active() const;
 	void show_gameover();
 
 	void show_singleplayer_host();
@@ -217,6 +219,9 @@ public:
 private:
 	int bb_quick_stage = 0;
 	unsigned bb_quick_frames = 0;
+	std::atomic<bool> bb_loading_data{false};
+	std::string bb_data_error;
+	int bb_home_panel = 0;
 
 	void start_client(const char *host, uint16_t port);
 	void start_client_now(const char *host, uint16_t port, UI_TaskInfo &info);

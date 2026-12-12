@@ -23,6 +23,8 @@ struct SlpFrameInfo final {
 
 Slp DRS::open_slp(DrsId k) {
 	ZoneScoped;
+	if (expansion && expansion->contains(k, DrsKind::slp)) return expansion->open_slp(k);
+	const auto &items = typed_items[(uint32_t)DrsKind::slp];
 	uint32_t id = (uint32_t)k;
 	DrsItem key{ id, 0, 0 };
 	auto it = items.find(key);

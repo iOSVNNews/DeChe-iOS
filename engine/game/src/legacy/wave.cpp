@@ -14,6 +14,8 @@ namespace io {
 
 std::vector<uint8_t> DRS::open_wav(DrsId k) {
 	ZoneScoped;
+	if (expansion && expansion->contains(k, DrsKind::wav)) return expansion->open_wav(k);
+	const auto &items = typed_items[(uint32_t)DrsKind::wav];
 	uint32_t id = (uint32_t)k;
 	DrsItem key{ id, 0, 0 };
 	auto it = items.find(key);

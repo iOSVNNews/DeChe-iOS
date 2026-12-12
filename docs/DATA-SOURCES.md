@@ -1,7 +1,7 @@
 # Dữ liệu gameplay
 
 Bản rebuild iOSVN dùng tài nguyên từ bộ AOE1 do người dùng cung cấp; ZIP có SHA-256
-`a663cfb53c4873a2706646f92c7be592e2915e498a4429ca578f319bf273c8f1`.
+`46d2db24e732560f54ba4287a7e051822917c49f42bb5d0b7123e1164ad11576` (gói v2, 382 file).
 
 Các thông số dưới đây đã đối chiếu với `UNIT_RECORDS` sinh từ `empires.dat` trong
 [ericsnguyen9941/decheonline](https://github.com/ericsnguyen9941/decheonline), commit

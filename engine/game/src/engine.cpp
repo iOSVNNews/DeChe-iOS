@@ -221,6 +221,11 @@ void Engine::verify_game_data(const std::string &path) {
 		font_scaling = false;
 		return;
 	}
+	if (bb_loading_data.exchange(true)) return;
+	{
+		std::lock_guard<std::mutex> lk(m_async);
+		bb_data_error.clear();
+	}
 
 	std::thread t([this](const char *func, std::string path) {
 		ZoneScoped;
@@ -239,10 +244,17 @@ void Engine::verify_game_data(const std::string &path) {
 #endif
 			}
 
-			push_error(func, std::string("Game data verification failed: ") + what);
+			{
+				std::lock_guard<std::mutex> lk(m_async);
+				bb_data_error = std::string("Không đọc được dữ liệu game: ") + e.what();
+			}
+			fprintf(stderr, "%s: %s (%s)\n", func, e.what(), what);
 		} catch (std::exception &e) {
-			push_error(func, std::string("Game data verification failed: ") + e.what());
+			std::lock_guard<std::mutex> lk(m_async);
+			bb_data_error = std::string("Không đọc được dữ liệu game: ") + e.what();
+			fprintf(stderr, "%s: %s\n", func, e.what());
 		}
+		bb_loading_data = false;
 	}, __func__, path);
 
 	t.detach();
@@ -359,6 +371,16 @@ void Engine::display(gfx::GLprogram &prog, GLuint vao) {
 		io.FontGlobalScale = std::max(io.FontGlobalScale, io.DisplaySize.y / SDL::max_h);
 
 	ui.idle(*this);
+#ifdef BB_IOS
+	if (mobile_home_active()) {
+		show_mobile_home();
+		if (!popups.empty()) {
+			ui::Popup &popup = popups.front();
+			if (!popup.show()) { ImGui::CloseCurrentPopup(); popups.pop(); }
+		}
+		return;
+	}
+#endif
 	show_menubar();
 
 	const MenuInfo *mi = HasMenuInfo(menu_state);
@@ -1286,7 +1308,7 @@ void Engine::eventloop(SDL &sdl, gfx::GLprogram &prog, GLuint vao) {
 				if ((mi && mi->menu) || (capture_keys() && !io.WantCaptureKeyboard)) {
 					GameKey k = keyctl.down(event.key);
 					// check again since mi and mi->menu may be NULL
-					if (mi && mi->menu)
+					if (mi && mi->menu && !mobile_home_active())
 						kbp_down(k);
 				} else {
 					keyctl.down_hp(event.key);
@@ -1299,7 +1321,7 @@ void Engine::eventloop(SDL &sdl, gfx::GLprogram &prog, GLuint vao) {
 				if (show_debug && munched)
 					break;
 
-				if (mi && mi->menu && event.button.button == SDL_BUTTON_LEFT) {
+				if (mi && mi->menu && !mobile_home_active() && event.button.button == SDL_BUTTON_LEFT) {
 					if (event.type == SDL_MOUSEBUTTONDOWN)
 						mi->menu->mouse_down(event.button.x, event.button.y, sfx);
 					else
@@ -1341,6 +1363,11 @@ void Engine::eventloop(SDL &sdl, gfx::GLprogram &prog, GLuint vao) {
 
 		GL::viewport(0, 0, w, h);
 		ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+#if defined(BB_IOS) && !defined(__APPLE__)
+		std::string smoke_error;
+		{ std::lock_guard<std::mutex> lk(m_async); smoke_error = bb_data_error; }
+		bb::render_smoke_frame(assets_good, smoke_error, menu_state == MenuState::multiplayer_game);
+#endif
 
 		videoRecorder.step(0, 0, w, h);
 		SDL_GL_SwapWindow(sdl.window);

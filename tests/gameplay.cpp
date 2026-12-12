@@ -1,4 +1,4 @@
-#include "../engine/game/src/server.hpp"
+#include "../engine/game/src/engine.hpp"
 #include "bb_ios.h"
 
 #define MINIZ_HEADER_FILE_ONLY
@@ -112,8 +112,13 @@ public:
 };
 } // namespace aoe
 
-int main() {
+int main(int argc, char **argv) {
 	try {
+		if (argc > 1 && std::string(argv[1]) == "--render-smoke") {
+			bb::init();
+			aoe::Engine engine;
+			return engine.mainloop();
+		}
 		const unsigned char crc_sample[] = "123456789";
 		if (mz_crc32(MZ_CRC32_INIT, crc_sample, 9) != 0xcbf43926UL)
 			throw std::runtime_error("ZIP CRC-32 must be correct on 64-bit platforms");
@@ -126,10 +131,14 @@ int main() {
 			aoe::io::DRS graphics((out / "data/graphics.drs").string());
 			auto villager = graphics.open_slp(aoe::io::DrsId::gif_villager_stand);
 			if (villager.frames.empty()) throw std::runtime_error("Missing villager sprite");
+			auto granary = graphics.open_slp(aoe::io::DrsId::bld_granary);
+			if (granary.frames.empty()) throw std::runtime_error("Missing Rise of Rome Granary 723");
 			std::filesystem::remove_all(out);
 			std::cout << "PASS: bundled ZIP CRC checks and original villager sprite decoding\n";
 		}
 		return 0;
+	} catch (int code) {
+		return code;
 	} catch (const std::exception &e) {
 		std::cerr << "FAIL: " << e.what() << '\n';
 		return 1;

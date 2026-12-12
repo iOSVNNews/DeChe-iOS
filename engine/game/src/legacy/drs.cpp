@@ -5,6 +5,9 @@
 
 #include <stdexcept>
 #include <string>
+#include <filesystem>
+#include <algorithm>
+#include <cctype>
 
 namespace aoe {
 
@@ -24,7 +27,7 @@ struct DrsHdr final {
 	uint32_t listend;
 };
 
-DRS::DRS(const std::string &path) : cf(path.c_str()), items() {
+DRS::DRS(const std::string &path, bool layer_expansion) : cf(path.c_str()), typed_items(), expansion() {
 	ZoneScoped;
 
 	DrsHdr hdr{ 0 };
@@ -63,7 +66,7 @@ DRS::DRS(const std::string &path) : cf(path.c_str()), items() {
 			item.offset = le32toh(item.offset);
 			item.size = le32toh(item.size);
 
-			auto ins = items.emplace(item);
+			auto ins = typed_items[l.type].emplace(item);
 
 			if (!ins.second) {
 #ifdef BB_IOS
@@ -76,7 +79,22 @@ DRS::DRS(const std::string &path) : cf(path.c_str()), items() {
 		}
 	}
 
-	//printf("items read: %llu\n", (unsigned long long)items.size());
+	// Rise of Rome overrides data/ entries by type + id and supplies additional sprites (e.g. Granary 723).
+	if (layer_expansion) {
+		std::filesystem::path base(path);
+		std::string dir = base.parent_path().filename().string();
+		std::transform(dir.begin(), dir.end(), dir.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+		if (dir == "data") {
+			auto extra = base.parent_path().parent_path() / "data2" / base.filename();
+			if (std::filesystem::is_regular_file(extra)) expansion.reset(new DRS(extra.string(), false));
+		}
+	}
+}
+
+bool DRS::contains(DrsId id, DrsKind kind) const {
+	if (expansion && expansion->contains(id, kind)) return true;
+	auto table = typed_items.find((uint32_t)kind);
+	return table != typed_items.end() && table->second.count(DrsItem{ (uint32_t)id, 0, 0 }) != 0;
 }
 
 }

@@ -17,6 +17,8 @@ static const char JASC_PAL[] = {
 
 std::unique_ptr<SDL_Palette, decltype(&SDL_FreePalette)> DRS::open_pal(DrsId k) {
 	ZoneScoped;
+	if (expansion && expansion->contains(k, DrsKind::bina)) return expansion->open_pal(k);
+	const auto &items = typed_items[(uint32_t)DrsKind::bina];
 	std::unique_ptr<SDL_Palette, decltype(&SDL_FreePalette)> p(nullptr, SDL_FreePalette);
 
 	uint32_t id = (uint32_t)k;

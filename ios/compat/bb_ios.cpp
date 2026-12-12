@@ -587,36 +587,39 @@ void overlay() {
 	std::vector<Rect> rects;
 	std::vector<Button> buttons;
 
-	auto add = [&](Icon icon, const char *label, ImVec2 c, float rr, ImU32 tint, int action) {
-		int idx = (int)buttons.size();
-		round_button(dl, icon, label, c, rr, tint, g_mode == Mode::button && g_pressed == idx);
-		float lab = label ? rr * 0.7f : 0;
-		Rect hit{c.x - rr - 6, c.y - rr - 6, 2 * rr + 12, 2 * rr + 12 + lab};
-		buttons.push_back(Button{hit, action});
-		rects.push_back(hit);
+	// Large, labelled controls with one shared hit region per action.
+	auto add = [&](const char *label, const char *detail, Rect rect, int action, ImU32 accent) {
+		int index = (int)buttons.size();
+		bool held = g_mode == Mode::button && g_pressed == index;
+		dl->AddRectFilled(ImVec2(rect.x, rect.y), ImVec2(rect.x + rect.w, rect.y + rect.h),
+			held ? IM_COL32(40, 57, 79, 250) : IM_COL32(13, 24, 40, 235), 12 * u);
+		dl->AddRect(ImVec2(rect.x, rect.y), ImVec2(rect.x + rect.w, rect.y + rect.h), accent, 12 * u, 0, 1.5f * u);
+		ImFont *font = ImGui::GetFont();
+		float size = 19 * u;
+		ImVec2 main = font->CalcTextSizeA(size, 1e9f, 0, label);
+		float title_y = detail ? rect.y + 8 * u : rect.y + (rect.h - main.y) / 2;
+		dl->AddText(font, size, ImVec2(rect.x + (rect.w - main.x) / 2, title_y), IM_COL32(244, 248, 255, 255), label);
+		if (detail) {
+			float small = 13 * u;
+			ImVec2 sub = font->CalcTextSizeA(small, 1e9f, 0, detail);
+			dl->AddText(font, small, ImVec2(rect.x + (rect.w - sub.x) / 2, rect.y + rect.h - sub.y - 8 * u), accent, detail);
+		}
+		buttons.push_back(Button{rect, action});
+		rects.push_back(rect);
 	};
-	struct Btn { Icon icon; const char *label; int action; ImU32 tint; };
-	static const Btn right[] = {
-		{Icon::villager, "N\xC3\xB4ng d\xC3\xA2n r\xE1\xBA\xA3nh", 1, IM_COL32(110, 215, 110, 255)},
-		{Icon::army, "Ch\xE1\xBB\x8Dn qu\xC3\xA2n", 3, IM_COL32(235, 95, 75, 255)},
-		{Icon::home, "Nh\xC3\xA0 ch\xC3\xADnh", 2, IM_COL32(95, 160, 245, 255)},
-		{Icon::none, "B\xE1\xBB\x8F ch\xE1\xBB\x8Dn", 4, IM_COL32(190, 190, 190, 255)},
-	};
-	const float gap = 8.0f * u;
-	float avail = bottom - top - 2 * gap;
-	float r = std::min(32.0f * u, avail / 4.0f / 2.7f);
-	float step = avail / 4.0f;
-	float x = W - std::max(r, 52.0f * u) - gap;
-	float y = top + gap + step / 2 - r * 0.3f;
-	for (const Btn &b : right) {
-		add(b.icon, b.label, ImVec2(x, y), r, b.tint, b.action);
-		y += step;
-	}
-	// Pause, top left under the bar.
-	{
-		float pr = 24.0f * u;
-		add(Icon::pause, nullptr, ImVec2(gap + pr + 4 * u, top + gap + pr + 4 * u), pr, IM_COL32(240, 200, 90, 255), 5);
-	}
+	const ImU32 gold = IM_COL32(238, 185, 98, 255), blue = IM_COL32(121, 174, 237, 255);
+	const float gap = 10 * u, button_h = 52 * u;
+	float rx = W - 168 * u, ry = top + 14 * u;
+	add("Chọn dân", nullptr, Rect{rx, ry, 150 * u, button_h}, 1, blue); ry += button_h + gap;
+	add("Chọn quân", nullptr, Rect{rx, ry, 150 * u, button_h}, 3, blue); ry += button_h + gap;
+	add("Nhà chính", nullptr, Rect{rx, ry, 150 * u, button_h}, 2, blue); ry += button_h + gap;
+	add("Bỏ chọn", nullptr, Rect{rx, ry, 150 * u, button_h}, 4, blue);
+	add("Tạm dừng", nullptr, Rect{18 * u, top + 14 * u, 130 * u, button_h}, 5, gold);
+	const char *labels[] = {"Dân +", "Quân +", "Nhà ở", "Nhà lính", "Lấy gỗ", "Lấy thực"};
+	const char *details[] = {"50 thực", "50 thực", "30 gỗ", "125 gỗ", "Chọn 1 dân", "Chọn 1 dân"};
+	float bw = std::min(118 * u, (W - 36 * u - 5 * gap) / 6);
+	float x = 18 * u, y = bottom - 74 * u;
+	for (int i = 0; i < 6; ++i) { add(labels[i], details[i], Rect{x, y, bw, 62 * u}, 8 + i, gold); x += bw + gap; }
 
 	// Long-press feedback: a ring where the selection box starts.
 	if (g_mode == Mode::box && g_box_x >= 0) {
