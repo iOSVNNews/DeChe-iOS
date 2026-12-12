@@ -99,7 +99,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED "NO"
 		XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY ""
 		XCODE_ATTRIBUTE_ENABLE_BITCODE "NO"
-		XCODE_ATTRIBUTE_GCC_PREPROCESSOR_DEFINITIONS "$(inherited)"
 	)
 else()
 	# ------------------------------------------------------------ Linux test build
