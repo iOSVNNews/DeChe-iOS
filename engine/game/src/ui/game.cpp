@@ -38,8 +38,15 @@ void UICache::show_terrain() {
 
 	display_area.clear();
 
+	// Skip rows of off-screen diamonds before fetching tile art. Projected X
+	// grows with x+y, while projected Y grows with x-y.
+	const int hw = std::max(1, e->tw / 2), hh = std::max(1, e->th / 2);
+	const int minSum = (int)floor(-left / hw) - 3, maxSum = (int)ceil((io.DisplaySize.x - left) / hw) + 3;
+	const int minDiff = (int)floor(-top / hh) - 3, maxDiff = (int)ceil((io.DisplaySize.y - top) / hh) + 10;
 	for (int y = 0; y < gv.t.h; ++y) {
-		for (int x = 0; x < gv.t.w; ++x) {
+		int begin = std::max({0, minSum - y, minDiff + y});
+		int end = std::min({(int)gv.t.w - 1, maxSum - y, maxDiff + y});
+		for (int x = begin; x <= end; ++x) {
 			ImU32 col = IM_COL32_WHITE;
 
 			uint16_t id = gv.t.tile_at(x, y);

@@ -28,8 +28,8 @@ namespace {
 std::string g_docs;
 float g_lw = 0, g_lh = 0;           // logical UI size
 float g_sx = 1, g_sy = 1;           // logical px per window point
-float g_zoom = 1.0f;                 // pinch zoom while in a game (1 = 600 logical px tall)
-Uint32 g_game_tick = 0;              // last frame the engine was showing a game
+float g_zoom = .82f;                 // pinch zoom while in a game (1 = 600 logical px tall)
+bool g_match_active = false;
 
 bool is_dir(const std::string &p) {
 	struct stat st;
@@ -162,7 +162,7 @@ void frame(SDL_Window *win) {
 		printf("[ios] window %dx%d points, %dx%d pixels\n", w, h, fw, fh);
 		last_w = w; last_h = h;
 	}
-	bool in_game = g_game_tick && SDL_GetTicks() - g_game_tick < 500;
+	bool in_game = g_match_active;
 	if (!in_game) g_zoom = 1.0f;
 	float target_h = in_game ? 600.0f / g_zoom : 600.0f;
 	float scale = h < target_h || in_game ? target_h / h : 1.0f;
@@ -224,7 +224,7 @@ constexpr Uint32 kSynth = 0x5BB;     // 'which' of the mouse events we create
 constexpr float kMove = 14.0f;       // logical px before a press becomes a drag
 constexpr Uint32 kHoldMs = 380;      // hold this long for box select / right click
 
-enum class Mode { none, pending, drag, pan1, box, pan, held, button };
+enum class Mode { none, pending, drag, pan1, box, pan, held, button, minimap };
 
 struct Finger { float x, y; };      // normalized 0..1
 struct Rect { float x, y, w, h; bool has(float px, float py) const { return px >= x && py >= y && px < x + w && py < y + h; } };
@@ -244,16 +244,26 @@ Rect g_hud_top{}, g_hud_bottom{};
 std::vector<int> g_actions;
 Uint32 g_game_start = 0;
 float g_box_x = -1, g_box_y = -1;    // hold indicator
+bool g_select_workers = false, g_selection_pending = false, g_workers_only = false;
+SDL_Rect g_selection{};
 struct Button { Rect r; int action; };
 std::vector<Button> g_buttons;       // on-screen buttons of the last frame
-int g_pressed = -1;                  // index of the button under the finger
+int g_pressed = -1;
+Rect g_map{};
+float g_map_x = 0, g_map_y = 0;
+bool g_map_pending = false;
+void map_position(float x, float y) {
+	g_map_x = std::clamp((x - g_map.x) / g_map.w, 0.f, 1.f);
+	g_map_y = std::clamp((y - g_map.y) / g_map.h, 0.f, 1.f);
+	g_map_pending = true;
+}
 
-bool in_game() { return g_game_tick && SDL_GetTicks() - g_game_tick < 500; }
+bool in_game() { return g_match_active; }
 
 int button_at(float x, float y) {
 	if (!in_game()) return -1;
 	for (size_t i = 0; i < g_buttons.size(); ++i)
-		if (g_buttons[i].r.has(x, y)) return (int)i;
+		if (g_buttons[i].r.has(x, y)) return g_buttons[i].action;
 	return -1;
 }
 
@@ -353,10 +363,15 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 	case SDL_MOUSEBUTTONUP:
 		if (ev.button.which != kSynth) {
 			ev.button.x = (Sint32)(ev.button.x * g_sx); ev.button.y = (Sint32)(ev.button.y * g_sy);
+			if (in_game() && g_map.has(ev.button.x, ev.button.y)) {
+				if (ev.type == SDL_MOUSEBUTTONDOWN) map_position(ev.button.x, ev.button.y);
+				g_pressed = -1;
+				return true;
+			}
 			int b = button_at(ev.button.x, ev.button.y);
 			if (b >= 0 && ev.button.button == SDL_BUTTON_LEFT) {
 				if (ev.type == SDL_MOUSEBUTTONDOWN) g_pressed = b;
-				else if (g_pressed == b) { g_actions.push_back(g_buttons[b].action); g_pressed = -1; }
+				else if (g_pressed == b) { g_actions.push_back(g_pressed); g_pressed = -1; }
 				return true;
 			}
 			if (ev.type == SDL_MOUSEBUTTONUP) g_pressed = -1;
@@ -365,14 +380,22 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 	case SDL_FINGERDOWN: {
 		float x = ev.tfinger.x * g_lw, y = ev.tfinger.y * g_lh;
 		g_fingers[ev.tfinger.fingerId] = Finger{ev.tfinger.x, ev.tfinger.y};
-		if (g_fingers.size() == 1 && (g_pressed = button_at(x, y)) >= 0) {
+		if (g_fingers.size() == 1 && in_game() && g_map.has(x, y)) {
+			g_mode = Mode::minimap;
+			map_position(x, y);
+		} else if (g_fingers.size() == 1 && (g_pressed = button_at(x, y)) >= 0) {
 			g_mode = Mode::button;
 		} else if (g_fingers.size() == 1) {
 			g_mode = Mode::pending; g_x0 = g_lx = x; g_y0 = g_ly = y; g_t0 = SDL_GetTicks();
 			g_on_ui = !in_game() || on_ui(x, y);
+			if (!g_on_ui && g_select_workers) {
+				g_mode = Mode::box;
+				g_box_x = x; g_box_y = y;
+				return true;
+			}
 			push_motion(win, x, y);
 		} else if (g_fingers.size() == 2 && g_mode != Mode::button) {
-			if (g_mode == Mode::drag || g_mode == Mode::box) push_button(win, SDL_BUTTON_LEFT, false, g_lx, g_ly);
+			if (g_mode == Mode::drag) push_button(win, SDL_BUTTON_LEFT, false, g_lx, g_ly);
 			g_box_x = -1;
 			g_mode = Mode::pan;
 			centroid(g_cx, g_cy);
@@ -386,6 +409,7 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 		if (it == g_fingers.end()) return true;
 		float x = ev.tfinger.x * g_lw, y = ev.tfinger.y * g_lh;
 		it->second = Finger{ev.tfinger.x, ev.tfinger.y};
+		if (g_mode == Mode::minimap) { map_position(x, y); return true; }
 		if (g_mode == Mode::pending && std::hypot(x - g_x0, y - g_y0) > kMove) {
 			if (g_on_ui) {
 				// Mouse drag: sliders, scroll bars, box select on menus.
@@ -396,7 +420,9 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 				g_mode = Mode::pan1;  // scroll the map with one finger
 			}
 		}
-		if (g_mode == Mode::drag || g_mode == Mode::box) {
+		if (g_mode == Mode::box) {
+			g_lx = x; g_ly = y;
+		} else if (g_mode == Mode::drag) {
 			push_motion(win, x, y);
 			g_lx = x; g_ly = y;
 		} else if (g_mode == Mode::pan1) {
@@ -410,30 +436,43 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 			// Pinch: spreading the fingers zooms in, pinching zooms out.
 			float d = spread(win);
 			if (g_pinch_d0 > 20 && d > 0)
-				g_zoom = std::min(1.3f, std::max(0.6f, g_zoom0 * d / g_pinch_d0));
+				g_zoom = std::min(1.3f, std::max(0.40f, g_zoom0 * d / g_pinch_d0));
 		}
 		return true;
 	}
 	case SDL_FINGERUP: {
 		auto it = g_fingers.find(ev.tfinger.fingerId);
 		float x = ev.tfinger.x * g_lw, y = ev.tfinger.y * g_lh;
-		if (it != g_fingers.end()) g_fingers.erase(it);
+		if (it == g_fingers.end()) return true;
+		g_fingers.erase(it);
 		if (g_mode == Mode::button) {
-			if (g_pressed >= 0 && button_at(x, y) == g_pressed)
-				g_actions.push_back(g_buttons[g_pressed].action);
+			if (g_fingers.empty() && g_pressed >= 0 && button_at(x, y) == g_pressed)
+				g_actions.push_back(g_pressed);
 			g_pressed = -1;
 			if (g_fingers.empty()) g_mode = Mode::none;
 		} else if (g_mode == Mode::pending) {
 			click(win, SDL_BUTTON_LEFT, g_x0, g_y0);  // a tap
 			g_mode = Mode::none;
-		} else if (g_mode == Mode::drag || g_mode == Mode::box) {
+		} else if (g_mode == Mode::box) {
+			g_selection = SDL_Rect{(int)std::min(x, g_box_x), (int)std::min(y, g_box_y),
+				(int)std::abs(x - g_box_x) + 1, (int)std::abs(y - g_box_y) + 1};
+			g_workers_only = g_select_workers;
+			g_selection_pending = true;
+			g_select_workers = false;
+			g_mode = Mode::none;
+			g_box_x = -1;
+		} else if (g_mode == Mode::drag) {
 			push_motion(win, x, y);
 			push_button(win, SDL_BUTTON_LEFT, false, x, y);
 			g_mode = Mode::none;
 			g_box_x = -1;
 		} else if (g_mode == Mode::pan) {
 			if (g_fingers.empty()) g_mode = Mode::none;
-			else { centroid(g_cx, g_cy); g_pinch_d0 = spread(win); g_zoom0 = g_zoom; }
+			else if (g_fingers.size() == 1) {
+				g_mode = Mode::pan1;
+				g_lx = g_fingers.begin()->second.x * g_lw;
+				g_ly = g_fingers.begin()->second.y * g_lh;
+			} else { centroid(g_cx, g_cy); g_pinch_d0 = spread(win); g_zoom0 = g_zoom; }
 		} else if (g_fingers.empty()) {
 			g_mode = Mode::none;
 		}
@@ -452,8 +491,6 @@ void tick(SDL_Window *win) {
 	if (g_mode == Mode::pending && g_fingers.size() == 1 && SDL_GetTicks() - g_t0 >= kHoldMs) {
 		if (!g_on_ui) {
 			// Long press on the map: start a selection box from here.
-			push_motion(win, g_x0, g_y0);
-			push_button(win, SDL_BUTTON_LEFT, true, g_x0, g_y0);
 			g_lx = g_x0; g_ly = g_y0;
 			g_box_x = g_x0; g_box_y = g_y0;
 			g_mode = Mode::box;
@@ -465,7 +502,11 @@ void tick(SDL_Window *win) {
 }
 
 void reset_game_controls() {
-	g_game_tick = g_game_start = 0;
+	g_select_workers = g_selection_pending = false;
+	g_match_active = false;
+	g_game_start = 0;
+	g_map = g_hud_top = g_hud_bottom = Rect{};
+	g_map_pending = false;
 	g_zoom = 1.0f;
 	g_fingers.clear();
 	g_actions.clear();
@@ -482,12 +523,12 @@ void game_frame() {
 	Uint32 now = SDL_GetTicks();
 	if (!in_game()) {
 		// A new game: centre the camera on our town center.
-		g_game_start = now ? now : 1;
-		g_zoom = 1.0f;
+		g_game_start = now;
+		g_zoom = .82f;
 		g_actions.clear();
-		g_actions.push_back(7);
+		g_actions.push_back(center_camera);
 	}
-	g_game_tick = now ? now : 1;
+	g_match_active = true;
 }
 
 int take_action() {
@@ -498,8 +539,8 @@ int take_action() {
 }
 
 void action_done(int action, bool ok) {
-	if (action == 7 && !ok && SDL_GetTicks() - g_game_start < 6000)
-		g_actions.push_back(7);
+	if (action == center_camera && !ok && SDL_GetTicks() - g_game_start < 6000)
+		g_actions.push_back(center_camera);
 }
 
 void hud_rects(int tx, int ty, int tw, int th, int bx, int by, int bw, int bh) {
@@ -507,67 +548,45 @@ void hud_rects(int tx, int ty, int tw, int th, int bx, int by, int bw, int bh) {
 	g_hud_bottom = Rect{(float)bx, (float)by, (float)bw, (float)bh};
 }
 
+void begin_controls() {
+	g_buttons.clear();
+	g_map = Rect{};
+}
+
+bool touch_target(int action, float x, float y, float w, float h) {
+	g_buttons.push_back(Button{Rect{x,y,w,h}, action});
+	return g_pressed == action;
+}
+
+void map_target(float x, float y, float width, float height) {
+	g_map = Rect{x, y, width, height};
+}
+
+bool take_map_position(float &x, float &y) {
+	if (!g_map_pending) return false;
+	x = g_map_x;
+	y = g_map_y;
+	g_map_pending = false;
+	return true;
+}
+
+void arm_selection(bool enabled) { g_select_workers = enabled; }
+bool selection_armed() { return g_select_workers; }
+bool take_selection(SDL_Rect &area, bool &workers_only) {
+	if (!g_selection_pending) return false;
+	g_selection_pending = false;
+	area = g_selection; workers_only = g_workers_only;
+	return true;
+}
+
 void overlay() {
-	ImGuiIO &io = ImGui::GetIO();
-	const float W = io.DisplaySize.x, H = io.DisplaySize.y;
-	// The buttons keep the same size on screen whatever the zoom.
-	const float u = H / 600.0f;
-	const float top = g_hud_top.h > 0 ? g_hud_top.y + g_hud_top.h : 0;
-	const float bottom = g_hud_bottom.h > 0 ? g_hud_bottom.y : H;
-
-	// Drawn on top of everything; presses are handled in event(), so the map
-	// underneath keeps getting its touches.
+	if (g_mode != Mode::box || g_box_x < 0) return;
 	ImDrawList *dl = ImGui::GetForegroundDrawList();
-	std::vector<Rect> rects;
-	std::vector<Button> buttons;
-
-	// Large, labelled controls with one shared hit region per action.
-	auto add = [&](const char *label, const char *detail, Rect rect, int action, ImU32 accent) {
-		int index = (int)buttons.size();
-		bool held = g_mode == Mode::button && g_pressed == index;
-		dl->AddRectFilled(ImVec2(rect.x, rect.y), ImVec2(rect.x + rect.w, rect.y + rect.h),
-			held ? IM_COL32(96, 59, 26, 250) : IM_COL32(31, 23, 17, 235), 12 * u);
-		dl->AddRect(ImVec2(rect.x, rect.y), ImVec2(rect.x + rect.w, rect.y + rect.h), accent, 12 * u, 0, 1.5f * u);
-		ImFont *font = aoe::fnt.copper.fnt ? aoe::fnt.copper.fnt : ImGui::GetFont();
-		float size = 19 * u;
-		ImVec2 main = font->CalcTextSizeA(size, 1e9f, 0, label);
-		float title_y = detail ? rect.y + 8 * u : rect.y + (rect.h - main.y) / 2;
-		dl->AddText(font, size, ImVec2(rect.x + (rect.w - main.x) / 2, title_y), IM_COL32(244, 248, 255, 255), label);
-		if (detail) {
-			float small = 13 * u;
-			ImVec2 sub = font->CalcTextSizeA(small, 1e9f, 0, detail);
-			dl->AddText(font, small, ImVec2(rect.x + (rect.w - sub.x) / 2, rect.y + rect.h - sub.y - 8 * u), accent, detail);
-		}
-		buttons.push_back(Button{rect, action});
-		rects.push_back(rect);
-	};
-	const ImU32 gold = IM_COL32(238, 185, 98, 255), blue = IM_COL32(190, 150, 91, 240);
-	const float gap = 10 * u, button_h = 64 * u;
-	float rx = W - 168 * u, ry = top + 14 * u;
-	add("Chọn dân", nullptr, Rect{rx, ry, 150 * u, button_h}, 1, blue); ry += button_h + gap;
-	add("Chọn quân", nullptr, Rect{rx, ry, 150 * u, button_h}, 3, blue); ry += button_h + gap;
-	add("Nhà chính", nullptr, Rect{rx, ry, 150 * u, button_h}, 2, blue); ry += button_h + gap;
-	add("Bỏ chọn", nullptr, Rect{rx, ry, 150 * u, button_h}, 4, blue);
-	add("Tạm dừng", nullptr, Rect{18 * u, top + 14 * u, 130 * u, button_h}, 5, gold);
-	const char *labels[] = {"Dân +", "Quân +", "Nhà ở", "Nhà lính", "Lấy gỗ", "Lấy thực"};
-	const char *details[] = {"50 thực", "50 thực", "30 gỗ", "125 gỗ", "Chọn 1 dân", "Chọn 1 dân"};
-	float bw = std::min(118 * u, (W - 36 * u - 5 * gap) / 6);
-	float x = (W - 6 * bw - 5 * gap) / 2, y = H - 76 * u;
-	for (int i = 0; i < 6; ++i) { add(labels[i], details[i], Rect{x, y, bw, 62 * u}, 8 + i, gold); x += bw + gap; }
-
-	// Long-press feedback: a ring where the selection box starts.
-	if (g_mode == Mode::box && g_box_x >= 0) {
-		dl->AddCircle(ImVec2(g_box_x, g_box_y), 22.0f, IM_COL32(255, 255, 255, 220), 24, 3.0f);
-	}
-	// Every other visible window (popups, chat, dialogs) is UI too.
-	ImGuiContext &g = *ImGui::GetCurrentContext();
-	for (ImGuiWindow *w : g.Windows) {
-		if (!w->WasActive || w->Hidden || (w->Flags & ImGuiWindowFlags_NoInputs)) continue;
-		if (w->Size.x * w->Size.y > 0.8f * W * H) continue;  // full-screen backdrops
-		rects.push_back(Rect{w->Pos.x, w->Pos.y, w->Size.x, w->Size.y});
-	}
-	g_ui_rects.swap(rects);
-	g_buttons.swap(buttons);
+	ImVec2 a(std::min(g_box_x,g_lx), std::min(g_box_y,g_ly));
+	ImVec2 b(std::max(g_box_x,g_lx), std::max(g_box_y,g_ly));
+	dl->AddRectFilled(a, b, IM_COL32(71,215,146,48));
+	dl->AddRect(a, b, IM_COL32(170,255,201,255), 2, 0, 2 * g_lh / 600);
+	dl->AddCircle(ImVec2(g_box_x,g_box_y), 6, IM_COL32(255,235,170,250), 16, 2);
 }
 
 void take_pan(float &dx, float &dy) {

@@ -133,7 +133,19 @@ void WorldView::building_done(Entity &bld) {
 }
 
 void WorldView::collect(unsigned player, const Resources &res) {
-	w.players.at(player).res += res;
+	Player &p = w.players.at(player);
+	p.res += res;
+	// Keep the fractional 25% per age even when deposits arrive one at a time.
+	auto bonus = [&](int amount, int &credit, int &stock) {
+		credit += amount * (p.development.age - 1);
+		stock += credit / 4;
+		credit %= 4;
+	};
+	bonus(res.wood, p.yield_credit.wood, p.res.wood);
+	bonus(res.food, p.yield_credit.food, p.res.food);
+	bonus(res.gold, p.yield_credit.gold, p.res.gold);
+	bonus(res.stone, p.yield_credit.stone, p.res.stone);
+	p.res.clamp();
 	w.resources_out.emplace(player);
 }
 
@@ -610,6 +622,11 @@ void World::entity_task(WorldEvent &ev) {
 		return;
 
 	switch (task.type) {
+		case EntityTaskType::advance:
+		case EntityTaskType::equip:
+			if (ent->is_alive() && !ent->is_constructing() && ent->type == EntityType::town_center)
+				research(ent->playerid, task.type == EntityTaskType::equip);
+			break;
 		case EntityTaskType::move:
 			if (ent->task_move(task.x, task.y)) {
 				dirty_entities.emplace(ent->ref);
@@ -864,6 +881,15 @@ unsigned World::population(unsigned player, unsigned *cap) {
 	return pop;
 }
 
+ProductionStatus World::production(IdPoolRef building) {
+	std::lock_guard<std::mutex> lock(m);
+	auto it = train_queues.find(building);
+	if (it == train_queues.end() || it->second.units.empty()) return {};
+	const TrainQueue &q = it->second;
+	unsigned duration = entity_info.at((unsigned)q.units.front()).time;
+	return {(unsigned)q.units.size(), duration - std::min(duration, unsigned(q.ticks / DEFAULT_TICKS_PER_SECOND))};
+}
+
 bool World::queue_unit(Entity &building, EntityType type) {
 	if ((unsigned)type >= entity_info.size() || !building.task_train_unit(type))
 		return false;
@@ -891,9 +917,8 @@ void World::tick_training() {
 		EntityType type = q.units.front();
 		unsigned need = entity_info.at((unsigned)type).time * DEFAULT_TICKS_PER_SECOND;
 
-		if (q.ticks < need) {
-			++q.ticks;
-		} else {
+		if (q.ticks < need) ++q.ticks;
+		if (q.ticks >= need) {
 			unsigned cap = 0, pop = population(b->playerid, &cap);
 
 			if (pop < cap) {
@@ -987,6 +1012,7 @@ void World::spawn_unit(EntityType t, unsigned player, float x, float y, float an
 	assert(p.second);
 
 	auto &ref = p.first;
+	equip_unit(ref->second, players.at(player).development.gear);
 	players.at(player).new_entity(ref->second);
 	spawned_entities.emplace(ref->first);
 }
@@ -1113,18 +1139,19 @@ void World::create_entities() {
 		}
 	}
 
-	// TODO change this dummy stuff
-	std::array<EntityType, 4> trees{
-		EntityType::desert_tree1,
-		EntityType::desert_tree2,
-		EntityType::desert_tree3,
-		EntityType::desert_tree4
-	};
-
-	for (unsigned x = 0; x < players.size() * 3; ++x) {
-		add_resource(trees[rand() % 4], x, 0, 0);
-		add_resource(trees[rand() % 4], x, 1, 0);
-		add_resource(trees[rand() % 4], x, 2, 0);
+	// Scatter small, contested gathering sites across the land between bases.
+	for (unsigned i = 0; i < t.w * t.h / 220; ++i) {
+		int x = 3 + re() % (t.w - 6), y = 3 + re() % (t.h - 6);
+		if (!can_place(EntityType::house, x, y)) continue;
+		for (int j = 0; j < 4; ++j) {
+			int px = x + j % 2, py = y + j / 2;
+			switch (i % 6) {
+			case 0: add_gold(px, py); break;
+			case 1: add_stone(px, py); break;
+			case 2: add_berries(px, py); break;
+			default: add_resource(grass_tree(j), px, py, 0); break;
+			}
+		}
 	}
 }
 
@@ -1153,11 +1180,9 @@ void World::startup(UI_TaskInfo *info) {
 		s->broadcast(pkg);
 	}
 
-	// send initial terrain chunk
-	// TODO this is buggy if the map is too small...
-
-	for (unsigned y = 0; y < Terrain::min_size; y += Terrain::chunk_size) {
-		for (unsigned x = 0; x < Terrain::min_size; x += Terrain::chunk_size) {
+	// Send the full generated map, including partial chunks on the far edges.
+	for (unsigned y = 0; y < t.h; y += Terrain::chunk_size) {
+		for (unsigned x = 0; x < t.w; x += Terrain::chunk_size) {
 			unsigned w = Terrain::chunk_size, h = Terrain::chunk_size;
 			NetTerrainMod tm(fetch_terrain(x, y, w, h));
 

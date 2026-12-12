@@ -35,6 +35,9 @@ public:
 	std::string path, game_dir, username;
 	bool autostart;
 	double music_volume, sfx_volume;
+	int map_size = 1, opponents = 1;
+	bool rich_start = false;
+	unsigned map_tiles() const { return 64u + 32u * map_size; }
 
 	static constexpr uint32_t magic = 0x06ce09f6;
 

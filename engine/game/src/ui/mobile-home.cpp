@@ -89,7 +89,7 @@ void Engine::show_mobile_home() {
 		return clicked;
 	};
 	if (menu_button("##play", bb_quick_stage ? "Đang vào trận..." : "CHƠI NGAY", 0, true, assets_good && !busy)) {
-		sp_player_ui_count = 2; sp_player_count = 3;
+		sp_player_ui_count = cfg.opponents + 1; sp_player_count = sp_player_ui_count + 1;
 		sfx.play_sfx(SfxId::ui_click);
 		bb_quick_game();
 	}
@@ -108,10 +108,33 @@ void Engine::show_mobile_home() {
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(26 * u, 24 * u));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6 * u);
 	ImGui::SetNextWindowPos(ImVec2(origin.x + W / 2, origin.y + H / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-	ImGui::SetNextWindowSize(ImVec2(std::min(510 * u, W - 50), 0));
+	ImGui::SetNextWindowSize(ImVec2(std::min(620 * u, W - 50), 0));
+	ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(W - 50, H - 40 * u));
 	if (ImGui::BeginPopupModal("Cài đặt##home", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
 		FontGuard fg(fnt.copper);
 		auto save = [&]() { cfg.game_dir = game_dir; cfg.autostart = assets_good; cfg.save("config.ini"); };
+		auto choices = [&](const char *title, const char **labels, int n, int value) {
+			ImGui::PushID(title);
+			ImGui::TextUnformatted(title);
+			float width = (ImGui::GetContentRegionAvail().x - (n - 1) * ImGui::GetStyle().ItemSpacing.x) / n;
+			for (int i = 0; i < n; ++i) {
+				if (i) ImGui::SameLine();
+				ImGui::PushStyleColor(ImGuiCol_Button, i == value ? ImVec4(.61f,.36f,.13f,1) : ImVec4(.2f,.14f,.1f,1));
+				if (ImGui::Button(labels[i], ImVec2(width, 60 * u))) value = i;
+				ImGui::PopStyleColor();
+			}
+			ImGui::PopID();
+			return value;
+		};
+		const char *sizes[] = {"64 × 64", "96 × 96", "128 × 128"};
+		const char *rivals[] = {"1", "2", "3"};
+		const char *resources[] = {"Tiêu chuẩn", "Dồi dào"};
+		int size = choices("Bản đồ", sizes, 3, cfg.map_size);
+		int count = 1 + choices("Đối thủ", rivals, 3, cfg.opponents - 1);
+		bool rich = choices("Tài nguyên ban đầu", resources, 2, cfg.rich_start) != 0;
+		if (size != cfg.map_size || count != cfg.opponents || rich != cfg.rich_start) {
+			cfg.map_size = size; cfg.opponents = count; cfg.rich_start = rich; save();
+		}
 		bool enabled = sfx.is_enabled_sound();
 		if (ImGui::Checkbox("Hiệu ứng âm thanh", &enabled)) { sfx.set_enable_sound(enabled); save(); }
 		float volume = sfx.get_sound_volume();

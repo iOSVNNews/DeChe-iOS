@@ -2,6 +2,9 @@
 
 #include "../debug.hpp"
 #include "../engine.hpp"
+#ifdef BB_IOS
+#include "bb_ios.h"
+#endif
 
 namespace aoe {
 
@@ -53,8 +56,10 @@ void UICache::mouse_left_process() {
 		return;
 
 	// ignore selecting units when mouse is on bottom hud area
-	if (point_in_rect(io.MousePos.x, io.MousePos.y, gmb_bottom))
+	if (point_in_rect(io.MousePos.x, io.MousePos.y, gmb_bottom) || point_in_rect(io.MousePos.x, io.MousePos.y, gmb_top)) {
+		multi_select = select_started = false;
 		return;
+	}
 
 	if (io.MouseDown[0]) {
 		select_started = true;
@@ -93,7 +98,7 @@ void UICache::mouse_left_process() {
 			std::vector<IdPoolRef> hit;
 			collect(hit, io.MousePos.x, io.MousePos.y);
 			Entity *he = hit.empty() ? nullptr : e->gv.try_get(hit.front());
-			bool own_unit_hit = he && he->playerid == player_index() && !is_building(he->type) && !is_resource(he->type);
+			bool own_unit_hit = he && he->playerid == player_index() && !he->is_constructing() && !is_resource(he->type);
 			bool own_units_selected = false;
 			for (IdPoolRef r : this->selected) {
 				Entity *se = e->gv.try_get(r);
@@ -188,95 +193,127 @@ void UICache::mouse_left_process() {
 		e->sfx.play_sfx(sfx);
 }
 
+bool UICache::notify(const char *message, bool ok) {
+	feedback = message;
+	feedback_until = SDL_GetTicks() + 2400;
+	return ok;
+}
+
 #ifdef BB_IOS
+void UICache::focus_map(float x, float y) {
+	const Terrain &map = e->gv.t;
+	if (!map.w || !map.h) return;
+	ImVec2 pos = e->tilepos(x * (map.w - 1), y * (map.h - 1));
+	e->cam_x = pos.x;
+	e->cam_y = pos.y;
+}
+
 bool UICache::bb_action(int action) {
-	if (action == 4) { selected.clear(); build_menu = -1; place_type = -1; return true; }
-	if (action >= 8 && action <= 13) {
-		const Entity *worker = nullptr, *building = nullptr;
-		EntityType train = action == 8 ? EntityType::villager : EntityType::melee1;
-		EntityType producer = action == 8 ? EntityType::town_center : EntityType::barracks;
-		for (IdPoolRef ref : selected) {
-			Entity *unit = e->gv.try_get(ref);
-			if (unit && unit->playerid == player_index() && unit->is_alive() && is_worker(unit->type)) { worker = unit; break; }
-		}
-		for (const Entity &unit : e->gv.entities) {
-			if (unit.playerid != player_index() || !unit.is_alive()) continue;
-			if (!worker && is_worker(unit.type)) worker = &unit;
-			if (!building && unit.type == producer && !unit.is_constructing()) building = &unit;
-		}
-		if (action <= 9) {
-			if (!building || !e->gv.players.at(player_index()).res.can_afford(entity_info.at((unsigned)train).cost)) {
-				e->add_chat_text(!building ? "Cần xây nhà sản xuất phù hợp trước." : "Cần ít nhất 50 thực để luyện thêm.");
-				e->sfx.play_sfx(SfxId::invalid_select);
-				return false;
-			}
-			e->client->entity_train(building->ref, train);
-			e->sfx.play_sfx(SfxId::hud_click);
-			return true;
-		}
-		if (!worker) { e->add_chat_text("Cần có dân để làm việc này."); e->sfx.play_sfx(SfxId::invalid_select); return false; }
-		selected = {worker->ref};
-		build_menu = -1;
-		if (action <= 11) {
-			EntityType type = action == 10 ? EntityType::house : EntityType::barracks;
-			if (!e->gv.players.at(player_index()).res.can_afford(entity_info.at((unsigned)type).cost)) {
-				e->add_chat_text("Chưa đủ gỗ để xây nhà này.");
-				e->sfx.play_sfx(SfxId::invalid_select);
-				return false;
-			}
-			place_type = (int)type;
-			e->add_chat_text("Chạm ô trống trên bản đồ để đặt nhà.");
-			return true;
-		}
-		const Entity *resource = nullptr;
-		float best = 1e20f;
-		for (const Entity &unit : e->gv.entities) {
-			if (!unit.is_alive() || !(action == 12 ? is_tree(unit.type) : unit.type == EntityType::berries)) continue;
-			float dx = unit.x - worker->x, dy = unit.y - worker->y;
-			if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; resource = &unit; }
-		}
-		if (!resource) return false;
-		place_type = -1;
-		e->client->entity_infer(worker->ref, resource->ref);
-		e->sfx.play_sfx(SfxId::hud_click);
+	if (action == bb::clear) {
+		selected.clear();
+		place_type = build_menu = -1;
+		mobile_panel = 0;
+		feedback.clear();
+		btn_left = multi_select = select_started = false;
+		bb::arm_selection(false);
 		return true;
 	}
-	std::vector<IdPoolRef> pick;
-	const Entity *focus = nullptr;
-	for (const Entity &ent : e->gv.entities) {
-		if (ent.playerid != player_index() || !ent.is_alive() || is_resource(ent.type))
-			continue;
-		bool take = false;
-		switch (action) {
-		case 1: take = is_worker(ent.type) && ent.state == EntityState::alive; break;
-		case 2: case 7: take = ent.is_type(EntityType::town_center); break;
-		case 3: take = !is_building(ent.type) && !is_worker(ent.type); break;
+	if (!e->client || player_index() >= e->gv.players.size()) return false;
+	if (action != bb::center_camera) {
+		feedback.clear();
+		place_type = build_menu = -1;
+		bb::arm_selection(action == bb::box_workers && !bb::selection_armed());
+		if (action == bb::box_workers || action == bb::back) { mobile_panel = 0; return true; }
+		if (action >= bb::build_menu && action <= bb::leave_menu) {
+			mobile_panel = mobile_panel == action ? 0 : action;
+			return true;
 		}
-		if (!take)
-			continue;
-		if (!focus)
-			focus = &ent;
-		pick.emplace_back(ent.ref);
-		if (action == 2 || action == 7)
-			break;
+		mobile_panel = 0;
 	}
-	if (!focus) {
-		if (action != 7)
-			e->sfx.play_sfx(SfxId::invalid_select);
-		return false;
+	const auto &all = e->gv.entities;
+	auto mine = [&](const Entity &u) { return u.playerid == player_index() && u.is_alive(); };
+	if (action == bb::idle || action == bb::home || action == bb::army || action == bb::center_camera) {
+		std::vector<IdPoolRef> pick;
+		for (const Entity &u : all) {
+			if (!mine(u)) continue;
+			if (action == bb::idle ? is_worker(u.type) && u.state == EntityState::alive :
+			    action == bb::army ? u.type == EntityType::melee1 : u.type == EntityType::town_center)
+				pick.push_back(u.ref);
+		}
+		if (pick.empty()) {
+			if (action == bb::center_camera) return false;
+			return notify(action == bb::idle ? "Không có dân rảnh" : action == bb::army ? "Chưa có quân" : "Không còn nhà chính");
+		}
+		const Entity &focus = e->gv.get(pick.front());
+		ImVec2 pos = e->tilepos(focus.x, focus.y);
+		e->cam_x = pos.x;
+		e->cam_y = pos.y;
+		if (action != bb::center_camera) selected = pick;
+		return true;
 	}
-	if (action != 7) {
-		selected = pick;
-		build_menu = -1;
-		e->sfx.play_sfx(action == 2 ? SfxId::towncenter : SfxId::villager_random);
+	const Resources &res = e->gv.players[player_index()].res;
+	if (action == bb::train_worker || action == bb::train_soldier || action == bb::advance || action == bb::equip) {
+		bool soldier = action == bb::train_soldier;
+		EntityType producer = soldier ? EntityType::barracks : EntityType::town_center;
+		const Entity *b = nullptr;
+		for (const Entity &u : all) {
+			if (!mine(u) || u.type != producer || u.is_constructing()) continue;
+			if (!b) b = &u;
+			if (std::find(selected.begin(), selected.end(), u.ref) != selected.end()) { b = &u; break; }
+		}
+		if (!b) return notify(soldier ? "Cần xây nhà lính" : "Cần nhà chính");
+		auto *server = dynamic_cast<Server *>(e->server.get());
+		if (action == bb::advance || action == bb::equip) {
+			if (!server) return notify("Chỉ hỗ trợ trong trận trên máy");
+			bool gear = action == bb::equip;
+			Development dev = server->development(player_index());
+			if (dev.seconds) return notify("Đang nghiên cứu");
+			if (!dev.available(gear)) return notify(gear ? "Đã đạt giới hạn trang bị của đời này" : "Đã lên đời cao nhất");
+			if (!res.can_afford(dev.cost(gear))) { mobile_panel = bb::tech_menu; return notify("Chưa đủ tài nguyên để nghiên cứu"); }
+			server->research(e->cv.me, b->ref, gear);
+			return notify(gear ? "Đã yêu cầu nâng trang bị" : "Đã yêu cầu lên đời", true);
+		}
+		EntityType train = soldier ? EntityType::melee1 : EntityType::villager;
+		if (!res.can_afford(entity_info.at((unsigned)train).cost)) return notify("Cần 50 thực");
+		if (server && server->production(b->ref).queued >= 5) return notify("Hàng đợi đã đầy");
+		e->client->entity_train(b->ref, train);
+		selected = {b->ref};
+		return notify(soldier ? "Đã gửi lệnh luyện lính" : "Đã gửi lệnh xin dân", true);
 	}
-	// centre the camera on it
-	ImGuiViewport *vp = ImGui::GetMainViewport();
-	int h = e->gv.t.h_at((int)focus->x, (int)focus->y);
-	ImVec2 p(e->tilepos(focus->x, focus->y, left, top, h));
-	e->cam_x += p.x - (vp->WorkPos.x + vp->WorkSize.x / 2);
-	e->cam_y += p.y - (vp->WorkPos.y + vp->WorkSize.y / 2);
-	return true;
+	std::vector<IdPoolRef> workers;
+	for (IdPoolRef ref : selected) {
+		Entity *u = e->gv.try_get(ref);
+		if (u && mine(*u) && is_worker(u->type)) workers.push_back(ref);
+	}
+	if (workers.empty()) {
+		for (const Entity &u : all) {
+			if (mine(u) && is_worker(u.type) && u.state == EntityState::alive) { workers.push_back(u.ref); break; }
+		}
+	}
+	if (workers.empty()) return notify("Hãy chọn dân trước, không có dân rảnh");
+	selected = workers;
+	if (action == bb::house || action == bb::barracks || action == bb::granary || action == bb::storage) {
+		EntityType type = action == bb::house ? EntityType::house : action == bb::barracks ? EntityType::barracks :
+			action == bb::granary ? EntityType::granary : EntityType::storage_pit;
+		if (!res.can_afford(entity_info.at((unsigned)type).cost)) return notify("Chưa đủ gỗ để xây");
+		place_type = (int)type;
+		return true;
+	}
+	EntityType resource = action == bb::wood ? EntityType::grass_tree1 : action == bb::food ? EntityType::berries :
+		action == bb::gold ? EntityType::gold : EntityType::stone;
+	for (IdPoolRef ref : workers) {
+		const Entity &worker = e->gv.get(ref);
+		const Entity *nearest = nullptr;
+		float best = 1e20f;
+		for (const Entity &u : all) {
+			if (!u.is_alive() || !u.is_type(resource)) continue;
+			float dx = u.x - worker.x, dy = u.y - worker.y;
+			if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; nearest = &u; }
+		}
+		if (!nearest) return notify("Đã hết tài nguyên này");
+		e->client->entity_infer(ref, nearest->ref);
+	}
+	return notify("Đã giao việc cho nhóm dân", true);
 }
 #endif
 
@@ -308,6 +345,7 @@ void UICache::place_building(float mx, float my) {
 	int tx, ty;
 
 	if (!tile_at(mx, my, tx, ty)) {
+		notify("Chọn một ô trên bản đồ");
 		e->sfx.play_sfx(SfxId::invalid_select);
 		return;
 	}
@@ -340,6 +378,7 @@ void UICache::place_building(float mx, float my) {
 		}
 
 		if (!ok) {
+			notify("Vị trí bị chắn hoặc sát mép bản đồ");
 			e->sfx.play_sfx(SfxId::invalid_select);
 			return;
 		}
@@ -356,11 +395,13 @@ void UICache::place_building(float mx, float my) {
 	}
 
 	if (!sent) {
+		notify("Cần chọn dân để xây");
 		e->sfx.play_sfx(SfxId::invalid_select);
 		return;
 	}
 
 	e->sfx.play_sfx(SfxId::hud_click);
+	notify("Đã giao việc xây dựng", true);
 	place_type = -1;
 	build_menu = -1;
 }
@@ -402,8 +443,9 @@ void UICache::command_at(float mx, float my) {
 			IdPoolRef t = targets.front();
 
 			for (IdPoolRef r : selected) {
-				Entity &ent = e->gv.get(r);
-				e->client->entity_infer(ent.ref, t);
+				Entity *ent = e->gv.try_get(r);
+				if (ent && ent->playerid == player_index() && ent->is_alive() && !is_building(ent->type))
+					e->client->entity_infer(ent->ref, t);
 			}
 
 			return;

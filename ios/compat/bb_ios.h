@@ -38,15 +38,24 @@ void game_frame();
 void reset_game_controls();
 
 // Draw the on-screen touch buttons (call while a game is shown, inside the ImGui frame).
+void begin_controls();
+bool touch_target(int action, float x, float y, float w, float h);
+void map_target(float x, float y, float width, float height);
+bool take_map_position(float &x, float &y);
+void arm_selection(bool enabled);
+bool selection_armed();
+bool take_selection(SDL_Rect &area, bool &workers_only);
 void overlay();
 
 // Screen rectangles of the game's top and bottom bars (logical px), so a drag
 // that starts on them is not taken as a camera pan.
 void hud_rects(int tx, int ty, int tw, int th, int bx, int by, int bw, int bh);
 
-// Next pending button action, 0 if none:
-// 1 idle villagers, 2 town center, 3 army, 4 deselect, 5 pause, 6 build menu,
-// 7 centre the camera on the town center (sent at game start).
+enum Action {
+	idle = 1, home, army, clear, pause, quit, center_camera, train_worker, train_soldier,
+	house, barracks, wood, food, gold, stone, granary, storage, advance, equip,
+	box_workers, build_menu, gather_menu, tech_menu, leave_menu, back
+};
 int take_action();
 // Report whether an action could be carried out (7 is retried for a while).
 void action_done(int action, bool ok);

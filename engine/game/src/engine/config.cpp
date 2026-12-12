@@ -58,6 +58,10 @@ ipStatus Config::load(const std::string &path) {
 
 	autostart = ini.get_or_default("", "autostart", false);
 	ini.try_get("", "username", username);
+	double choice = 0;
+	if (ini.try_clamp("match", "map_size", choice, 0, 2) == ipStatus::ok) map_size = (int)choice;
+	if (ini.try_clamp("match", "opponents", choice, 1, 3) == ipStatus::ok) opponents = (int)choice;
+	rich_start = ini.get_or_default("match", "rich_start", false);
 
 
 	const char *section = "audio";
@@ -89,6 +93,9 @@ void Config::save(const std::string &path) {
 	ini.add_cache("legacy", "game_directory", game_dir);
 	ini.add_cache("", "autostart", autostart);
 	ini.add_cache("", "username", username);
+	ini.add_cache("match", "map_size", (double)map_size);
+	ini.add_cache("match", "opponents", (double)opponents);
+	ini.add_cache("match", "rich_start", rich_start);
 
 	const char *section = "audio";
 	Audio &sfx = e.sfx;

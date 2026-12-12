@@ -292,6 +292,11 @@ void Engine::bb_quick_tick() {
 		unsigned n = std::max(2u, std::min<unsigned>(sp_player_ui_count, MAX_PLAYERS - 1)) + 1;
 		c->send_players_resize(n);
 		scn.players.resize(n);
+		ScenarioSettings match;
+		match.width = match.height = cfg.map_tiles();
+		match.seed = SDL_GetTicks() | 1u;
+		if (cfg.rich_start) match.res = Resources(800, 800, 300, 300);
+		c->send_scn_vars(match);
 		c->claim_player(1);
 		bb_quick_stage = 2;
 		bb_quick_frames = 0;
@@ -807,13 +812,25 @@ void Engine::idle_game() {
 #ifdef BB_IOS
 	{
 		bb::game_frame();
+		if (client && menu_state != MenuState::editor_scenario)
+			gv.try_read(client->g);
+		float mapX, mapY;
+		if (bb::take_map_position(mapX, mapY)) {
+			ui.focus_map(mapX, mapY);
+			cam_move = true;
+		}
 		int act = bb::take_action();
-		if (act == 5)
+		if (act == bb::pause && client)
 			kbp_game(GameKey::toggle_pause);
-		else if (act == 6)
-			kbp_game(GameKey::open_buildmenu);
-		else if (act)
-			bb::action_done(act, ui.bb_action(act));
+		else if (act == bb::quit) {
+			quit_game(MenuState::start);
+			return;
+		}
+		else if (act) {
+			bool ok = ui.bb_action(act);
+			if (act != bb::center_camera) sfx.play_sfx(ok ? SfxId::hud_click : SfxId::invalid_select);
+			bb::action_done(act, ok);
+		}
 		float pdx = 0, pdy = 0;
 		bb::take_pan(pdx, pdy);
 		if (pdx != 0 || pdy != 0) {
@@ -827,9 +844,14 @@ void Engine::idle_game() {
 	if (dx) cam_x += dx * cam_speed * dt;
 	if (dy) cam_y += dy * cam_speed * dt;
 
-	// clamp cam pos
-	// TODO clamp right, top and bottom side as well
-	cam_x = std::max(0.0f, cam_x);
+	// Clamp in map coordinates so all four edges of the diamond are reachable.
+	if (gv.t.w && gv.t.h && tw > 1 && th > 1) {
+		float sum = cam_x / (tw / 2), diff = cam_y / (th / 2);
+		float x = std::clamp((sum + diff) * .5f, 0.f, float(gv.t.w - 1));
+		float y = std::clamp((sum - diff) * .5f, 0.f, float(gv.t.h - 1));
+		cam_x = (x + y) * (tw / 2);
+		cam_y = (x - y) * (th / 2);
+	}
 
 	if (menu_state != MenuState::editor_scenario) {
 		std::lock_guard<std::mutex> lk(m);
@@ -839,7 +861,9 @@ void Engine::idle_game() {
 			if (cam_move)
 				ic->cam_move(cam_x - io.DisplaySize.x / 2, cam_y - io.DisplaySize.y / 2, io.DisplaySize.x, io.DisplaySize.y);
 
+#ifndef BB_IOS
 			gv.try_read(ic->g);
+#endif
 		}
 	} else {
 		std::lock_guard<std::mutex> lk(m);
@@ -892,7 +916,8 @@ void Engine::start_multiplayer_game() {
 
 	cam_reset();
 #ifdef BB_IOS
-	ui.bb_action(4);
+	gv = GameView();
+	ui.bb_action(bb::clear);
 	bb::reset_game_controls();
 #endif
 }
@@ -907,6 +932,9 @@ void Engine::quit_game(MenuState next) {
 		if (client) client->stop();
 		stop_server_now();
 		bb_quick_stage = 0;
+#ifdef BB_IOS
+		bb::reset_game_controls();
+#endif
 
 		chat.clear();
 		if (menu_state == next_menu_state)
@@ -1330,7 +1358,7 @@ void Engine::eventloop(SDL &sdl, gfx::GLprogram &prog, GLuint vao) {
 		display(prog, vao);
 #ifdef BB_IOS
 		if (!capture_keys()) {
-			const char *credit = "© iOSVN";
+			const char *credit = "Age of Empires © Microsoft / Ensemble Studios    ·    iOS © iOSVN";
 			ImFont *font = ImGui::GetFont();
 			float size = 12.0f;
 			ImVec2 text = font->CalcTextSizeA(size, 1e9f, 0, credit);

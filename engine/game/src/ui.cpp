@@ -663,6 +663,27 @@ void UICache::game_mouse_process() {
 	ZoneScoped;
 
 	ImGuiIO &io = ImGui::GetIO();
+#ifdef BB_IOS
+	SDL_Rect area;
+	bool workers_only;
+	if (bb::take_selection(area, workers_only)) {
+		std::vector<IdPoolRef> hits;
+		collect(hits, area);
+		selected.clear();
+		for (IdPoolRef r : hits) {
+			const Entity *unit = e->gv.try_get(r);
+			if (!unit || !unit->is_alive() || unit->playerid != player_index() ||
+				is_building(unit->type) || is_resource(unit->type) || unit->type == EntityType::bird1) continue;
+			if (!workers_only || is_worker(unit->type)) selected.push_back(r);
+		}
+		build_menu = place_type = -1;
+		mobile_panel = 0;
+		std::string result = selected.empty() ? (workers_only ? "Không có dân trong vùng" : "Không có đơn vị trong vùng") :
+			"Đã chọn " + std::to_string(selected.size()) + (workers_only ? " dân" : " đơn vị");
+		notify(result.c_str(), !selected.empty());
+		return;
+	}
+#endif
 
 	if (io.WantCaptureMouse)
 		return;

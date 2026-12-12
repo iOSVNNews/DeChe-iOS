@@ -61,10 +61,26 @@ public:
 
 class PlayerView;
 
+struct Development {
+	unsigned age = 1, gear = 0, seconds = 0;
+	bool equipping = false;
+	bool available(bool equipment) const {
+		return !seconds && (equipment ? gear + 1 < age : age < 4);
+	}
+	Resources cost(bool equipment) const {
+		if (equipment) return Resources(0, 0, 35 * (gear + 1), 20 * (gear + 1));
+		if (age == 1) return Resources(40, 140, 0, 0);
+		if (age == 2) return Resources(80, 220, 60, 0);
+		return Resources(120, 300, 100, 60);
+	}
+};
+
 class Player final {
 public:
 	PlayerSetting init;
 	Resources res;
+	Development development;
+	Resources yield_credit;
 private:
 	PlayerAchievements achievements;
 	std::set<IdPoolRef> entities;
@@ -75,7 +91,6 @@ public:
 	// TODO add std::optional<AI> ai;
 
 	// ai stuff
-	std::vector<IdPoolRef> ai_workers;
 
 	static constexpr unsigned gaia = 0;
 
@@ -96,7 +111,6 @@ public:
 
 	void tick(WorldView&);
 private:
-	void ai_gather(WorldView &wv, unsigned n, EntityType type);
 	void tick_autotask(WorldView&);
 };
 

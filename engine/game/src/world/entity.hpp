@@ -25,6 +25,7 @@ enum class EntityTaskType {
 	attack,
 	train_unit,
 	build, // place a building (or help building one) with a villager
+	advance, equip,
 };
 
 class Entity;

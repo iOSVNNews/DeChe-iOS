@@ -33,7 +33,7 @@ int64_t PlayerAchievements::recompute() noexcept {
 
 Player::Player(const PlayerSetting &ps, size_t explored_max)
 	: init(ps), res(ps.res), achievements(), entities(), explored_max(explored_max), alive(true)
-	, type(ps.type), ai_workers()
+	, type(ps.type)
 {
 	achievements.alive = alive;
 }
@@ -97,82 +97,9 @@ void Player::tick_autotask(WorldView &wv) {
 	}
 }
 
-void Player::ai_gather(WorldView &wv, unsigned n, EntityType type) {
-	for (IdPoolRef ref : ai_workers) {
-		if (!n)
-			return;
-
-		Entity &e = wv.at(ref);
-		if (e.is_attacking()) {
-			Entity *target = wv.try_get(e.target_ref);
-			if (target && *target == type)
-				--n;
-
-			continue;
-		}
-
-		Entity *target = wv.try_get_alive(e.x, e.y, type);
-		if (target && e.task_attack(*target))
-			--n;
-	}
-}
-
 void Player::tick(WorldView &wv) {
-	tick_autotask(wv);
-
-	if (type == PlayerType::human)
-		return;
-
-	// TODO auto collect workers for any player, regardless if AI (e.g. for idle workers)
-	ai_workers.clear();
-
-	for (IdPoolRef ref : entities) {
-		Entity *e = wv.try_get(ref);
-
-		if (!e || !e->is_alive())
-			continue;
-
-		if (is_worker(e->type))
-			ai_workers.emplace_back(ref);
-	}
-
-	// count worker tasks
-	unsigned idle = 0, food = 0, wood = 0;
-
-	for (IdPoolRef ref : ai_workers) {
-		Entity &e = wv.at(ref);
-		if (e.is_attacking()) {
-			switch (e.type) {
-			case EntityType::worker_berries:
-				++food;
-				break;
-			case EntityType::worker_wood1:
-			case EntityType::worker_wood2:
-				++wood;
-				break;
-			}
-		} else {
-			++idle;
-		}
-	}
-
-	// TODO assign 2/3 to food (round up), 1/3 to wood (round down)
-
-	const float p_food = 2.0 / 3, p_wood = 1.0 - p_food;
-
-	double need_food = ai_workers.size() * p_food;
-	double need_wood = ai_workers.size() * p_wood;
-
-	// use idle workers to balance tasks out
-	if (idle) {
-		// prefer food over wood, more food, more workers...
-		ai_gather(wv, ceil(need_food), EntityType::berries);
-		ai_gather(wv, ceil(need_wood), EntityType::desert_tree1);
-	}
-
-	// TODO change worker task if distribution changes
-	// TODO train more villagers
-	// TODO check if we should resign
+	// CPU workers are allocated once per second by World::tick_strategy.
+	if (type == PlayerType::human) tick_autotask(wv);
 }
 
 }

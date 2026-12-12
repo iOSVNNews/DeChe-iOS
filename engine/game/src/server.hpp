@@ -81,6 +81,10 @@ struct TrainQueue final {
 	unsigned ticks = 0;
 };
 
+struct ProductionStatus {
+	unsigned queued = 0, seconds = 0;
+};
+
 class IServer;
 class Server;
 
@@ -112,6 +116,8 @@ public:
 	static constexpr double gamespeed_step = 0.5;
 
 	World();
+	ProductionStatus production(IdPoolRef building);
+	Development development(unsigned player);
 
 	void load_scn(const ScenarioSettings &scn);
 	void load_sp_players();
@@ -151,6 +157,8 @@ private:
 	bool can_place(EntityType t, int x, int y);
 	unsigned population(unsigned player, unsigned *cap = nullptr);
 	void tick_training();
+	bool research(unsigned player, bool gear);
+	void equip_unit(Entity &unit, unsigned levels);
 	bool queue_unit(Entity &building, EntityType type);
 	void tick_strategy();
 	Entity *nearest_enemy(const Entity &unit, float radius);
@@ -236,6 +244,11 @@ class Server final : public ServerSocketController, public IServer {
 public:
 	static constexpr unsigned max_peers = 255; // could be more. it's just to prevent DoS
 	Server();
+	ProductionStatus production(IdPoolRef building) { return w.production(building); }
+	Development development(unsigned player) { return w.development(player); }
+	void research(IdPoolRef peer, IdPoolRef center, bool equipment) {
+		w.add_event(peer, WorldEventType::entity_task, EntityTask(equipment ? EntityTaskType::equip : EntityTaskType::advance, center, invalid_ref));
+	}
 	~Server() override;
 
 	void stop();

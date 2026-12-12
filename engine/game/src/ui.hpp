@@ -255,6 +255,10 @@ class UICache final {
 	bool select_started, multi_select, btn_left;
 	int build_menu;
 	int place_type = -1; // building chosen in the build menu, waiting for a tap on the map
+	int mobile_panel = 0;
+	std::string feedback;
+	unsigned feedback_until = 0;
+	bool notify(const char *message, bool ok = false);
 	float start_x, start_y;
 public:
 	HudState state;
@@ -268,6 +272,7 @@ public:
 	bool try_select(EntityType type, unsigned playerid);
 	bool find_idle_villager(unsigned playerid);
 	bool bb_action(int action);
+	void focus_map(float x, float y);
 
 	void load();
 

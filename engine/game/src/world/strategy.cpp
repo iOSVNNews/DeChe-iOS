@@ -36,6 +36,31 @@ bool World::ai_build(Entity &worker, EntityType type, int x, int y) {
 	return false;
 }
 
+Development World::development(unsigned pid) {
+	std::lock_guard<std::mutex> lock(m);
+	return pid < players.size() ? players[pid].development : Development{};
+}
+
+bool World::research(unsigned pid, bool gear) {
+	Player &player = players.at(pid);
+	Development &dev = player.development;
+	Resources cost = dev.cost(gear);
+	if (!dev.available(gear) || !player.res.can_afford(cost)) return false;
+	player.res -= cost;
+	resources_out.emplace(pid);
+	dev.equipping = gear;
+	dev.seconds = gear ? 15 : 20 + 5 * dev.age;
+	return true;
+}
+
+void World::equip_unit(Entity &unit, unsigned levels) {
+	if (unit.type != EntityType::melee1) return;
+	unit.stats.attack += levels;
+	unit.stats.attack_bld += levels;
+	unit.stats.maxhp += 5 * levels;
+	unit.stats.hp += 5 * levels;
+}
+
 void World::tick_strategy() {
 	// Strategy runs once per game second, independently of the rendering frame rate.
 	if (++strategy_ticks % DEFAULT_TICKS_PER_SECOND) return;
@@ -62,6 +87,17 @@ void World::tick_strategy() {
 			}
 			if (e.type == EntityType::house && e.is_constructing()) house_pending = true;
 		}
+		Development &dev = player.development;
+		if (dev.seconds && --dev.seconds == 0) {
+			if (dev.equipping) {
+				++dev.gear;
+				for (IdPoolRef ref : soldiers) {
+					equip_unit(entities.at(ref), 1);
+					dirty_entities.emplace(ref);
+				}
+			} else ++dev.age;
+			dev.equipping = false;
+		}
 		bool cpu = player.type == PlayerType::cpu;
 		if (cpu && center && !workers.empty()) {
 			Entity *builder = nullptr;
@@ -77,13 +113,41 @@ void World::tick_strategy() {
 				ai_build(*builder, EntityType::house, (int)center->x, (int)center->y);
 			else if (builder && !barracks && !barracks_pending)
 				ai_build(*builder, EntityType::barracks, (int)center->x, (int)center->y);
-			if (workers.size() < 8 && train_queues[center->ref].units.empty())
+			// Keep jobs stable while a worker is walking. Never pull a builder
+			// off an unfinished structure or interrupt a worker defending itself.
+			WorldView view(*this);
+			const EntityType jobs[] = {EntityType::berries, EntityType::grass_tree1,
+				EntityType::berries, EntityType::gold, EntityType::berries,
+				EntityType::stone, EntityType::berries, EntityType::grass_tree1};
+			unsigned slot = 0;
+			for (IdPoolRef ref : workers) {
+				Entity &worker = entities.at(ref);
+				Entity *target = entities.try_get(worker.target_ref);
+				if (worker.is_attacking() && target && target->is_alive() && !is_resource(target->type)) continue;
+				EntityType job = jobs[slot++ % 8];
+				if ((job == EntityType::gold && player.res.gold >= 240) ||
+				    (job == EntityType::stone && player.res.stone >= 200)) job = EntityType::berries;
+				if (worker.is_attacking() && target && target->is_alive() && target->is_type(job)) continue;
+				Entity *site = view.try_get_alive(worker.x, worker.y, job);
+				if (!site && worker.state == EntityState::alive)
+					site = view.try_get_alive(worker.x, worker.y, job == EntityType::berries ? EntityType::grass_tree1 : EntityType::berries);
+				if (site && worker.task_attack(*site)) dirty_entities.emplace(ref);
+			}
+			if (workers.size() >= 4 && !dev.seconds) {
+				if (dev.available(true)) research(pid, true);
+				else research(pid, false);
+			}
+			// Reserve food for the next age once the economy and guard are established.
+			bool saving = dev.available(false) && workers.size() >= 6 && soldiers.size() >= 2 &&
+				player.res.food < dev.cost(false).food + 50;
+			if (!saving && workers.size() < 10 && train_queues[center->ref].units.empty())
 				queue_unit(*center, EntityType::villager);
-			if (barracks && workers.size() >= 4 && train_queues[barracks->ref].units.empty())
+			if (!saving && barracks && workers.size() >= 4 && train_queues[barracks->ref].units.empty())
 				queue_unit(*barracks, EntityType::melee1);
 		}
-		// Idle soldiers defend nearby enemies for every player. CPU armies also raid the other base.
-		bool raid = cpu && (soldiers.size() >= 4 || strategy_ticks >= 120 * DEFAULT_TICKS_PER_SECOND);
+		// Defend locally from the start. Only send a developed force across the map.
+		bool raid = cpu && dev.age >= 2 && soldiers.size() >= 3 &&
+			strategy_ticks >= 150 * DEFAULT_TICKS_PER_SECOND;
 		for (IdPoolRef ref : soldiers) {
 			Entity &soldier = entities.at(ref);
 			if (soldier.state != EntityState::alive) continue;
