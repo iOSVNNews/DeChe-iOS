@@ -14,6 +14,28 @@
 namespace aoe::ui {
 class MobileSmoke {
 public:
+	static void largeMatch() {
+		eng->cfg.map_size = 2;
+		eng->cfg.opponents = 3;
+		eng->cfg.rich_start = true;
+	}
+	static ImVec2 buildSite() {
+		auto &ui = eng->ui;
+		if (ui.place_type != (int)EntityType::house) throw std::runtime_error("House icon did not arm construction");
+		auto size = ImGui::GetIO().DisplaySize;
+		for (auto &tile : ui.display_area) {
+			float x = (tile.bnds.x + tile.bnds.w * .5f)/size.x;
+			float y = (tile.bnds.y + tile.bnds.h * .5f)/size.y;
+			if (x>.32f && x<.68f && y>.30f && y<.66f && ui.valid_site(EntityType::house,tile.tx,tile.ty))
+				return ImVec2(x,y);
+		}
+		throw std::runtime_error("No buildable tile");
+	}
+	static void checkHouse() {
+		for (const Entity &u : eng->gv.entities)
+			if (u.playerid == eng->cv.playerindex && u.type == EntityType::house) return;
+		throw std::runtime_error("Touch placement never created a house");
+	}
 	static void checkMatch() {
 		if (eng->gv.t.w != eng->cfg.map_tiles() || eng->gv.players.size() != eng->cfg.opponents + 2u)
 			throw std::runtime_error("Match configuration did not reach the client");
@@ -66,9 +88,8 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	if (!error.empty()) throw std::runtime_error(error);
 	if (SDL_GetTicks() - started > 85000) throw std::runtime_error("Rendered game startup timed out");
 	auto screenshot = [&](const char *name) {
-		GLint viewport[4];
-		glGetIntegerv(GL_VIEWPORT, viewport);
-		int w = viewport[2], h = viewport[3];
+		int w, h;
+		SDL_GL_GetDrawableSize(SDL_GL_GetCurrentWindow(), &w, &h);
 		std::vector<unsigned char> pixels((size_t)w * h * 4), row((size_t)w * 4);
 		glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 		for (int y = 0; y < h / 2; ++y) {
@@ -92,6 +113,7 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	if (release_after && --release_after == 0) pending_button = 2;
 	if (ready && !in_game && (stage == 0 || stage == 2) && ++home_frames == 20) {
 		screenshot(stage == 0 ? "home.png" : "returned-home.png");
+		if (stage == 2) aoe::ui::MobileSmoke::largeMatch();
 		// Exercise the actual Play button, including its enabled state and hit area.
 		cursor = ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y * (0.44f + 34.0f / 600.0f));
 		cursor_valid = true;
@@ -129,22 +151,35 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		if (game_frames == 73) {
 			aoe::ui::MobileSmoke::checkWorkers();
 			screenshot(wide ? "workers.png" : "workers-tablet.png");
-			tap(.89f,.93f);
+			tap(.55f,.93f);
+		}
+		if (game_frames == 76) {
+			screenshot(wide ? "build.png" : "build-tablet.png");
+			tap(wide ? .235f : .265f,.88f);
 		}
 		if (game_frames == 78) {
+			auto site = aoe::ui::MobileSmoke::buildSite();
+			tap(site.x,site.y);
+		}
+		if (game_frames == 95) {
+			aoe::ui::MobileSmoke::checkHouse();
+			screenshot(wide ? "placed.png" : "placed-tablet.png");
+			tap(.89f,.93f);
+		}
+		if (game_frames == 99) {
 			screenshot(wide ? "tech.png" : "tech-tablet.png");
 			tap(.31f,.93f);
 		}
-		if (game_frames == 106) {
+		if (game_frames == 130) {
 			aoe::ui::MobileSmoke::checkResearch();
 			tap(wide ? .145f : .164f,.955f);
 		}
-		if (game_frames == 112) {
+		if (game_frames == 136) {
 			aoe::ui::MobileSmoke::checkMap();
 			if (stage == 3) return true;
 			tap(.91f,.048f);
 		}
-		if (game_frames == 117) {
+		if (game_frames == 141) {
 			tap(.41f,.94f);
 			stage = 2;
 			home_frames = 0;

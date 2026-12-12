@@ -194,7 +194,7 @@ void Terrain::fix_grass_desert() {
 					bits <<= 16 - 4 - 3;
 				}
 
-				tiles[idx] = tile_id(type, bits);
+				tiles[idx] = tile_id(type, bits | tile_img(tiles[idx]));
 			}
 		}
 	}

@@ -252,6 +252,8 @@ int g_pressed = -1;
 Rect g_map{};
 float g_map_x = 0, g_map_y = 0;
 bool g_map_pending = false;
+bool g_tap_pending = false;
+float g_tap_x = 0, g_tap_y = 0;
 void map_position(float x, float y) {
 	g_map_x = std::clamp((x - g_map.x) / g_map.w, 0.f, 1.f);
 	g_map_y = std::clamp((y - g_map.y) / g_map.h, 0.f, 1.f);
@@ -410,7 +412,7 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 		float x = ev.tfinger.x * g_lw, y = ev.tfinger.y * g_lh;
 		it->second = Finger{ev.tfinger.x, ev.tfinger.y};
 		if (g_mode == Mode::minimap) { map_position(x, y); return true; }
-		if (g_mode == Mode::pending && std::hypot(x - g_x0, y - g_y0) > kMove) {
+		if (g_mode == Mode::pending && std::hypot(x - g_x0, y - g_y0) > kMove * g_lh / 600) {
 			if (g_on_ui) {
 				// Mouse drag: sliders, scroll bars, box select on menus.
 				push_motion(win, g_x0, g_y0);
@@ -451,7 +453,12 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 			g_pressed = -1;
 			if (g_fingers.empty()) g_mode = Mode::none;
 		} else if (g_mode == Mode::pending) {
-			click(win, SDL_BUTTON_LEFT, g_x0, g_y0);  // a tap
+			if (g_on_ui) click(win, SDL_BUTTON_LEFT, g_x0, g_y0);
+			else {
+				g_tap_x = g_x0;
+				g_tap_y = g_y0;
+				g_tap_pending = true;
+			}
 			g_mode = Mode::none;
 		} else if (g_mode == Mode::box) {
 			g_selection = SDL_Rect{(int)std::min(x, g_box_x), (int)std::min(y, g_box_y),
@@ -506,7 +513,7 @@ void reset_game_controls() {
 	g_match_active = false;
 	g_game_start = 0;
 	g_map = g_hud_top = g_hud_bottom = Rect{};
-	g_map_pending = false;
+	g_tap_pending = g_map_pending = false;
 	g_zoom = 1.0f;
 	g_fingers.clear();
 	g_actions.clear();
@@ -567,6 +574,14 @@ bool take_map_position(float &x, float &y) {
 	x = g_map_x;
 	y = g_map_y;
 	g_map_pending = false;
+	return true;
+}
+
+bool take_tap(float &x, float &y) {
+	if (!g_tap_pending) return false;
+	g_tap_pending = false;
+	x = g_tap_x;
+	y = g_tap_y;
 	return true;
 }
 

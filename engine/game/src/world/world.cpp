@@ -1070,9 +1070,14 @@ void World::create_entities() {
 		// Keep a usable patch of land around every starting base, including island maps.
 		t_x = std::clamp(t_x, 12, (int)t.w - 13);
 		t_y = std::clamp(t_y, 12, (int)t.h - 13);
-		std::vector<tile_t> land(23 * 23, Terrain::tile_id(TileType::grass, 0));
-		std::vector<uint8_t> heights(23 * 23, 0);
-		t.set(land, heights, t_x - 11, t_y - 11, 23, 23);
+		// Preserve the generated terrain around the settlement. Only fill water
+		// under the starting area so bases no longer sit on identical square lawns.
+		for (int dy=-11; dy<=11; ++dy) for (int dx=-11; dx<=11; ++dx) {
+			int x=t_x+dx, y=t_y+dy;
+			auto tile = Terrain::tile_type(t.tile_at(x,y));
+			if (is_water(tile) || tile == TileType::water_desert)
+				t.set({Terrain::tile_id(TileType::desert, re()%9)}, {0}, x,y,1,1);
+		}
 
 		add_building(EntityType::town_center, pid, t_x, t_y);
 
@@ -1093,7 +1098,7 @@ void World::create_entities() {
 
 		// place villagers around town center facing random directions
 		for (unsigned j = 0; j < villagers; ++j) {
-			angle = unif(re);
+			angle = angle_vilagers_offset + j * angle_villagers;
 
 			add_unit(
 				EntityType::villager, pid,
@@ -1102,40 +1107,17 @@ void World::create_entities() {
 			);
 		}
 
-		// add some resources near the player
-		r = 6;
-		angle = unif(re);
-
-		int b_x = t_x + r * cos(angle), b_y = t_y + r * sin(angle);
-
-		add_berries(b_x - 1, b_y - 1);
-		add_berries(b_x + 0, b_y - 1);
-		add_berries(b_x + 1, b_y - 1);
-		add_berries(b_x - 1, b_y);
-		add_berries(b_x + 0, b_y);
-		add_berries(b_x + 1, b_y);
-
-		r = 7;
-		angle = unif(re);
-		int g_x = t_x + r * cos(angle), g_y = t_y + r * sin(angle);
-
-		add_gold(g_x + 0, g_y + 0);
-		add_gold(g_x + 1, g_y + 0);
-		add_gold(g_x + 0, g_y + 1);
-		add_gold(g_x + 1, g_y + 1);
-
-		angle = unif(re);
-		int s_x = t_x + r * cos(angle), s_y = t_y + r * sin(angle);
-
-		add_stone(s_x + 0, s_y + 0);
-		add_stone(s_x + 1, s_y + 0);
-		add_stone(s_x + 0, s_y + 1);
-		add_stone(s_x + 1, s_y + 1);
-
-		// A nearby forest keeps the opening economy playable without a walk to the map edge.
-		for (unsigned j = 0; j < 20; ++j) {
-			double a = j * (2 * M_PI / 20);
-			add_resource(grass_tree(j), t_x + 9 * cos(a), t_y + 9 * sin(a), 0);
+		// Give every base distinct gathering sites outside the starting buildings.
+		// Vary which side has fruit without changing the distance to a first meal.
+		int side = re()%2 ? 1 : -1;
+		for (int i=0; i<6; ++i) add_berries(t_x+side*6+i%3-1, t_y+i/3);
+		for (int i=0; i<4; ++i) {
+			add_gold(t_x+i%2, t_y+side*6+i/2);
+			add_stone(t_x-6*side+i%2, t_y+2+i/2);
+		}
+		for (int i=0; i<10; ++i) {
+			add_resource(grass_tree(re()), t_x+4+i%4, t_y-6+i/4, 0);
+			add_resource(grass_tree(re()), t_x-7+i%4, t_y+5+i/4, 0);
 		}
 	}
 

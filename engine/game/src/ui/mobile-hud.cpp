@@ -124,18 +124,39 @@ void UICache::show_mobile_hud() {
 	}
 	if (dev.seconds) info += std::string(dev.equipping ? "   ·   Trang bị " : "   ·   Lên đời ") + std::to_string(dev.seconds) + "s";
 	else info += "   ·   Trang bị " + std::to_string(dev.gear);
-	key(0,0,bb::idle,"Dân rảnh");
-	key(1,0,bb::box_workers,"Khoanh dân",bb::selection_armed());
-	key(2,0,bb::army,"Chọn quân");
-	key(3,0,bb::home,"Nhà chính");
-	key(4,0,bb::clear,"Bỏ chọn");
+	if (mobile_panel != bb::build_menu) {
+		key(0,0,bb::idle,"Dân rảnh");
+		key(1,0,bb::box_workers,"Khoanh dân",bb::selection_armed());
+		key(2,0,bb::army,"Chọn quân");
+		key(3,0,bb::home,"Nhà chính");
+		key(4,0,bb::clear,"Bỏ chọn");
+	}
 	if (mobile_panel) key(4,1,bb::back,"Quay lại");
 	switch (mobile_panel) {
-	case bb::build_menu:
-		info = "Chi phí gỗ   ·   Chọn công trình rồi chạm đất trống";
-		key(0,1,bb::house,"Nhà ở 30"); key(1,1,bb::barracks,"Nhà lính 125");
-		key(2,1,bb::granary,"Kho lương 120"); key(3,1,bb::storage,"Kho chứa 120");
+	case bb::build_menu: {
+		info = "Chọn công trình rồi chạm đất trống để xây";
+		struct Choice { int action; EntityType type; const char *name; };
+		const Choice choices[] = {
+			{bb::house, EntityType::house, "Nhà ở"}, {bb::barracks, EntityType::barracks, "Nhà lính"},
+			{bb::granary, EntityType::granary, "Kho lương"}, {bb::storage, EntityType::storage_pit, "Kho chứa"}
+		};
+		const ImageSet &icons = e->assets->anim_at(aoe::io::DrsId::gif_building_icons);
+		for (int i=0; i<4; ++i) {
+			const auto &choice = choices[i];
+			const auto &data = entity_info.at((unsigned)choice.type);
+			const auto &icon = e->assets->at(icons.try_at(player_index(), data.icon));
+			const float x = start + cell*i, y = dock_y + 30*u, w = cell - 7*u;
+			bool active = place_type == (int)choice.type;
+			button(choice.action, x, y, w, 110*u, "", active);
+			float factor = std::min(58*u/icon.bnds.h, (w-8*u)/icon.bnds.w);
+			image(icon, x+(w-icon.bnds.w*factor)/2, y+5*u, factor);
+			centered(x,y+64*u,w,22*u,choice.name,18,ivory);
+			centered(x,y+86*u,w,20*u,std::to_string(data.cost.wood)+" gỗ",16,
+				p.res.can_afford(data.cost) ? gold : IM_COL32(255,138,105,255));
+		}
+		key(4,0,bb::clear,"Bỏ chọn");
 		break;
+	}
 	case bb::gather_menu:
 		key(0,1,bb::wood,"Chặt gỗ"); key(1,1,bb::food,"Hái quả");
 		key(2,1,bb::gold,"Đào vàng"); key(3,1,bb::stone,"Đào đá");

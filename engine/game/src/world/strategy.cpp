@@ -115,6 +115,7 @@ void World::tick_strategy() {
 				ai_build(*builder, EntityType::barracks, (int)center->x, (int)center->y);
 			// Keep jobs stable while a worker is walking. Never pull a builder
 			// off an unfinished structure or interrupt a worker defending itself.
+			std::sort(workers.begin(), workers.end());
 			WorldView view(*this);
 			const EntityType jobs[] = {EntityType::berries, EntityType::grass_tree1,
 				EntityType::berries, EntityType::gold, EntityType::berries,

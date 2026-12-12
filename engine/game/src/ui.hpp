@@ -318,8 +318,10 @@ private:
 
 	void game_mouse_process();
 	void mouse_left_process();
+	void select_at(float mx, float my, bool select_area);
 	void mouse_right_process();
 	void command_at(float mx, float my);
+	bool valid_site(EntityType type, int tx, int ty);
 	bool tile_at(float mx, float my, int &tx, int &ty);
 	void place_building(float mx, float my);
 

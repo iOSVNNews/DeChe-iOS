@@ -72,31 +72,31 @@ void UICache::mouse_left_process() {
 	bool select_area = multi_select;
 	multi_select = select_started = false;
 
-	ImGuiViewport *vp = ImGui::GetMainViewport();
+	select_at(io.MousePos.x, io.MousePos.y, select_area);
+}
 
-	if (!select_area && (point_in_rect(io.MousePos.x, io.MousePos.y, gmb_top) || point_in_rect(io.MousePos.x, io.MousePos.y, gmb_bottom)))
-		return;
-
+void UICache::select_at(float mx, float my, bool select_area) {
+	if (place_type < 0) mobile_panel = 0;
 	build_menu = -1;
 
 	if (select_area) {
 		SDL_Rect area;
 
-		area.x = (int)std::min(start_x, io.MousePos.x);
-		area.y = (int)std::min(start_y, io.MousePos.y);
-		area.w = (int)std::max(start_x, io.MousePos.x) - area.x;
-		area.h = (int)std::max(start_y, io.MousePos.y) - area.y;
+		area.x = (int)std::min(start_x, mx);
+		area.y = (int)std::min(start_y, my);
+		area.w = (int)std::max(start_x, mx) - area.x;
+		area.h = (int)std::max(start_y, my) - area.y;
 
 		collect(this->selected, area);
 	} else {
 		if (place_type >= 0) {
-			place_building(io.MousePos.x, io.MousePos.y);
+			place_building(mx, my);
 			return;
 		}
 #ifdef BB_IOS
 		{
 			std::vector<IdPoolRef> hit;
-			collect(hit, io.MousePos.x, io.MousePos.y);
+			collect(hit, mx, my);
 			Entity *he = hit.empty() ? nullptr : e->gv.try_get(hit.front());
 			bool own_unit_hit = he && he->playerid == player_index() && !he->is_constructing() && !is_resource(he->type);
 			bool own_units_selected = false;
@@ -105,12 +105,12 @@ void UICache::mouse_left_process() {
 				if (se && se->playerid == player_index() && !is_building(se->type) && !is_resource(se->type)) { own_units_selected = true; break; }
 			}
 			if (own_units_selected && !own_unit_hit) {
-				command_at(io.MousePos.x, io.MousePos.y);
+				command_at(mx, my);
 				return;
 			}
 		}
 #endif
-		collect(this->selected, io.MousePos.x, io.MousePos.y);
+		collect(this->selected, mx, my);
 	}
 
 	if (this->selected.empty())
@@ -252,6 +252,8 @@ bool UICache::bb_action(int action) {
 		return true;
 	}
 	const Resources &res = e->gv.players[player_index()].res;
+	if (e->cv.gameover) return notify("Trận đấu đã kết thúc");
+	if (!e->client->is_running()) return notify("Bấm Tiếp tục để ra lệnh");
 	if (action == bb::train_worker || action == bb::train_soldier || action == bb::advance || action == bb::equip) {
 		bool soldier = action == bb::train_soldier;
 		EntityType producer = soldier ? EntityType::barracks : EntityType::town_center;
@@ -295,6 +297,7 @@ bool UICache::bb_action(int action) {
 	if (action == bb::house || action == bb::barracks || action == bb::granary || action == bb::storage) {
 		EntityType type = action == bb::house ? EntityType::house : action == bb::barracks ? EntityType::barracks :
 			action == bb::granary ? EntityType::granary : EntityType::storage_pit;
+		mobile_panel = bb::build_menu;
 		if (!res.can_afford(entity_info.at((unsigned)type).cost)) return notify("Chưa đủ gỗ để xây");
 		place_type = (int)type;
 		return true;
@@ -340,7 +343,39 @@ bool UICache::tile_at(float mx, float my, int &tx, int &ty) {
 	return found;
 }
 
+bool UICache::valid_site(EntityType type, int tx, int ty) {
+	const EntityInfo &bi = entity_info.at((unsigned)type);
+	int s = (int)bi.size;
+	int x0 = tx - s / 2, y0 = ty - s / 2, x1 = tx + s / 2 + 1, y1 = ty + s / 2 + 1;
+	bool ok = x0 >= 1 && y0 >= 1 && x1 < (int)e->gv.t.w && y1 < (int)e->gv.t.h;
+
+	for (int yy = y0; ok && yy < y1; ++yy)
+		for (int xx = x0; ok && xx < x1; ++xx)
+			if (is_water(Terrain::tile_type(e->gv.t.tile_at(xx, yy))))
+				ok = false;
+
+	for (const Entity &o : e->gv.entities) {
+		if (!ok)
+			break;
+		if (!o.is_alive())
+			continue;
+		if (is_resource(o.type) && o.x >= x0 && o.x < x1 && o.y >= y0 && o.y < y1)
+			ok = false;
+		if (is_building(o.type)) {
+			int os = (int)entity_info.at((unsigned)o.type).size;
+			int ox0 = (int)o.x - os / 2, oy0 = (int)o.y - os / 2, ox1 = (int)o.x + os / 2 + 1, oy1 = (int)o.y + os / 2 + 1;
+			if (x0 < ox1 && ox0 < x1 && y0 < oy1 && oy0 < y1)
+				ok = false;
+		}
+	}
+	return ok;
+}
+
 void UICache::place_building(float mx, float my) {
+	if (!e->client || !e->client->is_running()) {
+		notify("Bấm Tiếp tục để xây");
+		return;
+	}
 	EntityType type = (EntityType)place_type;
 	int tx, ty;
 
@@ -350,44 +385,16 @@ void UICache::place_building(float mx, float my) {
 		return;
 	}
 
-	// same rules as the server, so a bad spot gets a "no" sound right away
-	{
-		const EntityInfo &bi = entity_info.at((unsigned)type);
-		int s = (int)bi.size;
-		int x0 = tx - s / 2, y0 = ty - s / 2, x1 = tx + s / 2 + 1, y1 = ty + s / 2 + 1;
-		bool ok = x0 >= 1 && y0 >= 1 && x1 < (int)e->gv.t.w && y1 < (int)e->gv.t.h;
-
-		for (int yy = y0; ok && yy < y1; ++yy)
-			for (int xx = x0; ok && xx < x1; ++xx)
-				if (is_water(Terrain::tile_type(e->gv.t.tile_at(xx, yy))))
-					ok = false;
-
-		for (const Entity &o : e->gv.entities) {
-			if (!ok)
-				break;
-			if (!o.is_alive())
-				continue;
-			if (is_resource(o.type) && o.x >= x0 && o.x < x1 && o.y >= y0 && o.y < y1)
-				ok = false;
-			if (is_building(o.type)) {
-				int os = (int)entity_info.at((unsigned)o.type).size;
-				int ox0 = (int)o.x - os / 2, oy0 = (int)o.y - os / 2, ox1 = (int)o.x + os / 2 + 1, oy1 = (int)o.y + os / 2 + 1;
-				if (x0 < ox1 && ox0 < x1 && y0 < oy1 && oy0 < y1)
-					ok = false;
-			}
-		}
-
-		if (!ok) {
-			notify("Vị trí bị chắn hoặc sát mép bản đồ");
-			e->sfx.play_sfx(SfxId::invalid_select);
-			return;
-		}
+	if (!valid_site(type,tx,ty)) {
+		notify("Vị trí bị chắn hoặc sát mép bản đồ");
+		e->sfx.play_sfx(SfxId::invalid_select);
+		return;
 	}
 
 	bool sent = false;
 	for (IdPoolRef r : selected) {
 		Entity *w = e->gv.try_get(r);
-		if (!w || w->playerid != player_index() || !is_worker(w->type))
+		if (!w || !w->is_alive() || w->playerid != player_index() || !is_worker(w->type))
 			continue;
 
 		e->client->entity_build(w->ref, type, (unsigned)tx, (unsigned)ty);
@@ -402,6 +409,7 @@ void UICache::place_building(float mx, float my) {
 
 	e->sfx.play_sfx(SfxId::hud_click);
 	notify("Đã giao việc xây dựng", true);
+	mobile_panel = 0;
 	place_type = -1;
 	build_menu = -1;
 }
@@ -421,21 +429,11 @@ void UICache::command_at(float mx, float my) {
 	if (selected.empty())
 		return;
 
-	// find visual tile
-	Assets &a = *e->assets.get();
-	const gfx::ImageRef &t0 = a.at(t_imgs[0].imgs[0]);
-	const gfx::ImageRef &t1 = a.at(t_imgs[1].imgs[0]);
-	const gfx::ImageRef &t2 = a.at(t_imgs[2].imgs[0]);
-	const gfx::ImageRef &t3 = a.at(t_imgs[3].imgs[0]);
-
-	const gfx::ImageRef tt[] = { t0, t1, t2, t3 };
-	GameView &gv = e->gv;
-
-	ImGuiViewport *vp = ImGui::GetMainViewport();
-
-	//printf("right click at %.2f,%.2f\n", mx, my);
-
-	if (!selected.empty()) {
+	if (!e->client || !e->client->is_running()) {
+		notify("Bấm Tiếp tục để ra lệnh");
+		return;
+	}
+	{
 		std::vector<IdPoolRef> targets;
 		collect(targets, mx, my);
 
@@ -452,50 +450,14 @@ void UICache::command_at(float mx, float my) {
 		}
 	}
 
-	// no entities found to interact with, search tiles
-	for (VisualTile &vt : display_area) {
-		if (mx >= vt.bnds.x && mx < vt.bnds.x + vt.bnds.w && my >= vt.bnds.y && my < vt.bnds.y + vt.bnds.h) {
-			// get actual image
-			uint8_t id = gv.t.tile_at(vt.tx, vt.ty);
-			uint8_t h = gv.t.h_at(vt.tx, vt.ty);
-			if (!id) {
-				// TODO does not work yet :/
-				// unexplored tiles should still be clickable
-				// use dummy id, which may be sligthly inaccurate
-				id = 0;
-				continue;
-			}
-
-			const gfx::ImageRef &r = imgtile(id);
-
-			int y = (int)(my - vt.bnds.y);
-
-			// ignore if out of range
-			if (y < 0 || y >= r.mask.size())
-				continue;
-
-			auto row = r.mask.at(y);
-			int x = (int)(mx - vt.bnds.x);
-
-			// ignore if point not on line
-			if (x < row.first || x >= row.second)
-				continue;
-
-			// TODO determine precise value, now we always use tile's center
-			//printf("clicked on %d,%d\n", vt.tx, vt.ty);
-
-			for (IdPoolRef ref : selected) {
-				Entity *ent = e->gv.try_get(ref);
-				if (!ent)
-					continue;
-
-				e->client->entity_move(ent->ref, vt.tx, vt.ty);
-			}
-			return;
-		}
+	// Use the same diamond picking rule as building placement, including mixed terrain.
+	int x, y;
+	if (!tile_at(mx, my, x, y)) return;
+	for (IdPoolRef ref : selected) {
+		const Entity *unit = e->gv.try_get(ref);
+		if (unit && unit->is_alive() && unit->playerid == player_index() && !unit->is_building())
+			e->client->entity_move(ref, x, y);
 	}
-
-	//printf("nothing selected\n");
 }
 
 }

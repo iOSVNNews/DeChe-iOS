@@ -664,6 +664,15 @@ void UICache::game_mouse_process() {
 
 	ImGuiIO &io = ImGui::GetIO();
 #ifdef BB_IOS
+	selected.erase(std::remove_if(selected.begin(), selected.end(), [&](IdPoolRef r) {
+		const Entity *unit = e->gv.try_get(r);
+		return !unit || !unit->is_alive();
+	}), selected.end());
+	float tap_x, tap_y;
+	if (bb::take_tap(tap_x, tap_y)) {
+		select_at(tap_x, tap_y, false);
+		return;
+	}
 	SDL_Rect area;
 	bool workers_only;
 	if (bb::take_selection(area, workers_only)) {
