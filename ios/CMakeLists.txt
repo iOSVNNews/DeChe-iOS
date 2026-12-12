@@ -5,6 +5,7 @@ cmake_minimum_required(VERSION 3.20)
 #   Linux: cmake -DPATCHED=...   (OpenGL ES 3 + poll() test build, uses system SDL2)
 
 project(DeChe VERSION 1.0 LANGUAGES C CXX)
+option(BB_GAMEPLAY_TESTS "Build the headless gameplay regression runner" OFF)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_CXX_STANDARD 17)
@@ -27,8 +28,13 @@ set(SOURCES
 	${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp
 	${IMGUI}/imgui_widgets.cpp ${IMGUI}/imgui_demo.cpp
 	${IMGUI}/backends/imgui_impl_sdl2.cpp ${IMGUI}/backends/imgui_impl_opengl3.cpp
-	${COMPAT}/bb_epoll.cpp ${COMPAT}/bb_ios.cpp
+	${COMPAT}/bb_epoll.cpp ${COMPAT}/bb_ios.cpp ${COMPAT}/bb_data.cpp
 )
+if(BB_GAMEPLAY_TESTS)
+	list(REMOVE_ITEM SOURCES ${GAME}/main.cpp)
+	list(APPEND SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../tests/gameplay.cpp)
+	enable_testing()
+endif()
 
 set(DEFINES BB_IOS BB_GLES BB_POLL_EPOLL IMGUI_IMPL_OPENGL_ES3)
 
@@ -72,10 +78,23 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		${CMAKE_CURRENT_SOURCE_DIR}/fonts/OpenSans-SemiBold.ttf
 		${CMAKE_CURRENT_SOURCE_DIR}/fonts/OpenSans-Bold.ttf)
 	set(ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/Assets.xcassets)
+	set(DATA_RESOURCES)
+	if(BB_DATA_ZIP)
+		if(NOT EXISTS "${BB_DATA_ZIP}")
+			message(FATAL_ERROR "Game data ZIP not found: ${BB_DATA_ZIP}")
+		endif()
+		file(SHA256 "${BB_DATA_ZIP}" DATA_SHA256)
+		if(NOT DATA_SHA256 STREQUAL BB_DATA_SHA256)
+			message(FATAL_ERROR "Game data ZIP SHA-256 mismatch")
+		endif()
+		configure_file("${BB_DATA_ZIP}" "${CMAKE_BINARY_DIR}/DeChe-data.zip" COPYONLY)
+		set(DATA_RESOURCES "${CMAKE_BINARY_DIR}/DeChe-data.zip")
+		set_source_files_properties(${DATA_RESOURCES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+	endif()
 	set_source_files_properties(${FONTS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/fonts)
 	set_source_files_properties(${ASSETS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 
-	add_executable(DeChe MACOSX_BUNDLE ${SOURCES} ${FONTS} ${ASSETS})
+	add_executable(DeChe MACOSX_BUNDLE ${SOURCES} ${FONTS} ${ASSETS} ${DATA_RESOURCES})
 	list(APPEND DEFINES BB_IOS_WINDOW)
 	target_link_libraries(DeChe PRIVATE ${SDL_LIBS}
 		"-framework OpenGLES" "-framework QuartzCore" "-framework UIKit" "-framework Foundation"
@@ -116,6 +135,10 @@ else()
 	endif()
 	target_link_libraries(DeChe PRIVATE ${GLES_LIBRARIES} pthread)
 	file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/fonts DESTINATION ${CMAKE_BINARY_DIR})
+endif()
+
+if(BB_GAMEPLAY_TESTS)
+	add_test(NAME gameplay COMMAND DeChe)
 endif()
 
 target_compile_definitions(DeChe PRIVATE ${DEFINES})

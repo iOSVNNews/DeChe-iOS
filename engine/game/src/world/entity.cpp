@@ -132,14 +132,14 @@ void Entity::set_type(EntityType type, bool resethp) {
 	if (this->type == type)
 		return;
 
-	stats = entity_info.at((unsigned)type);
+	const EntityStats next(entity_info.at((unsigned)type));
 
 	if (resethp) {
-		this->stats = stats;
+		this->stats = next;
 	} else {
 		unsigned hp = this->stats.hp;
 
-		this->stats = stats;
+		this->stats = next;
 		this->stats.hp = std::clamp(hp, 0u, this->stats.maxhp);
 	}
 

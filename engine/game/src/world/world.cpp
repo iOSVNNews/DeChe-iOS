@@ -302,6 +302,7 @@ void World::tick() {
 	std::lock_guard<std::mutex> lk(m);
 	tick_entities();
 	tick_training();
+	tick_strategy();
 	tick_particles();
 	tick_players();
 }
@@ -621,35 +622,18 @@ void World::entity_task(WorldEvent &ev) {
 			Entity *target = entities.try_get(task.ref2);
 			if (!target)
 				break;
+			if (target->playerid != ent->playerid && target->playerid != Player::gaia &&
+			    players.at(ent->playerid).init.team != 0 &&
+			    players.at(ent->playerid).init.team == players.at(target->playerid).init.team)
+				break;
 
 			if (ent->task_attack(*target))
 				dirty_entities.emplace(ent->ref);
 			break;
 		}
 		case EntityTaskType::train_unit: {
-			assert(task.info_type == (unsigned)EntityIconType::unit);
-			EntityType train = (EntityType)task.info_value;
-
-			Resources cost = entity_info.at((unsigned)train).cost;
-			bool can_train = false;
-			auto idx = ref2idx(ev.src);
-
-			if (idx.has_value()) {
-				unsigned playerid = idx.value();
-				Player &p = players.at(playerid);
-				can_train = p.res.can_afford(cost) && ent->task_train_unit(train);
-				if (can_train) {
-					resources_out.emplace(playerid);
-					p.res -= cost;
-				}
-			} else {
-				can_train = ent->task_train_unit(train);
-			}
-
-			if (can_train) {
-				TrainQueue &q = train_queues[ent->ref];
-				q.units.emplace_back(train);
-			}
+			if (task.info_type == (unsigned)EntityIconType::unit)
+				queue_unit(*ent, (EntityType)task.info_value);
 			break;
 		}
 		case EntityTaskType::build:
@@ -875,9 +859,23 @@ unsigned World::population(unsigned player, unsigned *cap) {
 	}
 
 	if (cap)
-		*cap = std::min(room, 50u);
+		*cap = std::min(room, scn.popcap);
 
 	return pop;
+}
+
+bool World::queue_unit(Entity &building, EntityType type) {
+	if ((unsigned)type >= entity_info.size() || !building.task_train_unit(type))
+		return false;
+	Player &owner = players.at(building.playerid);
+	const Resources &cost = entity_info.at((unsigned)type).cost;
+	TrainQueue &q = train_queues[building.ref];
+	if (q.units.size() >= 5 || !owner.res.can_afford(cost))
+		return false;
+	owner.res -= cost;
+	resources_out.emplace(building.playerid);
+	q.units.emplace_back(type);
+	return true;
 }
 
 void World::tick_training() {
@@ -1007,6 +1005,8 @@ void World::spawn_particle(ParticleType t, float x, float y)
 void World::create_entities() {
 	ZoneScoped;
 	entities.clear();
+	train_queues.clear();
+	strategy_ticks = 0;
 
 	/*
 	strategy:
@@ -1019,7 +1019,7 @@ void World::create_entities() {
 	long eps_hw = (long)(scale * t.w / 2), eps_hh = (long)(scale * t.h / 2);
 
 	std::uniform_real_distribution<double> unif(0.0, 2.0 * M_PI);
-	std::default_random_engine re;
+	std::default_random_engine re(scn.seed);
 
 	scale = 0.1;
 	double angle_step = 2 * M_PI / std::max(1, non_gaia_players());
@@ -1041,6 +1041,12 @@ void World::create_entities() {
 
 		int t_x = (int)(eps_x + eps_hw * cos(angle) + unif_jx(re));
 		int t_y = (int)(eps_y + eps_hh * sin(angle) + unif_jy(re));
+		// Keep a usable patch of land around every starting base, including island maps.
+		t_x = std::clamp(t_x, 12, (int)t.w - 13);
+		t_y = std::clamp(t_y, 12, (int)t.h - 13);
+		std::vector<tile_t> land(23 * 23, Terrain::tile_id(TileType::grass, 0));
+		std::vector<uint8_t> heights(23 * 23, 0);
+		t.set(land, heights, t_x - 11, t_y - 11, 23, 23);
 
 		add_building(EntityType::town_center, pid, t_x, t_y);
 
@@ -1048,8 +1054,8 @@ void World::create_entities() {
 		++t_x;
 		++t_y;
 
-		int mil_x = (int)(eps_x + eps_hw * cos(angle) + unif_jx(re)) - 3;
-		int mil_y = (int)(eps_y + eps_hh * sin(angle) + unif_jy(re)) - 3;
+		int mil_x = t_x - 5;
+		int mil_y = t_y - 5;
 
 		add_building(EntityType::barracks, pid, mil_x, mil_y);
 
@@ -1100,7 +1106,11 @@ void World::create_entities() {
 		add_stone(s_x + 0, s_y + 1);
 		add_stone(s_x + 1, s_y + 1);
 
-		// TODO add more resources trees
+		// A nearby forest keeps the opening economy playable without a walk to the map edge.
+		for (unsigned j = 0; j < 20; ++j) {
+			double a = j * (2 * M_PI / 20);
+			add_resource(grass_tree(j), t_x + 9 * cos(a), t_y + 9 * sin(a), 0);
+		}
 	}
 
 	// TODO change this dummy stuff

@@ -97,9 +97,11 @@ class World final {
 	std::map<IdPoolRef, NetCamSet> views; // display area for each peer
 	std::set<unsigned> resources_out;
 	std::map<IdPoolRef, TrainQueue> train_queues;
+	uint64_t strategy_ticks = 0;
 	IServer *s;
 	bool gameover;
 	friend WorldView;
+	friend class GameplayTest;
 public:
 	ScenarioSettings scn;
 	std::atomic<unsigned> logic_gamespeed;
@@ -149,6 +151,10 @@ private:
 	bool can_place(EntityType t, int x, int y);
 	unsigned population(unsigned player, unsigned *cap = nullptr);
 	void tick_training();
+	bool queue_unit(Entity &building, EntityType type);
+	void tick_strategy();
+	Entity *nearest_enemy(const Entity &unit, float radius);
+	bool ai_build(Entity &worker, EntityType type, int base_x, int base_y);
 	void task_build(Entity &worker, IdPoolRef src, EntityType t, int x, int y);
 
 	void tick();

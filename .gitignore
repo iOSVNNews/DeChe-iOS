@@ -2,5 +2,8 @@
 /patched/
 /deps/
 /build/
+/build-tests/
+/DeChe-data.zip
+/DeChe-data.zip.sha256
 /Payload/
 *.ipa

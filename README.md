@@ -2,21 +2,27 @@
 
 Đế Chế (Age of Empires 1 / Rise of Rome) trên iPhone/iPad, dựa trên engine viết lại mã nguồn mở của Folkert van Verseveld ([folkertvanverseveld/aoe](https://github.com/folkertvanverseveld/aoe), Apache-2.0).
 
-> **Trạng thái của engine gốc:** gameplay còn rất cơ bản, máy chỉ biết đi lấy tài nguyên. Chơi một mình: **Single Player → Random Map → Start Game**, app tự tạo trận và thêm máy.
+Chơi một mình: **Single Player → Random Map → Start Game**, app tự tạo trận và thêm máy. Máy khai thác tài nguyên, xây nhà dân, luyện dân/quân và tấn công. Quân đứng yên tự giao chiến với địch gần đó; tiêu diệt hết đơn vị và nhà đối phương sẽ thắng.
+
+Đây là bản làm lại đang phát triển, chưa có đủ tính năng AoE PC: chưa hỗ trợ chiến dịch, lưu/tải trận, lên đời và toàn bộ hệ quân/công nghệ. Di chuyển chưa có tìm đường đầy đủ. Hiện có dân, Clubman, khai thác, xây nhà và luyện quân theo hàng đợi.
 
 ## Cài đặt
 
 1. Tải IPA (link luôn trỏ bản mới nhất):
    https://github.com/iOSVNNews/DeChe-iOS/releases/latest/download/DeChe.ipa
 2. Cài bằng TrollStore / eSign / Sideloadly.
-3. Mở app một lần rồi tắt. App tạo thư mục **Tệp → Trên iPhone → Đế Chế**.
-4. Chép **thư mục game Age of Empires / Rise of Rome của bạn** (hoặc **file .zip** của thư mục đó, app tự giải nén) vào thư mục đó. Bản EGOPlay (`graphic.drs`, `sound.drs`) cũng dùng được. Thư mục game cần có:
+3. **Bản phát hành đã nhúng dữ liệu:** mở app, app tự tạo thư mục **Tệp → Trên iPhone → Đế Chế** và giải nén dữ liệu lần đầu. Không cần tải hay chép thêm ZIP. Các lần mở sau dùng lại dữ liệu đã giải nén.
+4. Khi màn hình thiết lập báo dữ liệu sẵn sàng, bấm **Start**, sau đó **Single Player → Random Map → Start Game**.
+
+Hỗ trợ iPhone/iPad, mục tiêu iOS **15.0 trở lên**, giao diện ngang. IPA cần được ký/cài phù hợp với thiết bị; bản build GitHub dùng chữ ký ad-hoc. Kiểm tra tự động gồm gameplay và giải nén dữ liệu trên Linux, build arm64 bằng Xcode; chưa thay thế việc thử cảm ứng/đồ họa trên iPhone thực tế.
+
+Nếu dùng bản tự build không nhúng dữ liệu, chép **thư mục game Age of Empires / Rise of Rome của bạn** hoặc **file .zip** vào thư mục của app. Bản EGOPlay (`graphic.drs`, `sound.drs`) cũng dùng được. Thư mục game cần có:
    - `language.dll`
    - `data/` gồm `Interfac.drs`, `Border.drs`, `Terrain.drs`, `graphics.drs`, `sounds.drs`, …
    - `sound/` (không bắt buộc)
-5. Mở lại app. App tự tìm thư mục game; bấm **Start**.
+Mở lại app hoặc bấm **Kiểm tra lại dữ liệu / ZIP**. App kiểm tra CRC từng file, giải nén vào thư mục tạm rồi mới thay dữ liệu cũ. ZIP lỗi được giữ lại và báo lỗi trên màn hình thiết lập.
 
-Repo không có dữ liệu game, bạn phải dùng bản game của chính mình. Bản Definitive Edition trên Steam không dùng được.
+Mã nguồn không chứa dữ liệu game. Workflow lấy gói tài nguyên riêng ở release `assets-ror-v1`, kiểm tra SHA-256 rồi nhúng vào IPA. Bản Definitive Edition trên Steam không dùng được.
 
 Chữ trong game dùng font Open Sans (đi kèm app, đủ dấu tiếng Việt).
 
@@ -37,10 +43,20 @@ Chữ trong game dùng font Open Sans (đi kèm app, đủ dấu tiếng Việt)
 
 ## Cách hoạt động
 
-- `ios/patch_upstream.py` chép engine gốc rồi sửa một số chỗ có kiểm tra: đổi OpenGL sang OpenGL ES 3, thêm cửa sổ toàn màn hình, thay epoll bằng poll (`ios/compat/bb_epoll.*`), đặt thư mục Documents, font, điều khiển cảm ứng, phóng giao diện về khung 600 px như bản 800×600.
+- `engine/` chứa engine gốc cùng các thay đổi gameplay; `ios/compat/` nối OpenGL ES 3, poll thay epoll, thư mục Documents, giải nén dữ liệu và điều khiển cảm ứng.
 - `ios/CMakeLists.txt` build SDL2 + SDL2_mixer từ mã nguồn, xuất app iOS (CMake → Xcode). Trên Linux cùng file này build được bản thử dùng OpenGL ES 3.
-- GitHub Actions build mỗi lần push và mỗi ngày (khi engine gốc có commit mới), phát hành `DeChe.ipa` ở mục Releases.
+- GitHub Actions kiểm tra gameplay và dữ liệu trước khi build. Push lên `main` tự phát hành `DeChe.ipa`; chạy workflow trên nhánh khác chỉ tạo artifact để kiểm tra.
+
+Build iOS có dữ liệu: thêm `-DBB_DATA_ZIP=/path/to/DeChe-data.zip -DBB_DATA_SHA256=<SHA-256>` vào lệnh CMake. Dữ liệu phải nằm ở gốc ZIP theo cấu trúc `data/`, `data2/`, `sound/`, `language.dll`, `languagex.dll`.
+
+Kiểm tra gameplay không cần màn hình trên Linux (cài SDL2, SDL2_mixer và GLES):
+
+```sh
+cmake -S ios -B build-tests -DBB_GAMEPLAY_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-tests --parallel 2
+DECHE_TEST_DATA_ZIP=/path/to/DeChe-data.zip ctest --test-dir build-tests --output-on-failure
+```
 
 ## Giấy phép
 
-Engine gốc: Apache-2.0 (Folkert van Verseveld). Phần iOS trong repo này: Apache-2.0. Font Open Sans: SIL Open Font License, xem `ios/fonts/LICENSE-OpenSans.txt`. Age of Empires là thương hiệu của Microsoft; repo này không chứa dữ liệu game.
+Engine gốc: Apache-2.0 (Folkert van Verseveld). Phần iOS trong repo này: Apache-2.0. Font Open Sans: SIL Open Font License, xem `ios/fonts/LICENSE-OpenSans.txt`. Age of Empires và tài nguyên game thuộc Microsoft; giấy phép mã nguồn không cấp quyền đối với tài nguyên game.

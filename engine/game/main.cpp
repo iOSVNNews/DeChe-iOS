@@ -34,12 +34,10 @@ int main(int argc, char **argv)
 	try {
 		std::unique_ptr<aoe::Engine> eng(new aoe::Engine());
 		return eng->mainloop();
-#if (defined(_DEBUG) && !_DEBUG) || (defined(NDEBUG) && !NDEBUG)
 	} catch (const std::runtime_error &e) {
 		show_error("Fatal Runtime Error", e.what());
 	} catch (const std::exception &e) {
 		show_error("Fatal Internal Error", e.what());
-#endif
 	} catch (int v) {
 		// a la python: interpret as exit code
 		// so we can do something 'clean' like: throw 0;

@@ -1,4 +1,7 @@
 #include "engine.hpp"
+#ifdef BB_IOS
+#include "bb_ios.h"
+#endif
 
 #include "engine/sdl.hpp"
 
@@ -1116,6 +1119,15 @@ void Engine::show_init() {
 	ImGui::GetIO().FontGlobalScale = 1.35f;
 
 	f.str("Age of Empires game setup");
+#ifdef BB_IOS
+	ImGui::TextWrapped("%s", "Du lieu game duoc giai nen tu IPA trong lan mo dau. Bam Start khi du lieu san sang.");
+	if (!bb::data_import_status().empty()) ImGui::TextWrapped("%s", bb::data_import_status().c_str());
+	if (f.btn("Kiem tra lai du lieu / ZIP")) {
+		bb::import_game_data(true);
+		std::string found = bb::find_game_dir();
+		if (!found.empty()) verify_game_data(found);
+	}
+#endif
 
 	ImGui::TextWrapped("%s", "In this menu, you can change general settings how the game behaves and where the game assets will be loaded from.");
 	ImGui::TextWrapped("%s", "This game is free software. If you have paid for this free software remake, you have been fooled!");

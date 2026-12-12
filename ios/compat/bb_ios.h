@@ -14,6 +14,9 @@ const std::string &documents();
 
 // First folder under Documents that looks like an AoE / RoR install, or "".
 std::string find_game_dir();
+void import_game_data(bool force = false);
+const std::string &data_import_status();
+bool extract_game_zip(const std::string &input, const std::string &output, std::string &error);
 
 // Path of a font: the player's copy of the original font if present
 // (Documents/Fonts or the game folder), else a free font shipped in the app.

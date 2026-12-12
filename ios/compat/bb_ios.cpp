@@ -111,53 +111,8 @@ void init() {
 	printf("[ios] documents: %s\n", g_docs.c_str());
 }
 
-// Extract every .zip found directly in Documents into Documents/<name>/,
-// then delete the zip (the player keeps the original on the computer).
-static void import_zips() {
-	DIR *d = opendir(g_docs.c_str());
-	if (!d) return;
-	std::vector<std::string> zips;
-	while (dirent *e = readdir(d)) {
-		std::string n = e->d_name;
-		if (n.size() > 4 && lower(n.substr(n.size() - 4)) == ".zip") zips.push_back(n);
-	}
-	closedir(d);
-	for (const std::string &name : zips) {
-		std::string zpath = g_docs + "/" + name, out = g_docs + "/" + name.substr(0, name.size() - 4);
-		mz_zip_archive zip;
-		memset(&zip, 0, sizeof zip);
-		if (!mz_zip_reader_init_file(&zip, zpath.c_str(), 0)) { printf("[ios] cannot open %s\n", zpath.c_str()); continue; }
-		mkdir(out.c_str(), 0755);
-		bool ok = true;
-		unsigned n = mz_zip_reader_get_num_files(&zip);
-		printf("[ios] extracting %s (%u entries)\n", name.c_str(), n);
-		for (unsigned i = 0; i < n && ok; ++i) {
-			mz_zip_archive_file_stat st;
-			if (!mz_zip_reader_file_stat(&zip, i, &st)) { ok = false; break; }
-			std::string rel = st.m_filename;
-			for (char &c : rel) if (c == '\\') c = '/';
-			if (rel.find("..") != std::string::npos || rel.empty() || rel[0] == '/') continue;
-			std::string dst = out + "/" + rel;
-			for (size_t pos = out.size() + 1; (pos = dst.find('/', pos)) != std::string::npos; ++pos)
-				mkdir(dst.substr(0, pos).c_str(), 0755);
-			if (mz_zip_reader_is_file_a_directory(&zip, i) || rel.back() == '/') { mkdir(dst.c_str(), 0755); continue; }
-			// miniz v1.09 can report a false CRC failure after writing the file
-			// correctly, so check the written size instead of the return value.
-			mz_zip_reader_extract_to_file(&zip, i, dst.c_str(), 0);
-			struct stat written;
-			if (stat(dst.c_str(), &written) != 0 || (mz_uint64)written.st_size != st.m_uncomp_size) {
-				printf("[ios] failed: %s\n", rel.c_str());
-				ok = false;
-			}
-		}
-		mz_zip_reader_end(&zip);
-		if (ok) { remove(zpath.c_str()); printf("[ios] extracted to %s\n", out.c_str()); }
-	}
-}
-
 std::string find_game_dir() {
-	static bool imported = false;
-	if (!imported) { imported = true; import_zips(); }
+	import_game_data();
 	if (looks_like_game(g_docs)) return g_docs;
 	std::vector<std::string> level = {g_docs};
 	for (int depth = 0; depth < 2; ++depth) {

@@ -44,10 +44,10 @@ struct Resources final {
 	}
 
 	void clamp() noexcept {
-		wood = std::clamp(0, wood, max_resource_value);
-		food = std::clamp(0, food, max_resource_value);
-		gold = std::clamp(0, gold, max_resource_value);
-		stone = std::clamp(0, stone, max_resource_value);
+		wood = std::clamp(wood, 0, max_resource_value);
+		food = std::clamp(food, 0, max_resource_value);
+		gold = std::clamp(gold, 0, max_resource_value);
+		stone = std::clamp(stone, 0, max_resource_value);
 	}
 };
 

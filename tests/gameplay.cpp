@@ -1,0 +1,133 @@
+#include "../engine/game/src/server.hpp"
+#include "bb_ios.h"
+
+#define MINIZ_HEADER_FILE_ONLY
+#include <miniz.c>
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+namespace aoe {
+
+static void require(bool condition, const char *message) {
+	if (!condition) throw std::runtime_error(message);
+}
+
+class TestServer final : public IServer {
+public:
+	unsigned winner = 999;
+	bool is_running() const noexcept override { return true; }
+	void close() override {}
+	void broadcast(NetPkg &pkg, bool = true) override {
+		if (pkg.hdr.type == (unsigned)NetPkgType::gameover) winner = pkg.get_gameover();
+	}
+};
+
+class GameplayTest {
+	static void setup(World &w, TestServer &server, bool cpu = false) {
+		w.s = &server;
+		w.scn.players.emplace_back("Player", 0, 1, Resources());
+		w.scn.players.emplace_back("Computer", 0, 2, Resources());
+		w.scn.players[2].type = cpu ? PlayerType::cpu : PlayerType::human;
+		w.scn.type = TerrainType::flat;
+		w.scn.popcap = 100;
+		w.create_terrain();
+		w.create_players();
+	}
+	static Entity &find(World &w, EntityType type, unsigned pid) {
+		for (auto &kv : w.entities)
+			if (kv.second.type == type && kv.second.playerid == pid && kv.second.is_alive()) return kv.second;
+		throw std::runtime_error("Entity not found");
+	}
+public:
+	static void run() {
+		Resources invalid(-5, 200000, 50, -1);
+		invalid.clamp();
+		require(invalid.wood == 0 && invalid.food == 99999 && invalid.gold == 50 && invalid.stone == 0, "Resource clamp");
+		TestServer server;
+		World w;
+		setup(w, server);
+		w.add_building(EntityType::town_center, 1, 10, 10);
+		w.add_building(EntityType::town_center, 2, 35, 35);
+		w.add_unit(EntityType::villager, 1, 13, 10);
+		Entity &worker = find(w, EntityType::villager, 1);
+		worker.stats.hp = 7;
+		worker.set_type(EntityType::worker_gold);
+		require(worker.stats.hp == 7, "Changing work must not heal a villager");
+		Entity &center = find(w, EntityType::town_center, 1);
+		WorldEvent train(invalid_ref, WorldEventType::entity_task, EntityTask(center.ref, EntityType::villager));
+		int food = w.players[1].res.food;
+		w.entity_task(train);
+		require(w.players[1].res.food == food - 50, "Host training must pay food");
+		require(!w.queue_unit(center, (EntityType)9999), "Reject invalid training type");
+		for (unsigned i = 0; i < 20 * DEFAULT_TICKS_PER_SECOND + 2; ++i) w.tick_training();
+		require(w.population(1) == 2, "Training queue must produce a villager");
+		WorldEvent build(invalid_ref, WorldEventType::entity_task, EntityTask(worker.ref, EntityType::house, 16, 12));
+		w.entity_task(build);
+		require(w.players[1].res.wood == 170, "House must deduct wood");
+		for (unsigned i = 0; i < 3000; ++i) w.tick_entities();
+		require(!find(w, EntityType::house, 1).is_constructing(), "Builder must finish a house");
+		unsigned cap = 0;
+		w.population(1, &cap);
+		require(cap == 8, "Finished house increases population capacity");
+		w.players[1].res.food = 0;
+		require(!w.queue_unit(center, EntityType::villager), "Cannot train with no food");
+
+		World fight;
+		TestServer fightServer;
+		setup(fight, fightServer);
+		fight.add_unit(EntityType::melee1, 1, 10, 10);
+		fight.add_unit(EntityType::villager, 2, 10.2f, 10);
+		for (unsigned i = 0; i < 1000 && !fight.gameover; ++i) fight.tick();
+		require(fight.gameover && fightServer.winner == 1, "Idle soldiers must engage enemies and produce a victory");
+
+		World allies;
+		TestServer allyServer;
+		setup(allies, allyServer);
+		allies.players[2].init.team = 1;
+		allies.add_unit(EntityType::melee1, 1, 10, 10);
+		allies.add_unit(EntityType::melee1, 2, 11, 10);
+		require(!allies.nearest_enemy(find(allies, EntityType::melee1, 1), 10), "Do not autoattack allies");
+
+		World ai;
+		TestServer aiServer;
+		setup(ai, aiServer, true);
+		ai.create_entities();
+		for (unsigned i = 0; i < 4 * 60 * DEFAULT_TICKS_PER_SECOND && !ai.gameover; ++i) ai.tick();
+		bool raided = false, house = false;
+		for (auto &kv : ai.entities) {
+			const Entity &e = kv.second;
+			if (e.playerid != 2) continue;
+			if (e.type == EntityType::house) house = true;
+			if (e.type == EntityType::melee1 && e.target_ref != invalid_ref) raided = true;
+		}
+		require(house, "AI must build housing");
+		require(raided || ai.gameover, "AI must train soldiers and attack");
+		std::cout << "PASS: resources, host training, construction, population, combat, allies, AI raids and victory\n";
+	}
+};
+} // namespace aoe
+
+int main() {
+	try {
+		aoe::GameplayTest::run();
+		const char *zip = std::getenv("DECHE_TEST_DATA_ZIP");
+		if (zip) {
+			std::filesystem::path out = std::filesystem::temp_directory_path() / "deche-ci-game-data";
+			std::string error;
+			if (!bb::extract_game_zip(zip, out.string(), error)) throw std::runtime_error(error);
+			aoe::io::DRS graphics((out / "data/graphics.drs").string());
+			auto villager = graphics.open_slp(aoe::io::DrsId::gif_villager_stand);
+			if (villager.frames.empty()) throw std::runtime_error("Missing villager sprite");
+			std::filesystem::remove_all(out);
+			std::cout << "PASS: bundled ZIP CRC checks and original villager sprite decoding\n";
+		}
+		return 0;
+	} catch (const std::exception &e) {
+		std::cerr << "FAIL: " << e.what() << '\n';
+		return 1;
+	}
+}

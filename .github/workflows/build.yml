@@ -19,12 +19,39 @@ concurrency:
 env:
   SDL_TAG: release-2.32.10
   SDL_MIXER_TAG: release-2.8.1
+  DATA_TAG: assets-ror-v1
+  DATA_SHA256: a663cfb53c4873a2706646f92c7be592e2915e498a4429ca578f319bf273c8f1
 
 jobs:
+  gameplay:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test build dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake ninja-build libsdl2-dev libsdl2-mixer-dev libgles2-mesa-dev
+      - name: Download and verify game data
+        run: |
+          curl -fL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$DATA_TAG/DeChe-data.zip" -o DeChe-data.zip
+          echo "$DATA_SHA256  DeChe-data.zip" | sha256sum --check
+      - name: Build headless gameplay checks
+        run: |
+          cmake -G Ninja -S ios -B build-tests -DBB_GAMEPLAY_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build-tests --parallel 2
+      - name: Test economy, AI, combat, victory and bundled ZIP
+        env:
+          DECHE_TEST_DATA_ZIP: ${{ github.workspace }}/DeChe-data.zip
+        run: ctest --test-dir build-tests --output-on-failure --timeout 120
+
   ipa:
+    needs: gameplay
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
+      - name: Download and verify bundled game data
+        run: |
+          curl -fL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$DATA_TAG/DeChe-data.zip" -o DeChe-data.zip
+          echo "$DATA_SHA256  DeChe-data.zip" | shasum -a 256 --check
 
       - name: Fetch SDL
         run: |
@@ -36,16 +63,18 @@ jobs:
           cmake -G Xcode -S ios -B build \
             -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DSDL2_SRC="$PWD/deps/SDL" -DSDL2_MIXER_SRC="$PWD/deps/SDL_mixer" \
-            -DBB_BUILD_NUMBER=${{ github.run_number }}
+            -DBB_BUILD_NUMBER=${{ github.run_number }} \
+            -DBB_DATA_ZIP="$PWD/DeChe-data.zip" -DBB_DATA_SHA256="$DATA_SHA256"
 
       - name: Build
         run: |
           set -o pipefail
           xcodebuild -project build/DeChe.xcodeproj -target DeChe -configuration Release -sdk iphoneos \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build \
-            | tee xcodebuild.log | grep -E 'error:|BUILD (SUCCEEDED|FAILED)' || true
+            | tee xcodebuild.log
           APP=$(find build -path '*Release-iphoneos/DeChe.app' -type d | head -1)
           test -n "$APP" && echo "APP=$APP" >> "$GITHUB_ENV"
+          test -s "$APP/DeChe-data.zip"
 
       - name: Package IPA (ad-hoc signed)
         id: pkg
@@ -63,12 +92,19 @@ jobs:
           path: xcodebuild.log
           retention-days: 7
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeChe-IPA
+          path: DeChe.ipa
+          retention-days: 7
+
       - name: Publish release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           MSG="$(git log -1 --pretty=%s)"
-          printf 'Đế Chế iOS %s\n\n%s\n\n- DeChe.ipa: cài bằng TrollStore / eSign / Sideloadly.\n- Cần thư mục game Age of Empires / Rise of Rome của bạn: chép vào app Tệp > Trên iPhone > Đế Chế.\n- Link luôn trỏ bản mới nhất: https://github.com/%s/releases/latest/download/DeChe.ipa\n\napp:%s\n' \
+          printf 'Đế Chế iOS %s\n\n%s\n\n- DeChe.ipa: cài bằng TrollStore / eSign / Sideloadly; hỗ trợ iOS 15 trở lên.\n- Đã nhúng dữ liệu: app tự tạo thư mục và giải nén khi mở lần đầu.\n- Chơi Single Player → Random Map → Start Game; có AI xây nhà, luyện quân và tấn công.\n- Bản làm lại đang phát triển, chưa đủ toàn bộ tính năng của AoE PC.\n- Link luôn trỏ bản mới nhất: https://github.com/%s/releases/latest/download/DeChe.ipa\n\napp:%s\n' \
             "${{ steps.pkg.outputs.version }}" "$MSG" "$GITHUB_REPOSITORY" "${GITHUB_SHA:0:7}" > notes.md
           gh release create "v${{ steps.pkg.outputs.version }}" DeChe.ipa \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
