@@ -1,4 +1,9 @@
-# Đế Chế iOS
+# Đế Chế Rebuild
+
+**Bản rebuild cho iPhone/iPad do iOSVN phát triển.** Trong app hiển thị nhỏ **© iOSVN**.
+Phần rebuild phát hành theo [GPLv3 hoặc mới hơn](LICENSE); xem [ghi công và giấy phép thành phần](NOTICE.md).
+
+<img src="ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png" width="160" alt="Icon Đế Chế Rebuild">
 
 Đế Chế (Age of Empires 1 / Rise of Rome) trên iPhone/iPad, dựa trên engine viết lại mã nguồn mở của Folkert van Verseveld ([folkertvanverseveld/aoe](https://github.com/folkertvanverseveld/aoe), Apache-2.0).
 
@@ -11,7 +16,7 @@ Chơi một mình: **Single Player → Random Map → Start Game**, app tự t�
 1. Tải IPA (link luôn trỏ bản mới nhất):
    https://github.com/iOSVNNews/DeChe-iOS/releases/latest/download/DeChe.ipa
 2. Cài bằng TrollStore / eSign / Sideloadly.
-3. **Bản phát hành đã nhúng dữ liệu:** mở app, app tự tạo thư mục **Tệp → Trên iPhone → Đế Chế** và giải nén dữ liệu lần đầu. Không cần tải hay chép thêm ZIP. Các lần mở sau dùng lại dữ liệu đã giải nén.
+3. **Bản phát hành đã nhúng dữ liệu:** mở app, app tự tạo thư mục **Tệp → Trên iPhone → Đế Chế Rebuild** và giải nén dữ liệu lần đầu. Không cần tải hay chép thêm ZIP. Các lần mở sau dùng lại dữ liệu đã giải nén.
 4. Khi màn hình thiết lập báo dữ liệu sẵn sàng, bấm **Start**, sau đó **Single Player → Random Map → Start Game**.
 
 Hỗ trợ iPhone/iPad, mục tiêu iOS **15.0 trở lên**, giao diện ngang. IPA cần được ký/cài phù hợp với thiết bị; bản build GitHub dùng chữ ký ad-hoc. Kiểm tra tự động gồm gameplay và giải nén dữ liệu trên Linux, build arm64 bằng Xcode; chưa thay thế việc thử cảm ứng/đồ họa trên iPhone thực tế.
@@ -59,4 +64,6 @@ DECHE_TEST_DATA_ZIP=/path/to/DeChe-data.zip ctest --test-dir build-tests --outpu
 
 ## Giấy phép
 
-Engine gốc: Apache-2.0 (Folkert van Verseveld). Phần iOS trong repo này: Apache-2.0. Font Open Sans: SIL Open Font License, xem `ios/fonts/LICENSE-OpenSans.txt`. Age of Empires và tài nguyên game thuộc Microsoft; giấy phép mã nguồn không cấp quyền đối với tài nguyên game.
+Rebuild: © 2026 iOSVN, GPL-3.0-or-later, xem [LICENSE](LICENSE). Engine gốc của Folkert van Verseveld giữ Apache-2.0; các thư viện và font giữ giấy phép riêng. Xem [NOTICE.md](NOTICE.md). Age of Empires và tài nguyên game thuộc Microsoft; giấy phép mã nguồn không cấp quyền đối với tài nguyên game.
+
+Thông số đơn vị được đối chiếu với [decheonline](https://github.com/ericsnguyen9941/decheonline); chi tiết và giới hạn ở [docs/DATA-SOURCES.md](docs/DATA-SOURCES.md).

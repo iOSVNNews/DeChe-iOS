@@ -1323,6 +1323,17 @@ void Engine::eventloop(SDL &sdl, gfx::GLprogram &prog, GLuint vao) {
 
 		idle();
 		display(prog, vao);
+#ifdef BB_IOS
+		if (!capture_keys()) {
+			const char *credit = "© iOSVN";
+			ImFont *font = ImGui::GetFont();
+			float size = 12.0f;
+			ImVec2 text = font->CalcTextSizeA(size, 1e9f, 0, credit);
+			ImGui::GetForegroundDrawList()->AddText(font, size,
+				ImVec2(io.DisplaySize.x - text.x - 18, io.DisplaySize.y - text.y - 16),
+				IM_COL32(220, 214, 196, 170), credit);
+		}
+#endif
 
 		// Rendering
 		ImGui::Render();
