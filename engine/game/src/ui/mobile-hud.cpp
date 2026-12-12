@@ -69,7 +69,7 @@ void UICache::show_mobile_hud() {
 
 	// The minimap uses map axes, independent of camera zoom and elevation.
 	const float side = 130*u, my = dock_y + 8*u;
-	const Terrain &map = e->gv.t;
+	Terrain &map = e->gv.t;
 	if (map.w > 1 && map.h > 1) {
 		bb::map_target(inset, my, side, side);
 		dl->AddRectFilled(ImVec2(inset,my), ImVec2(inset+side,my+side), IM_COL32(60,78,45,255));

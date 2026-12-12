@@ -11,6 +11,34 @@
 #include <stdexcept>
 #include <vector>
 
+namespace aoe::ui {
+class MobileSmoke {
+public:
+	static void checkMatch() {
+		if (eng->gv.t.w != eng->cfg.map_tiles() || eng->gv.players.size() != eng->cfg.opponents + 2u)
+			throw std::runtime_error("Match configuration did not reach the client");
+	}
+	static void checkWorkers() {
+		const auto &group = eng->ui.selected;
+		if (group.size() != 3) throw std::runtime_error("Touch rectangle expected three villagers, got " + std::to_string(group.size()));
+		for (auto ref : group) {
+			const Entity &unit = eng->gv.get(ref);
+			if (!is_worker(unit.type) || unit.playerid != eng->cv.playerindex)
+				throw std::runtime_error("Selection included an invalid villager");
+		}
+	}
+	static void checkResearch() {
+		auto *host = dynamic_cast<Server *>(eng->server.get());
+		if (!host || !host->development(eng->cv.playerindex).seconds)
+			throw std::runtime_error("Research button did not start a project");
+	}
+	static void checkMap() {
+		if (eng->cam_x < (eng->gv.t.w-1)*eng->tw*.82f)
+			throw std::runtime_error("Minimap did not move to the far corner");
+	}
+};
+}
+
 namespace bb {
 namespace {
 bool cursor_valid = false;
@@ -72,12 +100,55 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		++stage;
 		game_frames = 0;
 	}
-	if (in_game && (stage == 1 || stage == 3) && ++game_frames == 90) {
-		screenshot(stage == 1 ? "game.png" : "second-game.png");
-		if (stage == 3) return true;
-		aoe::eng->trigger_multiplayer_stop();
-		stage = 2;
-		home_frames = 0;
+	if (in_game && (stage == 1 || stage == 3)) {
+		++game_frames;
+		auto finger = [](Uint32 type, float x, float y) {
+			SDL_Event ev{};
+			ev.type = type;
+			ev.tfinger.fingerId = 1;
+			ev.tfinger.x = x;
+			ev.tfinger.y = y;
+			if (SDL_PushEvent(&ev) < 0) throw std::runtime_error("Touch injection failed");
+		};
+		auto tap = [&](float x, float y) { finger(SDL_FINGERDOWN,x,y); finger(SDL_FINGERUP,x,y); };
+		bool wide = stage == 1;
+		if (game_frames == 60) {
+			aoe::ui::MobileSmoke::checkMatch();
+			screenshot(wide ? "game.png" : "second-game.png");
+			tap(wide ? .40f : .43f, .84f);
+		}
+		if (game_frames == 65) {
+			if (!selection_armed()) throw std::runtime_error("Touch button did not arm selection");
+			finger(SDL_FINGERDOWN,.90f,.73f);
+			finger(SDL_FINGERMOTION,.10f,.12f);
+		}
+		if (game_frames == 68) {
+			screenshot(wide ? "box.png" : "box-tablet.png");
+			finger(SDL_FINGERUP,.10f,.12f);
+		}
+		if (game_frames == 73) {
+			aoe::ui::MobileSmoke::checkWorkers();
+			screenshot(wide ? "workers.png" : "workers-tablet.png");
+			tap(.89f,.93f);
+		}
+		if (game_frames == 78) {
+			screenshot(wide ? "tech.png" : "tech-tablet.png");
+			tap(.31f,.93f);
+		}
+		if (game_frames == 106) {
+			aoe::ui::MobileSmoke::checkResearch();
+			tap(wide ? .145f : .164f,.955f);
+		}
+		if (game_frames == 112) {
+			aoe::ui::MobileSmoke::checkMap();
+			if (stage == 3) return true;
+			tap(.91f,.048f);
+		}
+		if (game_frames == 117) {
+			tap(.41f,.94f);
+			stage = 2;
+			home_frames = 0;
+		}
 	}
 	return false;
 }

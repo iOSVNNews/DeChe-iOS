@@ -153,6 +153,7 @@ private:
 	friend Config;
 	friend EngineView;
 	friend ui::UICache;
+	friend class ui::MobileSmoke;
 public:
 	GLuint texture1;
 	ImTextureID tex1;

@@ -234,7 +234,9 @@ extern ImGuiIO *gui;
 extern ImGuiViewport *vp;
 
 // TODO refactor
+class MobileSmoke;
 class UICache final {
+	friend class MobileSmoke;
 	std::vector<std::string> civs;
 	Engine *e;
 	std::vector<VisualEntity> entities, entities_deceased;

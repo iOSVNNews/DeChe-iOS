@@ -77,6 +77,58 @@ public:
 		w.players[1].res.food = 0;
 		require(!w.queue_unit(center, EntityType::villager), "Cannot train with no food");
 
+		World tech;
+		TestServer techServer;
+		setup(tech, techServer);
+		tech.add_building(EntityType::town_center, 1, 12, 12);
+		tech.add_unit(EntityType::melee1, 1, 14, 12);
+		auto &stock = tech.players[1].res;
+		auto &soldier = find(tech, EntityType::melee1, 1);
+		auto &town = find(tech, EntityType::town_center, 1);
+		require(!tech.research(1, true), "Equipment requires age two");
+		WorldEvent advance(invalid_ref, WorldEventType::entity_task, EntityTask(EntityTaskType::advance, town.ref, invalid_ref));
+		tech.entity_task(advance);
+		tech.entity_task(advance);
+		require(stock.food == 60 && stock.wood == 160, "Repeated orders pay only once");
+		auto complete = [&]() {
+			unsigned seconds = tech.development(1).seconds;
+			require(seconds > 0, "Research must take time");
+			for (unsigned i = 0; i < seconds * DEFAULT_TICKS_PER_SECOND; ++i) tech.tick_strategy();
+		};
+		complete();
+		require(tech.development(1).age == 2 && !tech.research(1, true), "Equipment requires minerals");
+		WorldView view(tech);
+		for (int i = 0; i < 4; ++i) view.collect(1, Resources(0,1,0,0));
+		require(stock.food == 65, "Accumulate fractional age bonuses");
+		stock = Resources(1000,1000,1000,1000);
+		soldier.stats.hp = 17;
+		require(tech.research(1,true), "Start gear");
+		complete();
+		require(soldier.stats.attack == 4 && soldier.stats.hp == 22 && soldier.stats.maxhp == 45, "Upgrade existing wounded unit without full heal");
+		tech.spawn_unit(EntityType::melee1,1,16,14);
+		for (auto &kv : tech.entities) if (kv.second.type == EntityType::melee1)
+			require(kv.second.stats.attack == 4, "New recruits get gear too");
+		require(!tech.research(1,true), "Gear level is capped by age");
+		for (int i=0; i<2; ++i) { require(tech.research(1,false), "Advance"); complete(); }
+		require(tech.development(1).age == 4 && !tech.research(1,false), "Age limit");
+
+		World large;
+		TestServer largeServer;
+		setup(large,largeServer,true);
+		large.scn.width = large.scn.height = 128;
+		for (unsigned i=3; i<=4; ++i) {
+			large.scn.players.emplace_back("CPU",0,i,Resources());
+			large.scn.players.back().type = PlayerType::cpu;
+		}
+		large.create_terrain();
+		large.create_players();
+		large.create_entities();
+		for (unsigned i=1; i<=4; ++i)
+			require(find(large, EntityType::town_center, i).is_alive(), "Four separate starting bases");
+		unsigned cw=16, ch=16;
+		auto corner = large.fetch_terrain(120,120,cw,ch);
+		require(cw==8 && ch==8 && corner.tiles.size()==64, "Partial terrain chunk at far corner");
+
 		World fight;
 		TestServer fightServer;
 		setup(fight, fightServer);
@@ -97,7 +149,16 @@ public:
 		TestServer aiServer;
 		setup(ai, aiServer, true);
 		ai.create_entities();
-		for (unsigned i = 0; i < 4 * 60 * DEFAULT_TICKS_PER_SECOND && !ai.gameover; ++i) ai.tick();
+		for (unsigned i = 0; i < 4 * 60 * DEFAULT_TICKS_PER_SECOND && !ai.gameover; ++i) {
+			ai.tick();
+			if (i == 119 * DEFAULT_TICKS_PER_SECOND) {
+				for (auto &kv : ai.entities) if (kv.second.playerid == 2 && kv.second.type == EntityType::melee1)
+					require(kv.second.target_ref == invalid_ref,"No premature raid");
+			}
+		}
+		auto progress = ai.development(2);
+		std::cout << "AI age " << progress.age << " gear " << progress.gear << " population " << ai.population(2) << std::endl;
+		require(progress.age >= 2 && progress.gear >= 1, "AI must gather minerals, advance and equip units");
 		bool raided = false, house = false;
 		for (auto &kv : ai.entities) {
 			const Entity &e = kv.second;
