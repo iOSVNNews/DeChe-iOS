@@ -40,7 +40,7 @@ const std::vector<EntityInfo> entity_info {
 	{EntityType::worker_gold, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Gold Miner", Resources(0, 50, 0, 0)}, // gather gold
 	{EntityType::worker_stone, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Stone Miner", Resources(0, 50, 0, 0)}, // gather stone
 	{EntityType::worker_berries, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Forager", Resources(0, 50, 0, 0)}, // gather berries
-	{EntityType::melee1, 5, 40, 4, 1, (unsigned)UnitIcon::melee1, "Clubman", Resources(0, 50, 0, 0), 26},
+	{EntityType::melee1, 5, 40, 3, 1, (unsigned)UnitIcon::melee1, "Clubman", Resources(0, 50, 0, 0), 26},
 	// a priest converts units and does not deal damage while converting
 	{EntityType::priest, 5, 25, 0, 0, (unsigned)UnitIcon::priest, "Priest", Resources(0, 0, 125, 0), 50},
 	// hp for berries refers to amount of food

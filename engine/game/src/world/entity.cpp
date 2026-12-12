@@ -76,7 +76,8 @@ float Entity::lookat(float x, float y) noexcept {
 bool Entity::move() noexcept {
 	float distance = lookat(target_x, target_y);
 
-	float speed = 0.04f; // TODO determine from entity stats
+	// RoR 1.0a speeds, cross-checked with decheonline's empires.dat-derived tables.
+	float speed = (is_worker(type) ? 1.1f : 1.2f) / DEFAULT_TICKS_PER_SECOND;
 	if (distance < speed) {
 		x = target_x;
 		y = target_y;

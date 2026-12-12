@@ -55,7 +55,8 @@ public:
 		w.add_unit(EntityType::villager, 1, 13, 10);
 		Entity &worker = find(w, EntityType::villager, 1);
 		worker.stats.hp = 7;
-		worker.set_type(EntityType::worker_gold);
+		w.add_gold(13, 10);
+		require(worker.task_attack(find(w, EntityType::gold, 0)), "Assign a villager to a gold mine");
 		require(worker.stats.hp == 7, "Changing work must not heal a villager");
 		Entity &center = find(w, EntityType::town_center, 1);
 		WorldEvent train(invalid_ref, WorldEventType::entity_task, EntityTask(center.ref, EntityType::villager));
