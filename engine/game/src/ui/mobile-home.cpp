@@ -161,8 +161,8 @@ void Engine::show_mobile_home() {
 			if (ImGui::Button(("Nền văn minh   ·   "+names[cfg.civilization]).c_str(),ImVec2(-1,48*u))) ImGui::OpenPopup("Nền văn minh");
 			if (ImGui::BeginPopupModal("Nền văn minh",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
 				for (unsigned i=0; i<names.size(); ++i) {
-					if (i%3) ImGui::SameLine();
-					if (ImGui::Button(names[i].c_str(),ImVec2(190*u,58*u))) {
+					if (i%4) ImGui::SameLine();
+					if (ImGui::Button(names[i].c_str(),ImVec2(158*u,58*u))) {
 						cfg.civilization = i; save(); ImGui::CloseCurrentPopup();
 					}
 				}

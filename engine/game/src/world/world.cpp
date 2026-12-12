@@ -161,7 +161,7 @@ void World::tick_entities() {
 	for (auto &kv : entities) {
 		Entity &ent = kv.second;
 
-		if (is_building(ent.type))
+		if (is_building(ent.type) || is_resource(ent.type))
 			continue;
 
 		bool alive = ent.is_alive();
@@ -1077,9 +1077,11 @@ void World::create_entities() {
 			const int sectors[][2] = {{0,0},{2,2},{2,0},{0,2},{1,0},{1,2},{0,1},{2,1}};
 			const auto &sector = sectors[pid-first_player_idx];
 			int size = t.w/3, best = INT_MAX;
-			for (int y=sector[1]*size+7; y<(sector[1]+1)*size-8; y+=2)
-				for (int x=sector[0]*size+7; x<(sector[0]+1)*size-8; x+=2) {
-					int score = std::abs(x-t_x) + std::abs(y-t_y);
+			const int margin = std::min(18, (size-2)/2);
+			const int target_x = t_x, target_y = t_y;
+			for (int y=sector[1]*size+margin; y<(sector[1]+1)*size-margin-1; y+=2)
+				for (int x=sector[0]*size+margin; x<(sector[0]+1)*size-margin-1; x+=2) {
+					int score = std::abs(x-target_x) + std::abs(y-target_y);
 					for (int yy=y-6; yy<=y+8; ++yy) for (int xx=x-6; xx<=x+8; ++xx) {
 						if (is_water(Terrain::tile_type(t.tile_at(xx,yy)))) score+=100;
 						if (t.h_at(xx,yy)!=t.h_at(x,y)) score+=4;

@@ -62,7 +62,7 @@ ipStatus Config::load(const std::string &path) {
 	if (ini.try_clamp("match", "pc_map", choice, 0, pc_map_count-1) == ipStatus::ok) map_size = (int)choice;
 	if (ini.try_clamp("match", "opponents", choice, 1, 7) == ipStatus::ok) opponents = (int)choice;
 	if (ini.try_clamp("match", "difficulty", choice, 0, 2) == ipStatus::ok) difficulty = (int)choice;
-	if (ini.try_clamp("match", "civ", choice, 0, 11) == ipStatus::ok) civilization = (int)choice;
+	if (ini.try_clamp("match", "civ", choice, 0, 15) == ipStatus::ok) civilization = (int)choice;
 	rich_start = ini.get_or_default("match", "rich_start", false);
 
 

@@ -43,6 +43,21 @@ void UICache::show_terrain() {
 	const int hw = std::max(1, e->tw / 2), hh = std::max(1, e->th / 2);
 	const int minSum = (int)floor(-left / hw) - 3, maxSum = (int)ceil((io.DisplaySize.x - left) / hw) + 3;
 	const int minDiff = (int)floor(-top / hh) - 3, maxDiff = (int)ceil((io.DisplaySize.y - top) / hh) + 10;
+	// Draw the ground underneath raised diamonds first. The PC height map
+	// can change at coastlines where there is no matching slope sprite.
+	for (int y=0; y<(int)gv.t.h; ++y) {
+		const int begin = std::max({0,minSum-y,minDiff+y});
+		const int end = std::min({(int)gv.t.w-1,maxSum-y,maxDiff+y});
+		for (int x=begin; x<=end; ++x) {
+			unsigned h=gv.t.h_at(x,y);
+			if (!h) continue;
+			auto base=Terrain::tile_base(gv.t.tile_at(x,y));
+			if (base != TileType::grass) base=TileType::desert;
+			for (unsigned z=0; z<h; ++z)
+				draw_tile(Terrain::tile_id(base,0),z,x,y,io.DisplaySize,IM_COL32_WHITE);
+		}
+	}
+	display_area.clear();
 	for (int y = 0; y < gv.t.h; ++y) {
 		int begin = std::max({0, minSum - y, minDiff + y});
 		int end = std::min({(int)gv.t.w - 1, maxSum - y, maxDiff + y});

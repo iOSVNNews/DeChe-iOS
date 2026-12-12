@@ -549,6 +549,19 @@ void Assets::load_str(Engine &eng, UI_TaskInfo &info) {
 
 	// load strings
 	old_lang.load(pe);
+#ifdef BB_IOS
+	// Optional Rise of Rome language resources. Read the string table as data.
+	try {
+		io::PE expansion(path + "/languagex.dll");
+		for (io::res_id id = 10246; id <= 10249; ++id) {
+			auto name = expansion.load_string(id);
+			if (!name.empty()) old_lang.civs.emplace(name, std::vector<std::string>{name});
+		}
+	} catch (const std::exception &error) {
+		fprintf(stderr, "Expansion names unavailable: %s\n", error.what());
+	}
+	old_lang.collect_civs(old_lang.civ_names);
+#endif
 }
 
 const ImageRef &Assets::at(DrsId id) const {

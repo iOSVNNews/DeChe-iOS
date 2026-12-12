@@ -2,6 +2,7 @@
 
 #if !defined(__APPLE__)
 #include "bb_gl.h"
+#include <imgui_internal.h>
 #include "../../engine/game/src/engine.hpp"
 #define MINIZ_HEADER_FILE_ONLY
 #include <miniz.c>
@@ -16,6 +17,7 @@ class MobileSmoke {
 public:
 	static void largeMatch() {
 		eng->cfg.map_size = 31;
+		eng->cfg.civilization = 15;
 		eng->cfg.opponents = 7;
 		eng->cfg.difficulty = 2;
 		eng->cfg.rich_start = true;
@@ -38,6 +40,8 @@ public:
 		throw std::runtime_error("Touch placement never created a house");
 	}
 	static void checkMatch() {
+		if (old_lang.civ_names.size()!=16 || eng->gv.players.at(1).init.civ!=eng->cfg.civilization)
+			throw std::runtime_error("Civilization selection did not reach the match");
 		if (eng->gv.t.w != eng->cfg.map_tiles() || eng->gv.players.size() != eng->cfg.opponents + 2u)
 			throw std::runtime_error("Match configuration did not reach the client");
 	}
@@ -121,7 +125,22 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	if (ready && !in_game && home_frames == 0 && (stage == 0 || stage == 2))
 		SDL_SetWindowSize(SDL_GL_GetCurrentWindow(), stage == 0 ? 1280 : 800, 600);
 	if (release_after && --release_after == 0) pending_button = 2;
-	if (ready && !in_game && (stage == 0 || stage == 2) && ++home_frames == 20) {
+	if (ready && !in_game && (stage == 0 || stage == 2)) ++home_frames;
+	if (stage == 0 && home_frames == 7) {
+		cursor = ImVec2(io.DisplaySize.x/2,io.DisplaySize.y*.77f);
+		cursor_valid = true;
+		pending_button = 1;
+		release_after = 2;
+	}
+	if (stage == 0 && home_frames == 15) {
+		auto *popup = ImGui::FindWindowByName("Cài đặt##home");
+		if (!popup || !popup->Active) throw std::runtime_error("Settings did not open");
+		screenshot("settings.png");
+		cursor = ImVec2(io.DisplaySize.x/2,popup->Pos.y+popup->Size.y-48);
+		pending_button = 1;
+		release_after = 2;
+	}
+	if (ready && !in_game && (stage == 0 || stage == 2) && home_frames == 28) {
 		screenshot(stage == 0 ? "home.png" : "returned-home.png");
 		if (stage == 2) aoe::ui::MobileSmoke::largeMatch();
 		// Exercise the actual Play button, including its enabled state and hit area.
@@ -191,8 +210,19 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		}
 		if (game_frames == 186) {
 			aoe::ui::MobileSmoke::checkMap();
-			if (stage == 3) return true;
-			tap(.91f,.048f);
+			if (stage == 3) {
+				tap(.90f,.84f); // clear town center
+			} else tap(.91f,.048f);
+		}
+		if (stage == 3 && game_frames>186) {
+			if (game_frames == 190) tap(.90f,.88f); // barracks shortcut
+			if (game_frames == 195) tap(.265f,.88f); // train
+			if (game_frames == 225) {
+				aoe::ui::MobileSmoke::checkQueue();
+				screenshot("barracks.png");
+				return true;
+			}
+			return false;
 		}
 		if (game_frames == 191) {
 			aoe::ui::MobileSmoke::checkMenu(true);

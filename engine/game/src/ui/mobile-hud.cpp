@@ -75,9 +75,18 @@ void UICache::show_mobile_hud() {
 		dl->AddRectFilled(ImVec2(inset,my), ImVec2(inset+side,my+side), IM_COL32(60,78,45,255));
 		float sx = side/(map.w-1), sy = side/(map.h-1);
 		dl->PushClipRect(ImVec2(inset,my), ImVec2(inset+side,my+side),true);
-		for (unsigned y=0; y<map.h; y+=3) for (unsigned x=0; x<map.w; x+=3)
-			if (is_water(Terrain::tile_type(map.tile_at(x,y))))
-				dl->AddRectFilled(ImVec2(inset+x*sx,my+y*sy), ImVec2(inset+(x+3)*sx,my+(y+3)*sy), IM_COL32(47,93,122,255));
+		for (unsigned y=0; y<map.h; y+=2) for (unsigned x=0; x<map.w; x+=2) {
+			auto terrain = Terrain::tile_type(map.tile_at(x,y));
+			if (terrain != TileType::desert && !is_water(terrain)) continue;
+			dl->AddRectFilled(ImVec2(inset+x*sx,my+y*sy), ImVec2(inset+(x+2)*sx,my+(y+2)*sy),
+				is_water(terrain) ? IM_COL32(47,93,122,255) : IM_COL32(156,122,74,255));
+		}
+		for (const Entity &ent : e->gv.entities) {
+			if (!ent.is_alive() || !is_resource(ent.type)) continue;
+			ImVec2 at(inset+ent.x*sx,my+ent.y*sy);
+			dl->AddRectFilled(at,ImVec2(at.x+1.6f*u,at.y+1.6f*u),
+				is_tree(ent.type) ? IM_COL32(27,55,20,255) : ent.type==EntityType::gold ? gold : IM_COL32(179,173,148,255));
+		}
 		const ImU32 colors[] = {0, IM_COL32(99,193,255,255), IM_COL32(255,95,72,255), IM_COL32(255,231,71,255),
 			IM_COL32(196,136,255,255), IM_COL32(255,159,66,255), IM_COL32(68,234,178,255), IM_COL32(255,156,202,255), IM_COL32(245,245,245,255)};
 		for (const Entity &ent : e->gv.entities) {
@@ -123,6 +132,8 @@ void UICache::show_mobile_hud() {
 				(q.seconds ? "   " + std::to_string(q.seconds) + "s" : "   Cần nhà ở");
 		}
 	}
+	if (p.init.civ >= 0 && (unsigned)p.init.civ < old_lang.civ_names.size())
+		info = old_lang.civ_names[p.init.civ] + "   ·   " + info;
 	if (dev.seconds) info += std::string(dev.equipping ? "   ·   Trang bị " : "   ·   Lên đời ") + std::to_string(dev.seconds) + "s";
 	else info += "   ·   Trang bị " + std::to_string(dev.gear);
 	using ET = EntityType;
