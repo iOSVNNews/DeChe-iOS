@@ -206,6 +206,7 @@ bool UICache::bb_action(int action) {
 		}
 		if (action <= 9) {
 			if (!building || !e->gv.players.at(player_index()).res.can_afford(entity_info.at((unsigned)train).cost)) {
+				e->add_chat_text(!building ? "Cần xây nhà sản xuất phù hợp trước." : "Cần ít nhất 50 thực để luyện thêm.");
 				e->sfx.play_sfx(SfxId::invalid_select);
 				return false;
 			}
@@ -213,12 +214,13 @@ bool UICache::bb_action(int action) {
 			e->sfx.play_sfx(SfxId::hud_click);
 			return true;
 		}
-		if (!worker) { e->sfx.play_sfx(SfxId::invalid_select); return false; }
+		if (!worker) { e->add_chat_text("Cần có dân để làm việc này."); e->sfx.play_sfx(SfxId::invalid_select); return false; }
 		selected = {worker->ref};
 		build_menu = -1;
 		if (action <= 11) {
 			EntityType type = action == 10 ? EntityType::house : EntityType::barracks;
 			if (!e->gv.players.at(player_index()).res.can_afford(entity_info.at((unsigned)type).cost)) {
+				e->add_chat_text("Chưa đủ gỗ để xây nhà này.");
 				e->sfx.play_sfx(SfxId::invalid_select);
 				return false;
 			}
@@ -236,6 +238,7 @@ bool UICache::bb_action(int action) {
 		if (!resource) return false;
 		place_type = -1;
 		e->client->entity_infer(worker->ref, resource->ref);
+		e->sfx.play_sfx(SfxId::hud_click);
 		return true;
 	}
 	std::vector<IdPoolRef> pick;

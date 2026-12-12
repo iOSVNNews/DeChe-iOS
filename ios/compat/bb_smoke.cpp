@@ -37,8 +37,8 @@ void render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		std::filesystem::create_directories(output);
 		auto path = std::filesystem::path(output) / name;
 		FILE *file = fopen(path.string().c_str(), "wb");
-		if (!file) { mz_free(png); throw std::runtime_error("Cannot save render screenshot"); }
-		fwrite(png, 1, size, file); fclose(file); mz_free(png);
+		if (!file) { std::free(png); throw std::runtime_error("Cannot save render screenshot"); }
+		fwrite(png, 1, size, file); fclose(file); std::free(png);
 	};
 	if (ready && !launched && ++home_frames == 8) {
 		screenshot("home.png");

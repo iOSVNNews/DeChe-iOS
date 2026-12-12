@@ -36,7 +36,7 @@ jobs:
       - name: Build headless gameplay checks
         run: |
           cmake -G Ninja -S ios -B build-tests -DBB_GAMEPLAY_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
-          cmake --build build-tests --parallel 2
+          cmake --build build-tests --parallel 4
       - name: Test economy, AI, combat, victory and bundled ZIP
         env:
           DECHE_TEST_DATA_ZIP: ${{ github.workspace }}/DeChe-data.zip
