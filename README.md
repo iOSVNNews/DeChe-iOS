@@ -1,6 +1,6 @@
 # Đế Chế Rebuild
 
-**Bản rebuild cho iPhone/iPad do iOSVN phát triển.** Trong app hiển thị nhỏ **© iOSVN**.
+**Bản rebuild cho iPhone/iPad do iOSVN phát triển.** Age of Empires © Microsoft / Ensemble Studios. Bản port iOS © iOSVN.
 Phần rebuild phát hành theo [GPLv3 hoặc mới hơn](LICENSE); xem [ghi công và giấy phép thành phần](NOTICE.md).
 
 <img src="ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png" width="160" alt="Icon Đế Chế Rebuild">
@@ -11,7 +11,26 @@ Màn hình chính dùng tranh đền cổ lúc hoàng hôn với tiêu đề **�
 
 <img src="docs/screenshots/home.png" width="960" alt="Màn hình chính Đế Chế Rebuild trên app đang chạy">
 
-Đây là bản làm lại đang phát triển, chưa có đủ tính năng AoE PC: chưa hỗ trợ chiến dịch, lưu/tải trận, lên đời và toàn bộ hệ quân/công nghệ. Di chuyển chưa có tìm đường đầy đủ. Hiện có dân, Clubman, khai thác, xây nhà và luyện quân theo hàng đợi.
+## Chơi một trận
+
+Vào **Cài đặt** để chọn một trong 64 địa hình lấy từ các tệp chiến dịch PC, 16 nền văn minh, 1–7 đối thủ máy, độ khó và lượng tài nguyên. Chọn **Đóng → Chơi ngay**. Bạn có thể đổi bản đồ bằng cách bấm vào tên bản đồ, rồi chuyển trang.
+
+| Thao tác | Cách thực hiện |
+|---|---|
+| Chọn dân | Chạm gần dân hoặc bấm **Khoanh dân** rồi kéo hình chữ nhật. **Dân rảnh** chọn tất cả dân đang rảnh. |
+| Chọn cả nhóm | Giữ 0,38 giây rồi kéo. Chạm chân dung bên dưới để chọn riêng một người. |
+| Di chuyển, làm việc | Chọn đơn vị rồi chạm đích. Dân có thể chạm cây, quả, mỏ hoặc chọn **Khai thác**. |
+| Xây nhà | Chọn dân, bấm **Xây nhà**, chạm hình nhà rồi chạm ô trống. Có thể chọn nhiều dân cùng xây. |
+| Xin dân, lên đời | Chọn **Nhà chính**. Có bốn đời, mỗi lần lên đời tăng sản lượng thu thập thêm 25% so với đời đầu. |
+| Xin lính, nâng trang bị | Chọn **Nhà lính** để xin lính. Từ đời 2, chọn **Kho chứa** để nâng trang bị. Mỗi cấp cộng 5 máu và 1 công cho lính hiện có và lính mới. |
+| Xem bản đồ | Vuốt để di chuyển, dùng hai ngón để thu phóng, chạm hoặc kéo trên bản đồ nhỏ để chuyển vị trí. |
+| Kết thúc trận | **Menu → Kết thúc trận và về menu**. **Quay lại** sẽ đóng bảng mà vẫn giữ trận. |
+
+### Phạm vi bản port
+
+Engine viết lại hỗ trợ trận đấu với AI, dân, lính chùy, bốn công trình có thể xây và các lệnh trong bảng trên. Dữ liệu địa hình PC được chuyển sang các loại ô mà engine hỗ trợ, với rừng được lấy mẫu và khu căn cứ, tài nguyên được bố trí lại cho đấu tự do. Nếu thiếu tệp chiến dịch ở bản tự cài dữ liệu, game sinh địa hình thay thế.
+
+Chưa hỗ trợ nhiệm vụ chiến dịch, lưu/tải trận, chạy nguyên bản kịch bản AI Windows, hải chiến, chơi mạng hoặc đầy đủ quân và công nghệ từng nước. Đường đi còn đơn giản, đơn vị có thể đi qua nước và vật cản. Các khác biệt về nền văn minh mới áp dụng cho một số chi phí và tốc độ thu thập. Xem [dữ liệu gameplay](docs/DATA-SOURCES.md).
 
 ## Cài đặt
 
@@ -29,7 +48,7 @@ Nếu dùng bản tự build không nhúng dữ liệu, chép **thư mục game 
    - `sound/` (không bắt buộc)
 Mở lại app; nếu gặp lỗi, vào **Cài đặt → Thử lại dữ liệu**. App kiểm tra CRC từng file, giải nén vào thư mục tạm rồi mới thay dữ liệu cũ. ZIP lỗi được giữ lại và báo lỗi trên màn hình thiết lập.
 
-Mã nguồn không chứa dữ liệu game. Workflow lấy gói tài nguyên riêng ở release `assets-ror-v2`, kiểm tra SHA-256 rồi nhúng vào IPA. Gói v2 có **382 file, 83,5 MB sau giải nén**: dữ liệu `data` + `data2`, âm thanh, campaign, scenario, AI script, help/learn và tài nguyên phụ từ bộ cài được cung cấp. Không kèm chương trình Windows, DLL plugin hoặc savegame cá nhân. Có file campaign/AI script không có nghĩa engine iOS đã chạy được các chế độ đó; giới hạn tính năng ở trên vẫn áp dụng. Bản Definitive Edition trên Steam không dùng được.
+Mã nguồn không chứa bộ cài game. GitHub Actions lấy gói tài nguyên [assets-ror-v3](https://github.com/iOSVNNews/DeChe-iOS/releases/tag/assets-ror-v3), kiểm tra SHA-256 rồi nhúng vào IPA. Gói v3 có **629 tệp, 244,3 MB sau giải nén**. Bộ chính AOE1 có 382 tệp. Thư mục AOEFULL có 247 tệp, giữ riêng các phiên bản trùng tên và bổ sung bản đồ. Tệp ngôn ngữ được đọc như bảng dữ liệu. Không kèm chương trình Windows, plugin hay savegame cá nhân.
 
 Bản mới tự nâng cấp dữ liệu đã giải nén khi gói nhúng thay đổi. File tùy chỉnh không bị pack mới thay thế được giữ lại. Bộ đọc ghép dữ liệu theo loại tài nguyên và ID; `data2` ưu tiên hơn `data`, bao gồm ảnh Granary **723** của Rise of Rome.
 
@@ -39,7 +58,7 @@ Chữ trong game dùng font Open Sans (đi kèm app, đủ dấu tiếng Việt)
 
 - `engine/` chứa engine gốc cùng các thay đổi gameplay; `ios/compat/` nối OpenGL ES 3, poll thay epoll, thư mục Documents, giải nén dữ liệu và điều khiển cảm ứng.
 - `ios/CMakeLists.txt` build SDL2 + SDL2_mixer từ mã nguồn, xuất app iOS (CMake → Xcode). Trên Linux cùng file này build được bản thử dùng OpenGL ES 3.
-- GitHub Actions kiểm tra gameplay, nạp toàn bộ asset, bấm nút Chơi ngay, thoát về menu và vào trận lần nữa trên Linux trước khi build. Bố cục được kiểm tra ở 1280×600 và 800×600. Push lên `main` tự phát hành `DeChe.ipa`; nhánh khác tạo ảnh/log kiểm tra và không phát hành IPA.
+- GitHub Actions kiểm tra gameplay, đọc 64 bản đồ, mở Cài đặt, chọn dân, xây nhà, luyện quân, lên đời, thoát về menu và vào trận lần nữa trên Linux trước khi build. Bố cục được kiểm tra ở 1280×600 và 800×600. Push lên `main` tự phát hành `DeChe.ipa`; nhánh khác tạo ảnh/log kiểm tra và không phát hành IPA.
 
 Build iOS có dữ liệu: thêm `-DBB_DATA_ZIP=/path/to/DeChe-data.zip -DBB_DATA_SHA256=<SHA-256>` vào lệnh CMake. Dữ liệu phải nằm ở gốc ZIP theo cấu trúc `data/`, `data2/`, `sound/`, `language.dll`, `languagex.dll`.
 
