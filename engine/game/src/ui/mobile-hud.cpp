@@ -1,4 +1,5 @@
 #include "../engine.hpp"
+#include "../world/pc_rules.hpp"
 #include "bb_ios.h"
 #include <algorithm>
 #include <cstdio>
@@ -137,9 +138,10 @@ void UICache::show_mobile_hud() {
 	if (dev.seconds) info += std::string(dev.equipping ? "   ·   Trang bị " : "   ·   Lên đời ") + std::to_string(dev.seconds) + "s";
 	else info += "   ·   Trang bị " + std::to_string(dev.gear);
 	using ET = EntityType;
+	const auto &models = pc::buildings[pc::architecture(p.init.civilization())][std::min(3u,dev.age-1)];
 	auto portrait = [&](ET type, float x, float y, float w, float h, unsigned owner) {
 		const auto &sheet = e->assets->anim_at(is_building(type) ? aoe::io::DrsId::gif_building_icons : aoe::io::DrsId::gif_unit_icons);
-		const auto &img = e->assets->at(sheet.try_at(owner, entity_info.at((unsigned)type).icon));
+		const auto &img = e->assets->at(sheet.try_at(owner, is_building(type) ? models[(unsigned)type].icon : entity_info.at((unsigned)type).icon));
 		float scale = std::min(w/img.bnds.w,h/img.bnds.h);
 		float px=x+(w-img.bnds.w*scale)/2, py=y+(h-img.bnds.h*scale)/2;
 		image(img,px,py,scale);
@@ -187,7 +189,7 @@ void UICache::show_mobile_hud() {
 		const ImageSet &icons = e->assets->anim_at(aoe::io::DrsId::gif_building_icons);
 		for (int i=0; i<4; ++i) {
 			const auto &choice = choices[i];
-			const auto &data = entity_info.at((unsigned)choice.type);
+			const auto &data = models[(unsigned)choice.type];
 			const auto &icon = e->assets->at(icons.try_at(player_index(), data.icon));
 			const float x = start + cell*i, y = dock_y + 30*u, w = cell - 7*u;
 			bool active = place_type == (int)choice.type;

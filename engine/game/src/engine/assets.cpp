@@ -1,4 +1,5 @@
 #include "assets.hpp"
+#include "../world/pc_rules.hpp"
 #ifdef BB_IOS
 #include "bb_ios.h"
 #define BB_DRS(dir, name, alt) bb::drs_path(dir, name, alt)
@@ -206,8 +207,8 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 		trn_deepwater.load(drs_terrain, pal.get(), DrsId::trn_deepwater);
 	}
 
-	Animation bld_town_center, bld_town_center_player, bld_barracks, bld_barracks_player;
-	Animation bld_house, bld_granary, bld_storage_pit, bld_construct2, bld_construct3;
+	std::map<DrsId, Animation> buildings;
+	Animation bld_construct2, bld_construct3;
 	Animation gif_bld_fire1, gif_bld_fire2, gif_bld_fire3;
 	Animation gif_bird1, gif_bird1_shadow, gif_bird1_glide, gif_bird1_glide_shadow;
 	Animation gif_bird2, gif_bird2_shadow, gif_bird2_glide, gif_bird2_glide_shadow;
@@ -228,13 +229,15 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 
 		DRS drs_graphics(BB_DRS(path, "graphics.drs", "graphic.drs")); // NOTE official installer uses lowercase g in graphics
 
-		bld_town_center.load(drs_graphics, pal.get(), DrsId::bld_town_center);
-		bld_town_center_player.load(drs_graphics, pal.get(), DrsId::bld_town_center_player);
-
-		bld_barracks.load(drs_graphics, pal.get(), DrsId::bld_barracks);
-		bld_house.load(drs_graphics, pal.get(), DrsId::bld_house);
-		bld_granary.load(drs_graphics, pal.get(), DrsId::bld_granary);
-		bld_storage_pit.load(drs_graphics, pal.get(), DrsId::bld_storage_pit);
+		for (const auto &style : pc::buildings)
+			for (const auto &era : style)
+				for (const auto &b : era)
+					for (unsigned key : {b.base, b.color}) {
+						auto id = (DrsId)key;
+						// Some expansion sprites already contain their player colors.
+						if (!buildings.count(id) && drs_graphics.contains(id, DrsKind::slp))
+							buildings[id].load(drs_graphics, pal.get(), id);
+					}
 		bld_construct2.load(drs_graphics, pal.get(), DrsId::bld_construct2);
 		bld_construct3.load(drs_graphics, pal.get(), DrsId::bld_construct3);
 
@@ -344,13 +347,7 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 		add_gifs(p, trn_water, DrsId::trn_water);
 		add_gifs(p, trn_deepwater, DrsId::trn_deepwater);
 
-		add_gifs(p, bld_town_center, DrsId::bld_town_center);
-		add_gifs(p, bld_town_center_player, DrsId::bld_town_center_player);
-
-		add_gifs(p, bld_barracks, DrsId::bld_barracks);
-		add_gifs(p, bld_house, DrsId::bld_house);
-		add_gifs(p, bld_granary, DrsId::bld_granary);
-		add_gifs(p, bld_storage_pit, DrsId::bld_storage_pit);
+		for (auto &kv : buildings) add_gifs(p, kv.second, kv.first);
 		add_gifs(p, bld_construct2, DrsId::bld_construct2);
 		add_gifs(p, bld_construct3, DrsId::bld_construct3);
 

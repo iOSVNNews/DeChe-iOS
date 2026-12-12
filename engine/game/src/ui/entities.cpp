@@ -1,6 +1,7 @@
 #include "../ui.hpp"
 
 #include "../engine.hpp"
+#include "../world/pc_rules.hpp"
 
 #include <tracy/Tracy.hpp>
 
@@ -13,6 +14,14 @@ void UICache::load_entities() {
 	
 	ImGuiViewport *vp = ImGui::GetMainViewport();
 	Assets &a = *e->assets.get();
+
+	struct Style { unsigned architecture = 0, era = 0; };
+	Style styles[MAX_PLAYERS]{};
+	auto *host = dynamic_cast<Server *>(e->server.get());
+	for (unsigned i = 1; i < MAX_PLAYERS && i < e->gv.players.size(); ++i) {
+		styles[i].architecture = pc::architecture(e->gv.players[i].init.civilization());
+		if (host) styles[i].era = std::min(3u, host->development(i).age - 1);
+	}
 
 	// TODO collect dead entities first
 	// TODO refactor this so we don't have to copy paste both for loops
@@ -97,9 +106,14 @@ void UICache::load_entities() {
 				continue;
 			}
 
-			if (info.slp_player != info.slp_base) {
-				const ImageSet &s_tc = a.anim_at(info.slp_base);
-				IdPoolRef imgref = s_tc.imgs[0];
+			const auto style = styles[ent.playerid % MAX_PLAYERS];
+			const auto &model = pc::buildings[style.architecture][style.era][(unsigned)ent.type];
+			auto base = (io::DrsId)model.base, color = (io::DrsId)model.color;
+			if (!a.has_animation(base)) { base = info.slp_base; color = info.slp_player; }
+			if (!a.has_animation(color)) color = base;
+			if (color != base) {
+				const ImageSet &s_tc = a.anim_at(base);
+				IdPoolRef imgref = s_tc.try_at(ent.playerid, model.frame);
 				const gfx::ImageRef &tc = a.at(imgref);
 
 				x0 = tpos.x - tc.hotspot_x;
@@ -108,8 +122,8 @@ void UICache::load_entities() {
 				entities.emplace_back(ent.ref, imgref, x0, y0, tc.bnds.w, tc.bnds.h, tc.s0, tc.t0, tc.s1, tc.t1, tpos.y, ent.xflip);
 			}
 
-			const ImageSet &s_tcp = a.anim_at(info.slp_player);
-			IdPoolRef imgref = s_tcp.try_at(ent.playerid, 0);
+			const ImageSet &s_tcp = a.anim_at(color);
+			IdPoolRef imgref = s_tcp.try_at(ent.playerid, model.frame);
 			const gfx::ImageRef &tcp = a.at(imgref);
 
 			x0 = tpos.x - tcp.hotspot_x;

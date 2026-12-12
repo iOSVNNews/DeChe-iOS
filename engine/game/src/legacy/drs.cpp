@@ -79,7 +79,7 @@ DRS::DRS(const std::string &path, bool layer_expansion) : cf(path.c_str()), type
 		}
 	}
 
-	// Rise of Rome overrides data/ entries by type + id and supplies additional sprites (e.g. Granary 723).
+	// Rise of Rome overrides data/ entries by type + id and supplies additional sprites (e.g. Roman granary 722).
 	if (layer_expansion) {
 		std::filesystem::path base(path);
 		std::string dir = base.parent_path().filename().string();

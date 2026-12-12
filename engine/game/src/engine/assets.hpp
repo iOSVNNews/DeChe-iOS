@@ -59,6 +59,7 @@ public:
 	const gfx::ImageRef &at(io::DrsId) const;
 	const gfx::ImageRef &at(IdPoolRef) const;
 	const ImageSet &anim_at(io::DrsId) const;
+	bool has_animation(io::DrsId id) const { return drs_gifs.count(id) != 0; }
 private:
 	void load_gfx(Engine&, UI_TaskInfo&);
 	void load_audio(Engine&, UI_TaskInfo&);

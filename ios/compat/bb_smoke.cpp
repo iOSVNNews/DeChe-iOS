@@ -4,6 +4,7 @@
 #include "bb_gl.h"
 #include <imgui_internal.h>
 #include "../../engine/game/src/engine.hpp"
+#include "../../engine/game/src/world/pc_rules.hpp"
 #define MINIZ_HEADER_FILE_ONLY
 #include <miniz.c>
 #include <cstdlib>
@@ -40,6 +41,13 @@ public:
 		throw std::runtime_error("Touch placement never created a house");
 	}
 	static void checkMatch() {
+		for (const auto &style : pc::buildings)
+			for (const auto &era : style)
+				for (const auto &model : era) {
+					const auto &anim = eng->assets->anim_at((io::DrsId)model.base);
+					if (anim.imgs.size() < (model.frame+1)*(anim.dynamic ? MAX_PLAYERS : 1))
+						throw std::runtime_error("Missing PC building frame");
+				}
 		if (old_lang.civ_names.size()!=16 || eng->gv.players.at(1).init.civ!=eng->cfg.civilization)
 			throw std::runtime_error("Civilization selection did not reach the match");
 		if (eng->gv.t.w != eng->cfg.map_tiles() || eng->gv.players.size() != eng->cfg.opponents + 2u)

@@ -1,4 +1,5 @@
 #include "entity_info.hpp"
+#include "pc_rules.hpp"
 
 namespace aoe {
 
@@ -27,20 +28,25 @@ const std::vector<EntityImgInfo> entity_img_info {
 	{EntityType::priest, 10, 10, 10-1, 6, 10, 10-1, 15, 15, DrsId::gif_priest_die, DrsId::gif_priest_decay, DrsId::gif_priest_attack, DrsId::gif_priest_move, DrsId::gif_priest_move, DrsId::gif_priest_stand},
 };
 
+static EntityInfo from_pc(EntityType type, const pc::Rule &rule, const char *name, float size, unsigned attack = 0) {
+	return {type, size, rule.hp, attack, attack ? 1u : 0u, rule.icon, name,
+	        Resources(rule.wood, rule.food, 0, 0), rule.seconds};
+}
+
 const std::vector<EntityInfo> entity_info {
-	{EntityType::town_center, 3, 600, 0, 0, (unsigned)BldIcon::towncenter1, "Town Center", Resources(200, 0, 0, 0), 60},
-	{EntityType::barracks, 3, 350, 0, 0, (unsigned)BldIcon::barracks1, "Barracks", Resources(125, 0, 0, 0), 30},
-	{EntityType::house, 2, 75, 0, 0, (unsigned)BldIcon::house1, "House", Resources(30, 0, 0, 0), 20},
-	{EntityType::granary, 3, 350, 0, 0, (unsigned)BldIcon::granary1, "Granary", Resources(120, 0, 0, 0), 30},
-	{EntityType::storage_pit, 3, 350, 0, 0, (unsigned)BldIcon::storage1, "Storage Pit", Resources(120, 0, 0, 0), 30},
+	from_pc(EntityType::town_center, pc::town_center, "Town Center", 3),
+	from_pc(EntityType::barracks, pc::barracks, "Barracks", 3),
+	from_pc(EntityType::house, pc::house, "House", 2),
+	from_pc(EntityType::granary, pc::granary, "Granary", 3),
+	from_pc(EntityType::storage_pit, pc::storage_pit, "Storage Pit", 3),
 	{EntityType::bird1, 5, 1, 0, 0, (unsigned)UnitIcon::villager, "Bird", Resources(0, 0, 0, 0)},
-	{EntityType::villager, 5, 25, 3, 1, (unsigned)UnitIcon::villager, "Villager", Resources(0, 50, 0, 0), 20},
+	from_pc(EntityType::villager, pc::villager, "Villager", 5, 3),
 	{EntityType::worker_wood1, 5, 25, 3, 1, (unsigned)UnitIcon::villager, "Lumberjack", Resources(0, 50, 0, 0)}, // attacking tree
 	{EntityType::worker_wood2, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Lumberjack", Resources(0, 50, 0, 0)}, // gather wood
 	{EntityType::worker_gold, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Gold Miner", Resources(0, 50, 0, 0)}, // gather gold
 	{EntityType::worker_stone, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Stone Miner", Resources(0, 50, 0, 0)}, // gather stone
 	{EntityType::worker_berries, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Forager", Resources(0, 50, 0, 0)}, // gather berries
-	{EntityType::melee1, 5, 40, 3, 1, (unsigned)UnitIcon::melee1, "Clubman", Resources(0, 50, 0, 0), 26},
+	from_pc(EntityType::melee1, pc::melee1, "Clubman", 5, 3),
 	// a priest converts units and does not deal damage while converting
 	{EntityType::priest, 5, 25, 0, 0, (unsigned)UnitIcon::priest, "Priest", Resources(0, 0, 125, 0), 50},
 	// hp for berries refers to amount of food
