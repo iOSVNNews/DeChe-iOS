@@ -1316,6 +1316,9 @@ void Engine::eventloop(SDL &sdl, gfx::GLprogram &prog, GLuint vao) {
 		ImGui_ImplSDL2_NewFrame();
 #ifdef BB_IOS
 		bb::frame(sdl.window);
+#if !defined(__APPLE__)
+		bb::render_smoke_input();
+#endif
 #endif
 		ImGui::NewFrame();
 

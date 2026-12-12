@@ -9,6 +9,8 @@ Phần rebuild phát hành theo [GPLv3 hoặc mới hơn](LICENSE); xem [ghi cô
 
 Màn hình chính dùng tranh đền cổ lúc hoàng hôn với tiêu đề **Đế Chế Rebuild**, các nút **Chơi ngay**, **Online — Sắp có**, **Cài đặt**. Online hiện là mục chờ cho bản sau. Thanh tài nguyên và nút trong trận được thiết kế lại cho màn hình cảm ứng.
 
+<img src="docs/screenshots/home.png" width="960" alt="Màn hình chính Đế Chế Rebuild trên app đang chạy">
+
 Đây là bản làm lại đang phát triển, chưa có đủ tính năng AoE PC: chưa hỗ trợ chiến dịch, lưu/tải trận, lên đời và toàn bộ hệ quân/công nghệ. Di chuyển chưa có tìm đường đầy đủ. Hiện có dân, Clubman, khai thác, xây nhà và luyện quân theo hàng đợi.
 
 ## Cài đặt
@@ -37,7 +39,7 @@ Chữ trong game dùng font Open Sans (đi kèm app, đủ dấu tiếng Việt)
 
 - `engine/` chứa engine gốc cùng các thay đổi gameplay; `ios/compat/` nối OpenGL ES 3, poll thay epoll, thư mục Documents, giải nén dữ liệu và điều khiển cảm ứng.
 - `ios/CMakeLists.txt` build SDL2 + SDL2_mixer từ mã nguồn, xuất app iOS (CMake → Xcode). Trên Linux cùng file này build được bản thử dùng OpenGL ES 3.
-- GitHub Actions kiểm tra gameplay, nạp toàn bộ asset rồi chụp màn hình chính và trận đấu trên Linux trước khi build. Push lên `main` tự phát hành `DeChe.ipa`; nhánh khác tạo ảnh/log kiểm tra và không phát hành IPA.
+- GitHub Actions kiểm tra gameplay, nạp toàn bộ asset, bấm nút Chơi ngay, thoát về menu và vào trận lần nữa trên Linux trước khi build. Bố cục được kiểm tra ở 1280×600 và 800×600. Push lên `main` tự phát hành `DeChe.ipa`; nhánh khác tạo ảnh/log kiểm tra và không phát hành IPA.
 
 Build iOS có dữ liệu: thêm `-DBB_DATA_ZIP=/path/to/DeChe-data.zip -DBB_DATA_SHA256=<SHA-256>` vào lệnh CMake. Dữ liệu phải nằm ở gốc ZIP theo cấu trúc `data/`, `data2/`, `sound/`, `language.dll`, `languagex.dll`.
 

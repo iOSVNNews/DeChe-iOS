@@ -126,7 +126,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           MSG="$(git log -1 --pretty=%s)"
-          printf 'Đế Chế Rebuild %s\n\n%s\n\n© iOSVN · Rebuild GPLv3+; các thành phần gốc giữ giấy phép riêng.\n\n- DeChe.ipa: cài bằng công cụ ký phù hợp với thiết bị; mục tiêu iOS 15 trở lên.\n- Nhúng gói dữ liệu v2: 382 file, tự tạo thư mục và giải nén/nâng cấp khi mở app.\n- Giao diện mới: Chơi ngay; nút Dân +, Quân +, Nhà ở, Nhà lính, Lấy gỗ và Lấy thực.\n- Đã sửa lỗi ảnh Granary 723 bằng cách ghép dữ liệu data/data2 của Rise of Rome.\n- Có AI xây nhà, luyện quân, tấn công và thắng/thua. Chưa đủ toàn bộ tính năng AoE PC.\n- Link bản mới nhất: https://github.com/%s/releases/latest/download/DeChe.ipa\n\napp:%s\n' \
+          printf 'Đế Chế Rebuild %s\n\n%s\n\n© iOSVN · Rebuild GPLv3+; các thành phần gốc giữ giấy phép riêng.\n\n- DeChe.ipa: cài bằng công cụ ký phù hợp với thiết bị; mục tiêu iOS 15 trở lên.\n- Nhúng gói dữ liệu v2: 382 file, tự tạo thư mục và giải nén/nâng cấp khi mở app.\n- Nền đền cổ Đế Chế Rebuild; menu Chơi ngay, Online (sắp có), Cài đặt và nút cảm ứng màu đồng.\n- Đã sửa lỗi ảnh Granary 723 bằng cách ghép dữ liệu data/data2 của Rise of Rome.\n- Có AI xây nhà, luyện quân, tấn công và thắng/thua. Chưa đủ toàn bộ tính năng AoE PC.\n- Link bản mới nhất: https://github.com/%s/releases/latest/download/DeChe.ipa\n\napp:%s\n' \
             "${{ steps.pkg.outputs.version }}" "$MSG" "$GITHUB_REPOSITORY" "${GITHUB_SHA:0:7}" > notes.md
           gh release create "v${{ steps.pkg.outputs.version }}" DeChe.ipa \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \

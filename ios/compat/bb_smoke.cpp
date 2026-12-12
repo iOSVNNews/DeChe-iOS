@@ -12,6 +12,24 @@
 #include <vector>
 
 namespace bb {
+namespace {
+bool cursor_valid = false;
+ImVec2 cursor;
+int pending_button = 0;
+}
+
+void render_smoke_input() {
+	// Inject after SDL's desktop pointer polling, just before ImGui::NewFrame().
+	// Xvfb has no window manager, so its OS pointer cannot drive a touch UI reliably.
+	if (!cursor_valid) return;
+	ImGuiIO &io = ImGui::GetIO();
+	io.AddMousePosEvent(cursor.x, cursor.y);
+	if (pending_button) {
+		io.AddMouseButtonEvent(0, pending_button == 1);
+		pending_button = 0;
+	}
+}
+
 bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	const char *output = std::getenv("DECHE_RENDER_SMOKE");
 	if (!output) return false;
@@ -43,26 +61,13 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	ImGuiIO &io = ImGui::GetIO();
 	if (ready && !in_game && home_frames == 0 && (stage == 0 || stage == 2))
 		SDL_SetWindowSize(SDL_GL_GetCurrentWindow(), stage == 0 ? 1280 : 800, 600);
-	auto mouse_button = [&](bool down) {
-		SDL_Window *window = SDL_GL_GetCurrentWindow();
-		int w, h; SDL_GetWindowSize(window, &w, &h);
-		SDL_Event event{};
-		event.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
-		event.button.windowID = SDL_GetWindowID(window);
-		event.button.button = SDL_BUTTON_LEFT;
-		event.button.state = down ? SDL_PRESSED : SDL_RELEASED;
-		event.button.x = w / 2;
-		event.button.y = (int)(h * (0.44f + 34.0f / 600.0f));
-		SDL_PushEvent(&event);
-	};
-	if (release_after && --release_after == 0) mouse_button(false);
+	if (release_after && --release_after == 0) pending_button = 2;
 	if (ready && !in_game && (stage == 0 || stage == 2) && ++home_frames == 20) {
 		screenshot(stage == 0 ? "home.png" : "returned-home.png");
 		// Exercise the actual Play button, including its enabled state and hit area.
-		SDL_Window *window = SDL_GL_GetCurrentWindow();
-		int w, h; SDL_GetWindowSize(window, &w, &h);
-		SDL_WarpMouseInWindow(window, w / 2, (int)(h * (0.44f + 34.0f / 600.0f)));
-		mouse_button(true);
+		cursor = ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y * (0.44f + 34.0f / 600.0f));
+		cursor_valid = true;
+		pending_button = 1;
 		release_after = 2;
 		++stage;
 		game_frames = 0;
