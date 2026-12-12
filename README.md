@@ -28,7 +28,7 @@ Vào **Cài đặt** để chọn một trong 64 địa hình lấy từ các t�
 
 ### Phạm vi bản port
 
-Engine viết lại hỗ trợ trận đấu với AI, dân, lính chùy, bốn công trình có thể xây và các lệnh trong bảng trên. Dữ liệu địa hình PC được chuyển sang các loại ô mà engine hỗ trợ, với rừng được lấy mẫu và khu căn cứ, tài nguyên được bố trí lại cho đấu tự do. Nếu thiếu tệp chiến dịch ở bản tự cài dữ liệu, game sinh địa hình thay thế.
+Hình công trình dùng năm nhóm kiến trúc và thay đổi theo đời dựa trên bảng được chuyển từ `data2/empires.dat`. Engine viết lại hỗ trợ trận đấu với AI, dân, lính chùy, bốn công trình có thể xây và các lệnh trong bảng trên. Dữ liệu địa hình PC được chuyển sang các loại ô mà engine hỗ trợ, với rừng được lấy mẫu và khu căn cứ, tài nguyên được bố trí lại cho đấu tự do. Nếu thiếu tệp chiến dịch ở bản tự cài dữ liệu, game sinh địa hình thay thế.
 
 Chưa hỗ trợ nhiệm vụ chiến dịch, lưu/tải trận, chạy nguyên bản kịch bản AI Windows, hải chiến, chơi mạng hoặc đầy đủ quân và công nghệ từng nước. Đường đi còn đơn giản, đơn vị có thể đi qua nước và vật cản. Các khác biệt về nền văn minh mới áp dụng cho một số chi phí và tốc độ thu thập. Xem [dữ liệu gameplay](docs/DATA-SOURCES.md).
 

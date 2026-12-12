@@ -4,9 +4,44 @@ Bản port sử dụng 382 tệp tài nguyên của AOE1 và 247 tệp của AOE
 Gói v3 có SHA-256 `f572d94bad80e8c57c2da0d39258244ebd7d4e9145ac4b3d17d928446e81a5b9`.
 Hàm đọc địa hình giải nén từng màn từ CPN/CPX. [Danh mục bản đồ](../engine/game/src/world/pc_maps.hpp) liệt kê 64 địa hình khác nhau theo tên tệp, vị trí màn, kích thước và tỉ lệ nước, rừng.
 
-Các thông số dưới đây đã đối chiếu với `UNIT_RECORDS` sinh từ `empires.dat` trong
-[ericsnguyen9941/decheonline](https://github.com/ericsnguyen9941/decheonline), commit
-`78e6deab8acb78de935cee8d8cc103c114fc58f0`.
+## So sánh hai bản cài
+
+| Nhóm | AOE1 | AOEFULL |
+|---|---:|---:|
+| Tệp Empires.dat riêng | 2 | 0 |
+| Tệp AI / PER | 183 / 16 | 127 / 10 |
+| Tệp chiến dịch CPN và CPX | 8 | 11 |
+| Địa hình đưa vào trận sau khi loại trùng theo thứ tự AOE1 trước | 55 | 9 bổ sung |
+
+So từng mã tài nguyên và SHA-256 nội dung của mục DRS cho thấy AOE1 đã có đủ 764 mục
+trong graphic.drs và 208 mục trong sound.drs của AOEFULL. Bản AOE1 tách địa hình, viền
+và âm thanh giao diện sang các kho riêng. Khi trùng mã trong cùng một loại tài nguyên,
+data2 được ưu tiên hơn data. Giao diện hai bản khác nhau nên gói giữ riêng thư mục AOEFULL.
+
+## Chuyển dữ liệu PC sang C++
+
+[Trình chuyển đổi](../tools/convert-pc.mjs) dùng bộ đọc TypeScript của
+[ericsnguyen9941/decheonline](https://github.com/ericsnguyen9941/decheonline/tree/78e6deab8acb78de935cee8d8cc103c114fc58f0/packages/data)
+ở commit `78e6deab8acb78de935cee8d8cc103c114fc58f0`. Để tạo lại bảng, dùng Node với tsx đã cài trong bản checkout decheonline bên cạnh kho này.
+
+```powershell
+../decheonline/node_modules/.bin/tsx.cmd tools/convert-pc.mjs "C:/Games/AOE1" ../decheonline
+```
+
+Thêm đường dẫn thư mục đầu ra làm đối số cuối để xuất hai tệp JSON nén gzip. Công cụ
+đọc đến cuối cả hai tệp DAT và kiểm tra các trường sau khi ghi rồi đọc lại. Dữ liệu nhị phân
+ghi lại khác bản gốc. IPA giữ nguyên DAT trong gói ZIP và dùng [bảng C++](../engine/game/src/world/pc_rules.hpp)
+đã tạo sẵn, không cần cài Node trên thiết bị.
+
+| Nguồn | Nền văn minh chơi được | Mục công nghệ | Hiệu ứng | Cấu hình sinh bản đồ |
+|---|---:|---:|---:|---:|
+| data/Empires.dat | 12 | 118 | 140 | 5 |
+| data2/empires.dat | 16 | 127 | 218 | 10 |
+
+Bản port dùng bảng Rise of Rome cho máu, giá cơ bản, thời gian, biểu tượng và các lớp hình
+của năm loại công trình, dân và lính chùy. Hình công trình trên bản đồ thay đổi theo năm
+nhóm kiến trúc và bốn đời. Mười cấu hình sinh bản đồ chỉ được giải mã trong bước chuyển đổi.
+Chúng chưa chạy trong game và không được cộng vào 64 địa hình chiến dịch.
 
 | Đối tượng | HP | Giá | Thời gian tạo/xây |
 |---|---:|---|---:|
