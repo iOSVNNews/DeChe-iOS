@@ -1,0 +1,6 @@
+/upstream/
+/patched/
+/deps/
+/build/
+/Payload/
+*.ipa

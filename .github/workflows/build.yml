@@ -1,0 +1,112 @@
+name: Build IPA
+
+# Giống TFTCoach/BangBang: mỗi lần push lên main sẽ build và phát hành bản mới
+# (v1.0.<số lần chạy>, file DeChe.ipa, Latest). Mỗi ngày workflow kiểm tra
+# engine gốc (folkertvanverseveld/aoe); nếu có commit mới thì tự build lại.
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: 'Commit của folkertvanverseveld/aoe (để trống = bản đã chốt / mới nhất khi chạy hằng ngày)'
+        required: false
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  schedule:
+    - cron: '41 20 * * *'   # 03:41 giờ Việt Nam
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ipa
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: https://github.com/folkertvanverseveld/aoe
+  UPSTREAM_PINNED: 8894335d54371648b46d3c18bb2c6283fd2a604d
+  SDL_TAG: release-2.32.10
+  SDL_MIXER_TAG: release-2.8.1
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick engine version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ github.event.inputs.upstream_ref }}
+        run: |
+          if [ -n "$INPUT_REF" ]; then SHA="$INPUT_REF"
+          elif [ "${{ github.event_name }}" = "schedule" ]; then SHA=$(git ls-remote "$UPSTREAM_REPO" HEAD | cut -f1)
+          else SHA="$UPSTREAM_PINNED"; fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          SKIP=false
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            LAST=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .body 2>/dev/null || true)
+            if echo "$LAST" | grep -q "engine:$SHA"; then SKIP=true; fi
+          fi
+          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
+          echo "engine $SHA skip=$SKIP"
+
+      - name: Fetch engine + SDL
+        if: steps.v.outputs.skip != 'true'
+        run: |
+          git init -q upstream
+          git -C upstream remote add origin "$UPSTREAM_REPO"
+          git -C upstream fetch -q --depth 1 origin "${{ steps.v.outputs.sha }}"
+          git -C upstream checkout -q FETCH_HEAD
+          git -C upstream submodule update -q --init --depth 1 imgui miniz tracy
+          python3 ios/patch_upstream.py upstream patched
+          git clone -q --depth 1 -b "$SDL_TAG" https://github.com/libsdl-org/SDL deps/SDL
+          git clone -q --depth 1 -b "$SDL_MIXER_TAG" https://github.com/libsdl-org/SDL_mixer deps/SDL_mixer
+
+      - name: Configure (CMake → Xcode)
+        if: steps.v.outputs.skip != 'true'
+        run: |
+          cmake -G Xcode -S ios -B build \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DPATCHED="$PWD/patched" -DSDL2_SRC="$PWD/deps/SDL" -DSDL2_MIXER_SRC="$PWD/deps/SDL_mixer" \
+            -DBB_BUILD_NUMBER=${{ github.run_number }}
+
+      - name: Build
+        if: steps.v.outputs.skip != 'true'
+        run: |
+          set -o pipefail
+          xcodebuild -project build/DeChe.xcodeproj -target DeChe -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build \
+            | tee xcodebuild.log | grep -E 'error:|BUILD (SUCCEEDED|FAILED)' || true
+          APP=$(find build -path '*Release-iphoneos/DeChe.app' -type d | head -1)
+          test -n "$APP" && echo "APP=$APP" >> "$GITHUB_ENV"
+
+      - name: Package IPA (ad-hoc signed)
+        if: steps.v.outputs.skip != 'true'
+        id: pkg
+        run: |
+          codesign --force --sign - --timestamp=none "$APP"
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          ditto -c -k --sequesterRsrc --keepParent Payload DeChe.ipa
+          ls -lh DeChe.ipa
+          echo "version=1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.v.outputs.skip != 'true'
+        with:
+          name: build-log
+          path: xcodebuild.log
+          retention-days: 7
+
+      - name: Publish release
+        if: steps.v.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          MSG="$(git log -1 --pretty=%s)"
+          printf 'Đế Chế iOS %s\n\n%s\n\n- DeChe.ipa: cài bằng TrollStore / eSign / Sideloadly.\n- Cần thư mục game Age of Empires / Rise of Rome của bạn: chép vào app Tệp > Trên iPhone > Đế Chế.\n- Link luôn trỏ bản mới nhất: https://github.com/%s/releases/latest/download/DeChe.ipa\n\napp:%s engine:%s\n' \
+            "${{ steps.pkg.outputs.version }}" "$MSG" "$GITHUB_REPOSITORY" "${GITHUB_SHA:0:7}" "${{ steps.v.outputs.sha }}" > notes.md
+          gh release create "v${{ steps.pkg.outputs.version }}" DeChe.ipa \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Đế Chế iOS ${{ steps.pkg.outputs.version }}" --notes-file notes.md --latest
