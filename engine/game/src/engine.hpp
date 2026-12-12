@@ -222,7 +222,6 @@ private:
 	unsigned bb_quick_frames = 0;
 	std::atomic<bool> bb_loading_data{false};
 	std::string bb_data_error;
-	int bb_home_panel = 0;
 	GLuint bb_menu_texture = 0;
 	int bb_menu_width = 0, bb_menu_height = 0;
 

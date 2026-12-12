@@ -493,87 +493,6 @@ void hud_rects(int tx, int ty, int tw, int th, int bx, int by, int bw, int bh) {
 	g_hud_bottom = Rect{(float)bx, (float)by, (float)bw, (float)bh};
 }
 
-enum class Icon { villager, army, home, none, pause };
-
-static ImU32 scale_rgb(ImU32 c, float f, int alpha = -1) {
-	int r = (int)std::min(255.0f, ((c >> IM_COL32_R_SHIFT) & 255) * f);
-	int g = (int)std::min(255.0f, ((c >> IM_COL32_G_SHIFT) & 255) * f);
-	int b = (int)std::min(255.0f, ((c >> IM_COL32_B_SHIFT) & 255) * f);
-	int a = alpha >= 0 ? alpha : (int)((c >> IM_COL32_A_SHIFT) & 255);
-	return IM_COL32(r, g, b, a);
-}
-
-static void draw_icon(ImDrawList *dl, Icon icon, ImVec2 c, float r, ImU32 col) {
-	const float t = std::max(2.0f, r * 0.13f);  // stroke width
-	switch (icon) {
-	case Icon::villager: {  // a worker with a hammer
-		dl->AddCircleFilled(ImVec2(c.x - r * 0.12f, c.y - r * 0.38f), r * 0.17f, col, 16);
-		dl->AddQuadFilled(ImVec2(c.x - r * 0.40f, c.y + r * 0.42f), ImVec2(c.x - r * 0.30f, c.y - r * 0.15f),
-		                  ImVec2(c.x + r * 0.06f, c.y - r * 0.15f), ImVec2(c.x + r * 0.16f, c.y + r * 0.42f), col);
-		dl->AddLine(ImVec2(c.x + r * 0.08f, c.y - r * 0.05f), ImVec2(c.x + r * 0.42f, c.y - r * 0.40f), col, t * 0.8f);
-		dl->AddRectFilled(ImVec2(c.x + r * 0.28f, c.y - r * 0.58f), ImVec2(c.x + r * 0.56f, c.y - r * 0.36f), col, r * 0.04f);
-		break;
-	}
-	case Icon::army: {  // two crossed swords
-		for (int sgn = -1; sgn <= 1; sgn += 2) {
-			ImVec2 h(c.x - sgn * r * 0.48f, c.y + r * 0.48f), tip(c.x + sgn * r * 0.50f, c.y - r * 0.50f);
-			ImVec2 d(tip.x - h.x, tip.y - h.y);
-			float len = std::sqrt(d.x * d.x + d.y * d.y);
-			d.x /= len; d.y /= len;
-			ImVec2 n(-d.y, d.x);
-			ImVec2 g(h.x + d.x * r * 0.30f, h.y + d.y * r * 0.30f);
-			// blade (tapered), guard, grip, pommel
-			dl->AddTriangleFilled(ImVec2(g.x + n.x * t * 0.6f, g.y + n.y * t * 0.6f), ImVec2(g.x - n.x * t * 0.6f, g.y - n.y * t * 0.6f), tip, col);
-			dl->AddLine(ImVec2(g.x + n.x * r * 0.22f, g.y + n.y * r * 0.22f), ImVec2(g.x - n.x * r * 0.22f, g.y - n.y * r * 0.22f), col, t);
-			dl->AddLine(h, g, col, t * 0.9f);
-			dl->AddCircleFilled(h, t * 0.8f, col, 12);
-		}
-		break;
-	}
-	case Icon::home: {  // house
-		dl->AddTriangleFilled(ImVec2(c.x, c.y - r * 0.55f), ImVec2(c.x - r * 0.55f, c.y - r * 0.02f),
-		                      ImVec2(c.x + r * 0.55f, c.y - r * 0.02f), col);
-		dl->AddRectFilled(ImVec2(c.x - r * 0.38f, c.y - r * 0.04f), ImVec2(c.x + r * 0.38f, c.y + r * 0.48f), col);
-		dl->AddRectFilled(ImVec2(c.x - r * 0.10f, c.y + r * 0.14f), ImVec2(c.x + r * 0.10f, c.y + r * 0.48f), IM_COL32(40, 28, 14, 255));
-		break;
-	}
-	case Icon::none: {  // X
-		float k = r * 0.38f;
-		dl->AddLine(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), col, t * 1.2f);
-		dl->AddLine(ImVec2(c.x - k, c.y + k), ImVec2(c.x + k, c.y - k), col, t * 1.2f);
-		break;
-	}
-	case Icon::pause: {
-		float w = r * 0.18f, h = r * 0.42f;
-		dl->AddRectFilled(ImVec2(c.x - w * 2.0f, c.y - h), ImVec2(c.x - w * 0.6f, c.y + h), col, w * 0.3f);
-		dl->AddRectFilled(ImVec2(c.x + w * 0.6f, c.y - h), ImVec2(c.x + w * 2.0f, c.y + h), col, w * 0.3f);
-		break;
-	}
-	}
-}
-
-// A round game button: dark bronze disc, coloured ring, icon, label underneath.
-static void round_button(ImDrawList *dl, Icon icon, const char *label, ImVec2 c, float r, ImU32 tint, bool held) {
-	const float k = held ? 0.92f : 1.0f;  // pressed buttons shrink a little
-	const float rr = r * k;
-	dl->AddCircleFilled(ImVec2(c.x + r * 0.06f, c.y + r * 0.10f), rr * 1.04f, IM_COL32(0, 0, 0, 110), 40);  // shadow
-	dl->AddCircleFilled(c, rr, held ? scale_rgb(tint, 0.55f, 245) : IM_COL32(52, 38, 22, 235), 40);
-	dl->AddCircleFilled(ImVec2(c.x, c.y - rr * 0.18f), rr * 0.78f, held ? scale_rgb(tint, 0.70f, 120) : IM_COL32(92, 70, 42, 120), 40);  // soft highlight
-	dl->AddCircle(c, rr, IM_COL32(230, 196, 120, 255), 40, std::max(2.0f, r * 0.07f));                 // gold rim
-	dl->AddCircle(c, rr - std::max(3.0f, r * 0.12f), tint, 40, std::max(2.0f, r * 0.09f));           // colour ring
-	draw_icon(dl, icon, c, rr * 0.82f, held ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 244, 214, 255));
-	if (label && *label) {
-		ImFont *f = ImGui::GetFont();
-		float fs = std::max(ImGui::GetFontSize(), r * 0.55f);
-		ImVec2 ts = f->CalcTextSizeA(fs, 1e9f, 0, label);
-		ImVec2 p(c.x - ts.x / 2, c.y + r + r * 0.12f);
-		dl->AddRectFilled(ImVec2(p.x - 6, p.y - 1), ImVec2(p.x + ts.x + 6, p.y + ts.y + 1), IM_COL32(0, 0, 0, 170), (ts.y + 2) / 2);
-		dl->AddText(f, fs, ImVec2(p.x + 1, p.y + 1), IM_COL32(0, 0, 0, 255), label);
-		dl->AddText(f, fs, p, IM_COL32(255, 238, 190, 255), label);
-		dl->AddText(f, fs, ImVec2(p.x + 0.6f, p.y), IM_COL32(255, 238, 190, 255), label);  // a touch bolder
-	}
-}
-
 void overlay() {
 	ImGuiIO &io = ImGui::GetIO();
 	const float W = io.DisplaySize.x, H = io.DisplaySize.y;
@@ -609,7 +528,7 @@ void overlay() {
 		rects.push_back(rect);
 	};
 	const ImU32 gold = IM_COL32(238, 185, 98, 255), blue = IM_COL32(190, 150, 91, 240);
-	const float gap = 10 * u, button_h = 52 * u;
+	const float gap = 10 * u, button_h = 64 * u;
 	float rx = W - 168 * u, ry = top + 14 * u;
 	add("Chọn dân", nullptr, Rect{rx, ry, 150 * u, button_h}, 1, blue); ry += button_h + gap;
 	add("Chọn quân", nullptr, Rect{rx, ry, 150 * u, button_h}, 3, blue); ry += button_h + gap;

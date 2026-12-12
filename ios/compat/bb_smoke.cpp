@@ -38,16 +38,31 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		FILE *file = fopen(path.string().c_str(), "wb");
 		if (!file) { std::free(png); throw std::runtime_error("Cannot save render screenshot"); }
 		fwrite(png, 1, size, file); fclose(file); std::free(png);
+		printf("[smoke] saved %s\n", name);
 	};
 	ImGuiIO &io = ImGui::GetIO();
 	if (ready && !in_game && home_frames == 0 && (stage == 0 || stage == 2))
 		SDL_SetWindowSize(SDL_GL_GetCurrentWindow(), stage == 0 ? 1280 : 800, 600);
-	if (release_after && --release_after == 0) io.AddMouseButtonEvent(0, false);
+	auto mouse_button = [&](bool down) {
+		SDL_Window *window = SDL_GL_GetCurrentWindow();
+		int w, h; SDL_GetWindowSize(window, &w, &h);
+		SDL_Event event{};
+		event.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+		event.button.windowID = SDL_GetWindowID(window);
+		event.button.button = SDL_BUTTON_LEFT;
+		event.button.state = down ? SDL_PRESSED : SDL_RELEASED;
+		event.button.x = w / 2;
+		event.button.y = (int)(h * (0.44f + 34.0f / 600.0f));
+		SDL_PushEvent(&event);
+	};
+	if (release_after && --release_after == 0) mouse_button(false);
 	if (ready && !in_game && (stage == 0 || stage == 2) && ++home_frames == 20) {
 		screenshot(stage == 0 ? "home.png" : "returned-home.png");
 		// Exercise the actual Play button, including its enabled state and hit area.
-		io.AddMousePosEvent(io.DisplaySize.x / 2, io.DisplaySize.y * (0.44f + 34.0f / 600.0f));
-		io.AddMouseButtonEvent(0, true);
+		SDL_Window *window = SDL_GL_GetCurrentWindow();
+		int w, h; SDL_GetWindowSize(window, &w, &h);
+		SDL_WarpMouseInWindow(window, w / 2, (int)(h * (0.44f + 34.0f / 600.0f)));
+		mouse_button(true);
 		release_after = 2;
 		++stage;
 		game_frames = 0;

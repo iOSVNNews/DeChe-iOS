@@ -4,6 +4,7 @@
 - `main-menu.png`: ảnh gốc 1672×941.
 - `main-menu.bmp`: chuyển định dạng RGB24 để SDL2 nạp trực tiếp; nhúng vào IPA, không cần tải qua mạng.
 - Nút menu được vẽ và xử lý trong code, không nằm trong tranh.
+- Bản PNG giống hệt trong `../Assets.xcassets/MenuLaunch.imageset` được iOS dùng làm ảnh khi khởi động qua `UILaunchScreen`. Xem [tài liệu Apple](https://developer.apple.com/documentation/bundleresources/information-property-list/uilaunchscreen).
 - Chủ đề: đền cổ, hoàng hôn, tiêu đề Đế Chế Rebuild.
 
 Prompt đã dùng:
