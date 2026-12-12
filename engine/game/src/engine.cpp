@@ -96,12 +96,16 @@ Engine::Engine()
 
 Engine::~Engine() {
 	ZoneScoped;
-	std::lock_guard<std::mutex> lk(m_eng);
-
-	assert(eng);
-	eng = nullptr;
+	{
+		std::lock_guard<std::mutex> lk(m_eng);
+		assert(eng);
+		eng = nullptr;
+	}
 
 	running = false;
+	// Worker callbacks must finish before their game/view members are destroyed.
+	// Do not hold m_eng while joining: a reader may be finishing a callback.
+	if (client) client->stop();
 	stop_server_now();
 
 	// update config
@@ -553,6 +557,7 @@ void Engine::stop_server_now(IdPoolRef ref) {
 	std::lock_guard<std::mutex> lk(m);
 	if (server) {
 		server->close();
+		if (server_thread.joinable()) server_thread.join();
 		tsk_start_server = ref;
 	}
 }
@@ -609,10 +614,9 @@ void Engine::start_server(uint16_t port) {
 				server.reset(new Server);
 			}
 
-			std::thread t2([this](uint16_t port) {
+			server_thread = std::thread([this](uint16_t port) {
 				((Server*)server.get())->mainloop(port, 1);
 			}, port);
-			t2.detach();
 
 			server->wait_active(true);
 			start_client_now("127.0.0.1", port, info);
@@ -735,8 +739,10 @@ void Engine::goto_menu(MenuState state) {
 		// pray this never becomes racey
 		{
 			lock lk(m);
-			if (server && !server->active())
+			if (server && !server->active()) {
+				if (server_thread.joinable()) server_thread.join();
 				server.reset();
+			}
 			if (client && !client->connected())
 				client.reset();
 		}
@@ -844,45 +850,30 @@ void Engine::idle_game() {
 
 void Engine::idle_async() {
 	ZoneScoped;
-
-	std::lock_guard<std::mutex> lock(m_async);
-
-	// copy popups
-	for (; !popups_async.empty(); popups_async.pop())
-		popups.emplace(popups_async.front());
-
-	if (async_tasks) {
-		if (async_tasks & (unsigned)EngineAsyncTask::server_started)
-			goto_multiplayer_menu();
-
-		if (async_tasks & (unsigned)EngineAsyncTask::client_connected)
-			goto_multiplayer_menu();
-
-		if (async_tasks & (unsigned)EngineAsyncTask::game_stopped)
-			quit_game(MenuState::start);
-
-		if (async_tasks & (unsigned)EngineAsyncTask::multiplayer_started)
-			start_multiplayer_game();
-
-		if (async_tasks & (unsigned)EngineAsyncTask::set_username)
-			username = username_async;
-
-		if (async_tasks & (unsigned)EngineAsyncTask::new_game_data) {
-			set_game_data();
-#ifdef BB_IOS
-			cfg.autostart = true;
-#endif
-			if (cfg.autostart)
-				next_menu_state = MenuState::start;
-		}
+	unsigned pending;
+	std::string pending_username;
+	{
+		std::lock_guard<std::mutex> lock(m_async);
+		for (; !popups_async.empty(); popups_async.pop()) popups.emplace(popups_async.front());
+		for (; !chat_async.empty(); chat_async.pop()) chat.emplace_back(chat_async.front());
+		pending = async_tasks;
+		async_tasks = 0;
+		pending_username = username_async;
 	}
-
-	async_tasks = 0;
-
-	for (; !chat_async.empty(); chat_async.pop())
-		chat.emplace_back(chat_async.front());
+	// Handlers can join the reader, whose last callback also needs m_async.
+	if (pending & (unsigned)EngineAsyncTask::server_started) goto_multiplayer_menu();
+	if (pending & (unsigned)EngineAsyncTask::client_connected) goto_multiplayer_menu();
+	if (pending & (unsigned)EngineAsyncTask::game_stopped) quit_game(MenuState::start);
+	if (pending & (unsigned)EngineAsyncTask::multiplayer_started) start_multiplayer_game();
+	if (pending & (unsigned)EngineAsyncTask::set_username) username = pending_username;
+	if (pending & (unsigned)EngineAsyncTask::new_game_data) {
+		set_game_data();
+#ifdef BB_IOS
+		cfg.autostart = true;
+#endif
+		if (cfg.autostart) next_menu_state = MenuState::start;
+	}
 }
-
 void Engine::goto_multiplayer_menu() {
 	next_menu_state = MenuState::multiplayer_host;
 	player_tbl_y = 0;
@@ -1147,6 +1138,7 @@ int Engine::mainloop() {
 		verify_game_data(cfg.game_dir);
 
 		eventloop(sdl, prog, vao);
+		if (bb_menu_texture) { glDeleteTextures(1, &bb_menu_texture); bb_menu_texture = 0; }
 	}
 
 	// Cleanup
@@ -1366,7 +1358,7 @@ void Engine::eventloop(SDL &sdl, gfx::GLprogram &prog, GLuint vao) {
 #if defined(BB_IOS) && !defined(__APPLE__)
 		std::string smoke_error;
 		{ std::lock_guard<std::mutex> lk(m_async); smoke_error = bb_data_error; }
-		bb::render_smoke_frame(assets_good, smoke_error, menu_state == MenuState::multiplayer_game);
+		if (bb::render_smoke_frame(assets_good, smoke_error, menu_state == MenuState::multiplayer_game)) running = false;
 #endif
 
 		videoRecorder.step(0, 0, w, h);

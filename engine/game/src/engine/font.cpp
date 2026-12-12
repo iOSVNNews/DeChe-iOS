@@ -104,8 +104,9 @@ static ImFont *try_add_font(ImFontAtlas *a, const char *path, float size) {
 	if (fsize < 0 || !(blob = malloc(fsize)) || fread(blob, fsize, 1, f) != 1)
 		goto fail;
 
-	// make sure it is copied by ImGui, so we can free and don't have to leak memory
-	cfg.FontDataOwnedByAtlas = false;
+	// ImGui retains the TTF until its atlas is built (and rebuilt on DPI changes).
+	// Transfer ownership instead of freeing the bytes before rasterization.
+	cfg.FontDataOwnedByAtlas = true;
 
 	if (blob)
 #ifdef BB_IOS
@@ -113,6 +114,7 @@ static ImFont *try_add_font(ImFontAtlas *a, const char *path, float size) {
 #else
 		fnt = a->AddFontFromMemoryTTF(blob, fsize, size, &cfg);
 #endif
+	if (fnt) blob = nullptr;
 
 fail:
 	fclose(f);

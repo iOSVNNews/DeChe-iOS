@@ -284,6 +284,7 @@ public:
 	void show_editor_scenario();
 
 	void show_hud_selection(float left, float top, float menubar_h);
+	void show_mobile_hud();
 
 	void str2(const ImVec2 &pos, const char *text, bool invert=false);
 	void strnum(const ImVec2 &pos, int v);

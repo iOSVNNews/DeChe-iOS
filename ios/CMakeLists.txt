@@ -78,6 +78,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		${CMAKE_CURRENT_SOURCE_DIR}/fonts/OpenSans-SemiBold.ttf
 		${CMAKE_CURRENT_SOURCE_DIR}/fonts/OpenSans-Bold.ttf)
 	set(ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/Assets.xcassets)
+	set(MENU_ART ${CMAKE_CURRENT_SOURCE_DIR}/art/main-menu.bmp)
+	set_source_files_properties(${MENU_ART} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/art)
 	configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../LICENSE ${CMAKE_BINARY_DIR}/GPL-3.0.txt COPYONLY)
 	file(GLOB LICENSE_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../LICENSES/*.txt)
 	list(APPEND LICENSE_RESOURCES ${CMAKE_BINARY_DIR}/GPL-3.0.txt
@@ -99,7 +101,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	set_source_files_properties(${FONTS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/fonts)
 	set_source_files_properties(${ASSETS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 
-	add_executable(DeChe MACOSX_BUNDLE ${SOURCES} ${FONTS} ${ASSETS} ${DATA_RESOURCES} ${LICENSE_RESOURCES})
+	add_executable(DeChe MACOSX_BUNDLE ${SOURCES} ${FONTS} ${ASSETS} ${MENU_ART} ${DATA_RESOURCES} ${LICENSE_RESOURCES})
 	list(APPEND DEFINES BB_IOS_WINDOW)
 	target_link_libraries(DeChe PRIVATE ${SDL_LIBS}
 		"-framework OpenGLES" "-framework QuartzCore" "-framework UIKit" "-framework Foundation"
@@ -140,6 +142,7 @@ else()
 	endif()
 	target_link_libraries(DeChe PRIVATE ${GLES_LIBRARIES} pthread)
 	file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/fonts DESTINATION ${CMAKE_BINARY_DIR})
+	file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/art/main-menu.bmp DESTINATION ${CMAKE_BINARY_DIR}/art)
 endif()
 
 if(BB_GAMEPLAY_TESTS)

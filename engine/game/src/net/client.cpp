@@ -149,9 +149,8 @@ Client::Client(const std::string &username)
 	, sendbuf(), initial_username(username), gamespeed(0) {}
 
 void Client::mainloop() {
-	send_protocol(1);
-
 	try {
+		send_protocol(1);
 		starting = false;
 
 		while (m_connected) {
@@ -238,7 +237,7 @@ void Client::mainloop() {
 					break;
 			}
 		}
-	} catch (std::runtime_error &e) {
+	} catch (std::exception &e) {
 		if (m_connected)
 			LOGF(stderr, "%s: client stopped: %s\n", __func__, e.what());
 	}
@@ -486,9 +485,13 @@ void Client::send_scn_vars(const ScenarioSettings &scn) {
 }
 
 void Client::stop() {
-	lock lk(m);
-	m_connected = false;
-	s.close();
+	{
+		lock lk(m);
+		m_connected = false;
+		s.close();
+	}
+	if (reader_thread.joinable() && reader_thread.get_id() != std::this_thread::get_id())
+		reader_thread.join();
 }
 
 void Client::start(const char *host, uint16_t port, bool run) {
@@ -500,8 +503,7 @@ void Client::start(const char *host, uint16_t port, bool run) {
 	m_connected = true;
 
 	if (run) {
-		std::thread t(&Client::mainloop, std::ref(*this));
-		t.detach();
+		reader_thread = std::thread(&Client::mainloop, this);
 	}
 }
 

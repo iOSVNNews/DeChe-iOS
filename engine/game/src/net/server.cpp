@@ -106,11 +106,13 @@ void Server::start_game(const Peer &p) {
 		return;
 	}
 
-	std::thread t([this]() {
-		m_running = true;
-		w.eventloop(*this, nullptr);
+	if (simulation_thread.joinable()) simulation_thread.join();
+	m_running = true;
+	simulation_thread = std::thread([this]() {
+		try { w.eventloop(*this, nullptr); }
+		catch (const std::exception &err) { fprintf(stderr, "simulation stopped: %s\n", err.what()); }
+		m_running = false;
 	});
-	t.detach();
 }
 
 }

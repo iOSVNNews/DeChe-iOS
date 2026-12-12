@@ -592,7 +592,7 @@ void overlay() {
 		int index = (int)buttons.size();
 		bool held = g_mode == Mode::button && g_pressed == index;
 		dl->AddRectFilled(ImVec2(rect.x, rect.y), ImVec2(rect.x + rect.w, rect.y + rect.h),
-			held ? IM_COL32(40, 57, 79, 250) : IM_COL32(13, 24, 40, 235), 12 * u);
+			held ? IM_COL32(96, 59, 26, 250) : IM_COL32(31, 23, 17, 235), 12 * u);
 		dl->AddRect(ImVec2(rect.x, rect.y), ImVec2(rect.x + rect.w, rect.y + rect.h), accent, 12 * u, 0, 1.5f * u);
 		ImFont *font = ImGui::GetFont();
 		float size = 19 * u;
@@ -607,7 +607,7 @@ void overlay() {
 		buttons.push_back(Button{rect, action});
 		rects.push_back(rect);
 	};
-	const ImU32 gold = IM_COL32(238, 185, 98, 255), blue = IM_COL32(121, 174, 237, 255);
+	const ImU32 gold = IM_COL32(238, 185, 98, 255), blue = IM_COL32(190, 150, 91, 240);
 	const float gap = 10 * u, button_h = 52 * u;
 	float rx = W - 168 * u, ry = top + 14 * u;
 	add("Chọn dân", nullptr, Rect{rx, ry, 150 * u, button_h}, 1, blue); ry += button_h + gap;
@@ -618,35 +618,13 @@ void overlay() {
 	const char *labels[] = {"Dân +", "Quân +", "Nhà ở", "Nhà lính", "Lấy gỗ", "Lấy thực"};
 	const char *details[] = {"50 thực", "50 thực", "30 gỗ", "125 gỗ", "Chọn 1 dân", "Chọn 1 dân"};
 	float bw = std::min(118 * u, (W - 36 * u - 5 * gap) / 6);
-	float x = 18 * u, y = bottom - 74 * u;
+	float x = (W - 6 * bw - 5 * gap) / 2, y = H - 76 * u;
 	for (int i = 0; i < 6; ++i) { add(labels[i], details[i], Rect{x, y, bw, 62 * u}, 8 + i, gold); x += bw + gap; }
 
 	// Long-press feedback: a ring where the selection box starts.
 	if (g_mode == Mode::box && g_box_x >= 0) {
 		dl->AddCircle(ImVec2(g_box_x, g_box_y), 22.0f, IM_COL32(255, 255, 255, 220), 24, 3.0f);
 	}
-	// Short how-to at the start of a game.
-	Uint32 since = SDL_GetTicks() - g_game_start;
-	if (since < 9000) {
-		const char *tips[] = {
-			"Ch\xE1\xBA\xA1m l\xC3\xADnh \xC4\x91\xE1\xBB\x83 ch\xE1\xBB\x8Dn, ch\xE1\xBA\xA1m ch\xE1\xBB\x97 kh\xC3\xA1" "c \xC4\x91\xE1\xBB\x83 ra l\xE1\xBB\x87nh",
-			"K\xC3\xA9o 1 ng\xC3\xB3n \xC4\x91\xE1\xBB\x83 cu\xE1\xBB\x99n b\xE1\xBA\xA3n \xC4\x91\xE1\xBB\x93, gi\xE1\xBB\xAF r\xE1\xBB\x93i k\xC3\xA9o \xC4\x91\xE1\xBB\x83 ch\xE1\xBB\x8Dn nhi\xE1\xBB\x81u",
-			"Ch\xE1\xBB\xA5m / t\xC3\xA1" "ch 2 ng\xC3\xB3n \xC4\x91\xE1\xBB\x83 thu nh\xE1\xBB\x8F / ph\xC3\xB3ng to",
-		};
-		float a = since > 7500 ? (9000 - since) / 1500.0f : 1.0f;
-		float lh = ImGui::GetTextLineHeightWithSpacing();
-		float ty = top + gap + 60.0f * u;
-		float bw = 0;
-		for (const char *t : tips) bw = std::max(bw, ImGui::CalcTextSize(t).x);
-		float bx = (W - bw) / 2;
-		dl->AddRectFilled(ImVec2(bx - 12, ty - 8), ImVec2(bx + bw + 12, ty + lh * 3 + 6), IM_COL32(0, 0, 0, (int)(170 * a)), 8);
-		for (const char *t : tips) {
-			float tw = ImGui::CalcTextSize(t).x;
-			dl->AddText(ImVec2((W - tw) / 2, ty), IM_COL32(255, 240, 200, (int)(255 * a)), t);
-			ty += lh;
-		}
-	}
-
 	// Every other visible window (popups, chat, dialogs) is UI too.
 	ImGuiContext &g = *ImGui::GetCurrentContext();
 	for (ImGuiWindow *w : g.Windows) {

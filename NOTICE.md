@@ -22,3 +22,7 @@ tài nguyên game và không thể hiện sự bảo trợ của Microsoft.
 Icon mới được tạo bằng công cụ imagegen tích hợp, chủ đề thành cổ màu đồng/vàng,
 nền xanh đậm, chữ **Đế Chế Rebuild**. Prompt cuối: giữ hình thành cổ, thay riêng chữ
 `iOSVN` thành `Đế Chế` và `Rebuild` trên hai dòng; icon vuông, nền kín.
+
+Tranh nền menu được tạo bằng imagegen tích hợp theo ảnh tham khảo người dùng:
+đền cổ, hoàng hôn, tiêu đề **Đế Chế Rebuild**. Prompt và thông tin chuyển định dạng
+được lưu tại `ios/art/README.md`; các nút tương tác được vẽ bằng mã nguồn.

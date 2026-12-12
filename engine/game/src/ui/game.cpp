@@ -240,6 +240,10 @@ bool UICache::frame_btn(const BackgroundColors &col, const char *lbl, float x, f
 }
 
 void UICache::show_multiplayer_game() {
+#ifdef BB_IOS
+	show_mobile_hud();
+	return;
+#endif
 	ImGuiViewport *vp = ImGui::GetMainViewport();
 	ImGuiIO &io = ImGui::GetIO();
 

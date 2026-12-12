@@ -83,6 +83,7 @@ class Engine final {
 	std::mutex m, m_async, m_ui;
 	std::unique_ptr<IServer> server;
 	std::unique_ptr<IClient> client;
+	std::thread server_thread;
 	std::condition_variable cv_server_start;
 	ctpl::thread_pool tp;
 
@@ -222,6 +223,8 @@ private:
 	std::atomic<bool> bb_loading_data{false};
 	std::string bb_data_error;
 	int bb_home_panel = 0;
+	GLuint bb_menu_texture = 0;
+	int bb_menu_width = 0, bb_menu_height = 0;
 
 	void start_client(const char *host, uint16_t port);
 	void start_client_now(const char *host, uint16_t port, UI_TaskInfo &info);

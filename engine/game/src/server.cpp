@@ -33,7 +33,7 @@ Server::Server()
 	, s(), m_running(false), m_peers(), port(0), protocol(0), peers(), refs(), w(), civs() {}
 
 Server::~Server() {
-	stop();
+	close();
 }
 
 struct pkg {
@@ -276,6 +276,7 @@ void Server::stop() {
 
 void Server::close() {
 	stop();
+	if (simulation_thread.joinable()) simulation_thread.join();
 	s.close();
 }
 

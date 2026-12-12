@@ -12,9 +12,9 @@
 #include <vector>
 
 namespace bb {
-void render_smoke_frame(bool ready, const std::string &error, bool in_game) {
+bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	const char *output = std::getenv("DECHE_RENDER_SMOKE");
-	if (!output) return;
+	if (!output) return false;
 	static Uint32 started = SDL_GetTicks();
 	static int home_frames = 0, game_frames = 0;
 	static bool launched = false;
@@ -46,7 +46,8 @@ void render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		aoe::eng->bb_quick_game();
 		launched = true;
 	}
-	if (in_game && ++game_frames == 24) { screenshot("game.png"); throw 0; }
+	if (in_game && ++game_frames == 24) { screenshot("game.png"); return true; }
+	return false;
 }
 } // namespace bb
 #endif

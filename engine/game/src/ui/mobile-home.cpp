@@ -1,5 +1,8 @@
+#include "../engine/gfx.hpp"
 #include "../engine.hpp"
 #include "bb_ios.h"
+#include <algorithm>
+#include <cstdint>
 
 namespace aoe {
 
@@ -11,120 +14,128 @@ bool Engine::mobile_home_active() const {
 }
 
 void Engine::show_mobile_home() {
-	ImGuiIO &io = ImGui::GetIO();
 	ImGuiViewport *vp = ImGui::GetMainViewport();
-	const float pad = 36, gap = 26;
-	const float width = vp->WorkSize.x, height = vp->WorkSize.y;
-	const ImVec4 navy(0.035f, 0.055f, 0.09f, 1), card(0.065f, 0.095f, 0.145f, 1);
-	const ImVec4 gold(0.94f, 0.69f, 0.30f, 1), white(0.94f, 0.96f, 0.99f, 1);
-	const ImVec4 muted(0.58f, 0.65f, 0.75f, 1);
-	ImGui::SetNextWindowPos(vp->WorkPos);
+	const float W = vp->WorkSize.x, H = vp->WorkSize.y, u = H / 600.0f;
+	const ImVec2 origin = vp->WorkPos;
+	if (!bb_menu_texture) {
+		char *base = SDL_GetBasePath();
+		std::string path = std::string(base ? base : "./") + "art/main-menu.bmp";
+		SDL_free(base);
+		SDL_Surface *src = SDL_LoadBMP(path.c_str());
+		SDL_Surface *rgba = src ? SDL_ConvertSurfaceFormat(src, SDL_PIXELFORMAT_ABGR8888, 0) : nullptr;
+		if (rgba) {
+			glGenTextures(1, &bb_menu_texture);
+			glBindTexture(GL_TEXTURE_2D, bb_menu_texture);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, rgba->w, rgba->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba->pixels);
+			bb_menu_width = rgba->w; bb_menu_height = rgba->h;
+			SDL_FreeSurface(rgba);
+		} else {
+			printf("[ui] cannot load menu art: %s\n", SDL_GetError());
+		}
+		SDL_FreeSurface(src);
+	}
+	ImGui::SetNextWindowPos(origin);
 	ImGui::SetNextWindowSize(vp->WorkSize);
-	ImGui::PushStyleColor(ImGuiCol_WindowBg, navy);
-	ImGui::PushStyleColor(ImGuiCol_Text, white);
-	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.11f, 0.15f, 0.21f, 1));
-	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.17f, 0.23f, 0.31f, 1));
-	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.23f, 0.30f, 0.38f, 1));
-	ImGui::PushStyleColor(ImGuiCol_FrameBg, card);
-	ImGui::PushStyleColor(ImGuiCol_SliderGrab, gold);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 14);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(20, 14));
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(14, 16));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
 	ImGui::Begin("##mobile-home", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-		ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
-	ImGui::SetWindowFontScale(1.25f);
-	ImGui::TextColored(gold, "ĐẾ CHẾ REBUILD");
-	ImGui::SameLine();
-	ImGui::TextColored(muted, "  /  CHƠI ĐƠN");
-	float content = width - 2 * pad;
-	float left = content * 0.53f;
-	float right = content - left - gap;
-	float y = pad + 80;
-	ImGui::SetCursorPos(ImVec2(pad, y));
-	ImGui::BeginGroup();
-	ImGui::PushTextWrapPos(pad + left);
-	ImGui::SetWindowFontScale(2.25f);
-	ImGui::TextUnformatted("Xây đế chế.\nChinh phục đối thủ.");
-	ImGui::SetWindowFontScale(1.20f);
-	ImGui::Dummy(ImVec2(0, 4));
-	ImGui::TextColored(muted, "Một trận đấu với máy, ngay trên iPhone.");
-	ImGui::TextColored(muted, "Không tài khoản. Không cần Internet.");
-	ImGui::Dummy(ImVec2(0, 18));
-	bool busy = bb_loading_data || bb_quick_stage != 0;
-	ImGui::PushStyleColor(ImGuiCol_Button, gold);
-	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1, 0.79f, 0.43f, 1));
-	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.83f, 0.57f, 0.20f, 1));
-	ImGui::PushStyleColor(ImGuiCol_Text, navy);
-	ImGui::BeginDisabled(!assets_good || busy);
-	if (ImGui::Button(bb_quick_stage ? "Đang vào trận..." : "CHƠI NGAY", ImVec2(left - 12, 72))) {
-		sp_player_ui_count = 2;
-		sp_player_count = 3;
+		ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoBackground);
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	ImVec2 end(origin.x + W, origin.y + H);
+	dl->AddRectFilled(origin, end, IM_COL32(28, 16, 9, 255));
+	if (bb_menu_texture) {
+		// Cover the viewport, anchoring the logo to the top on wide iPhones.
+		float scale = std::max(W / bb_menu_width, H / bb_menu_height);
+		float visible_x = W / (bb_menu_width * scale), visible_y = H / (bb_menu_height * scale);
+		dl->AddImage((ImTextureID)(intptr_t)bb_menu_texture, origin, end,
+			ImVec2((1 - visible_x) * 0.5f, 0), ImVec2((1 + visible_x) * 0.5f, visible_y));
+	}
+	const float bw = std::min(400 * u, W - 100 * u), bh = 68 * u, gap = 14 * u;
+	const float x = origin.x + (W - bw) / 2, y = origin.y + H * 0.44f;
+	const bool busy = bb_loading_data || bb_quick_stage != 0;
+	ImFont *font = fnt.copper.fnt ? fnt.copper.fnt : ImGui::GetFont();
+	auto text = [&](const char *label, float size, ImVec2 at, ImU32 color) {
+		dl->AddText(font, size * u, at, color, label);
+	};
+	auto menu_button = [&](const char *id, const char *label, int row, bool primary, bool enabled, const char *tag = nullptr) {
+		ImVec2 a(x, y + row * (bh + gap)), b(x + bw, a.y + bh);
+		ImGui::SetCursorScreenPos(a);
+		ImGui::BeginDisabled(!enabled);
+		bool clicked = ImGui::InvisibleButton(id, ImVec2(bw, bh));
+		bool hover = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+		ImGui::EndDisabled();
+		ImU32 rim = primary ? IM_COL32(238, 194, 115, 255) : IM_COL32(172, 132, 77, 235);
+		dl->AddRectFilled(ImVec2(a.x, a.y + 5 * u), ImVec2(b.x, b.y + 5 * u), IM_COL32(0, 0, 0, 115), 7 * u);
+		dl->AddRectFilled(a, b, held ? IM_COL32(104, 62, 24, 250) : hover ? IM_COL32(81, 49, 25, 245) : IM_COL32(24, 17, 13, 230), 7 * u);
+		dl->AddRect(a, b, rim, 7 * u, 0, primary ? 2.0f * u : 1.2f * u);
+		dl->AddLine(ImVec2(a.x + 12 * u, a.y + 3 * u), ImVec2(b.x - 12 * u, a.y + 3 * u), IM_COL32(255, 221, 157, primary ? 110 : 45), u);
+		float fs = (primary ? 25 : 22) * u;
+		ImVec2 ts = font->CalcTextSizeA(fs, 1e6f, 0, label);
+		ImVec2 at(a.x + (bw - ts.x) / 2, a.y + (bh - ts.y) / 2);
+		if (tag) at.x = a.x + 28 * u;
+		dl->AddText(font, fs, ImVec2(at.x + u, at.y + u), IM_COL32(0, 0, 0, 220), label);
+		dl->AddText(font, fs, at, enabled ? IM_COL32(255, 233, 191, 255) : IM_COL32(186, 164, 131, 255), label);
+		if (tag) {
+			ImVec2 ts2 = font->CalcTextSizeA(15 * u, 1e6f, 0, tag);
+			float tx = b.x - ts2.x - 25 * u;
+			dl->AddRectFilled(ImVec2(tx - 10 * u, a.y + 22 * u), ImVec2(b.x - 15 * u, b.y - 22 * u), IM_COL32(161, 119, 57, 50), 4 * u);
+			text(tag, 15, ImVec2(tx, a.y + (bh - ts2.y) / 2), IM_COL32(207, 174, 122, 255));
+		}
+		return clicked;
+	};
+	if (menu_button("##play", bb_quick_stage ? "Đang vào trận..." : "CHƠI NGAY", 0, true, assets_good && !busy)) {
+		sp_player_ui_count = 2; sp_player_count = 3;
+		sfx.play_sfx(SfxId::ui_click);
 		bb_quick_game();
 	}
-	ImGui::EndDisabled();
-	ImGui::PopStyleColor(4);
-	ImGui::SetWindowFontScale(1.0f);
-	if (busy) ImGui::TextColored(muted, bb_quick_stage ? "Đang chuẩn bị trận đấu..." : "Đang chuẩn bị hình ảnh và âm thanh...");
-	else if (assets_good) ImGui::TextColored(ImVec4(0.38f, 0.80f, 0.64f, 1), "Dữ liệu sẵn sàng  ·  Chơi ngoại tuyến");
-	else ImGui::TextColored(muted, "Đang kiểm tra dữ liệu game.");
-	ImGui::PopTextWrapPos();
-	ImGui::EndGroup();
-	ImGui::SetCursorPos(ImVec2(pad + left + gap, y));
-	ImGui::PushStyleColor(ImGuiCol_ChildBg, card);
-	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 22);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24, 24));
-	ImGui::BeginChild("##help-card", ImVec2(right, height - y - 112), true);
-	ImGui::SetWindowFontScale(1.25f);
-	if (bb_home_panel == 1) {
-		auto save_audio = [&]() { cfg.game_dir = game_dir; cfg.autostart = assets_good; cfg.save("config.ini"); };
-		ImGui::TextUnformatted("Âm thanh");
-		ImGui::SetWindowFontScale(1.0f);
+	menu_button("##online", "ONLINE", 1, false, false, "Sắp có");
+	if (menu_button("##settings", "CÀI ĐẶT", 2, false, true)) ImGui::OpenPopup("Cài đặt##home");
+
+	std::string error;
+	{ std::lock_guard<std::mutex> lk(m_async); error = bb_data_error; }
+	const char *status = busy ? (bb_quick_stage ? "Đang vào trận..." : "Đang chuẩn bị dữ liệu...") : nullptr;
+	if (!error.empty()) status = "Không nạp được dữ liệu · Mở Cài đặt để thử lại";
+	if (status) {
+		ImVec2 ts = font->CalcTextSizeA(15 * u, 1e6f, 0, status);
+		text(status, 15, ImVec2(origin.x + (W - ts.x) / 2, y + 3 * (bh + gap) + 7 * u), IM_COL32(255, 224, 175, 255));
+	}
+	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.10f, 0.075f, 0.055f, 0.99f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(26 * u, 24 * u));
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6 * u);
+	ImGui::SetNextWindowPos(ImVec2(origin.x + W / 2, origin.y + H / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize(ImVec2(std::min(510 * u, W - 50), 0));
+	if (ImGui::BeginPopupModal("Cài đặt##home", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+		FontGuard fg(fnt.copper);
+		auto save = [&]() { cfg.game_dir = game_dir; cfg.autostart = assets_good; cfg.save("config.ini"); };
 		bool enabled = sfx.is_enabled_sound();
-		if (ImGui::Checkbox("Bật hiệu ứng âm thanh", &enabled)) { sfx.set_enable_sound(enabled); save_audio(); }
+		if (ImGui::Checkbox("Hiệu ứng âm thanh", &enabled)) { sfx.set_enable_sound(enabled); save(); }
 		float volume = sfx.get_sound_volume();
 		ImGui::SetNextItemWidth(-1);
 		if (ImGui::SliderFloat("##volume", &volume, 0, 1, "Âm lượng %.1f")) sfx.set_sound_volume(volume);
-		if (ImGui::IsItemDeactivatedAfterEdit()) save_audio();
-		ImGui::TextColored(muted, "Thiết lập được lưu trên thiết bị.");
-	} else {
-		ImGui::TextUnformatted("Chạm là chơi");
-		ImGui::SetWindowFontScale(1.0f);
+		if (ImGui::IsItemDeactivatedAfterEdit()) save();
+		if (!error.empty()) {
+			ImGui::TextWrapped("%s", error.c_str());
+			ImGui::BeginDisabled(busy);
+			if (ImGui::Button("Thử lại dữ liệu", ImVec2(-1, 52 * u))) {
+				bb::import_game_data(true);
+				std::string dir = bb::find_game_dir();
+				if (!dir.empty()) verify_game_data(dir);
+			}
+			ImGui::EndDisabled();
+		}
 		ImGui::Spacing();
-		ImGui::TextWrapped("01  Chạm quân để chọn, chạm mục tiêu để ra lệnh.");
-		ImGui::Spacing();
-		ImGui::TextWrapped("02  Kéo để cuộn bản đồ. Chụm hai ngón để thu phóng.");
-		ImGui::Spacing();
-		ImGui::TextWrapped("03  Dùng nút Dân, Quân, Nhà ở để phát triển căn cứ.");
-		ImGui::Spacing();
-		ImGui::TextColored(muted, "Giữ rồi kéo để chọn nhiều quân.");
+		if (ImGui::Button("Đóng", ImVec2(-1, 52 * u))) ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
 	}
-	ImGui::EndChild();
 	ImGui::PopStyleVar(2);
 	ImGui::PopStyleColor();
-	ImGui::SetCursorPos(ImVec2(pad, height - 86));
-	if (ImGui::Button("Cách chơi", ImVec2(150, 52))) bb_home_panel = 0;
-	ImGui::SameLine();
-	if (ImGui::Button("Cài đặt", ImVec2(150, 52))) bb_home_panel = 1;
-	std::string error;
-	{ std::lock_guard<std::mutex> lk(m_async); error = bb_data_error; }
-	if (!error.empty()) {
-		ImGui::SameLine();
-		ImGui::BeginDisabled(busy);
-		if (ImGui::Button("Thử lại dữ liệu", ImVec2(210, 52))) {
-			bb::import_game_data(true);
-			std::string dir = bb::find_game_dir();
-			if (!dir.empty()) verify_game_data(dir);
-		}
-		ImGui::EndDisabled();
-		ImGui::SetCursorPos(ImVec2(pad, height - 115));
-		ImGui::TextColored(ImVec4(1, 0.55f, 0.49f, 1), "%s", error.c_str());
-	}
-	ImGui::SetWindowFontScale(1.0f);
 	ImGui::End();
-	ImGui::PopStyleVar(4);
-	ImGui::PopStyleColor(7);
-	(void)io;
+	ImGui::PopStyleVar(2);
 }
 
 } // namespace aoe

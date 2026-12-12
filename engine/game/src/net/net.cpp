@@ -160,8 +160,11 @@ void TcpSocket::open() {
 }
 
 void TcpSocket::close() {
-	if (!closesocket((int)s))
-		s = INVALID_SOCKET;
+	const auto sock = s.exchange(INVALID_SOCKET);
+	if (sock != INVALID_SOCKET) {
+		::shutdown(sock, SD_BOTH);
+		closesocket((int)sock);
+	}
 }
 
 SOCKET TcpSocket::accept() {
@@ -398,8 +401,12 @@ void TcpSocket::open() {
 }
 
 void TcpSocket::close() {
-	if (!::close(s.load()))
-		s = INVALID_SOCKET;
+	const auto sock = s.exchange(INVALID_SOCKET);
+	if (sock != INVALID_SOCKET) {
+		// Closing alone does not wake recv() on another thread on Linux.
+		::shutdown(sock, SHUT_RDWR);
+		::close(sock);
+	}
 }
 
 int TcpSocket::accept() {

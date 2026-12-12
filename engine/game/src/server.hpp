@@ -220,6 +220,7 @@ public:
 
 class Server final : public ServerSocketController, public IServer {
 	ServerSocket s;
+	std::thread simulation_thread;
 	std::atomic<bool> m_running;
 	std::mutex m_peers;
 	uint16_t port, protocol;
@@ -382,6 +383,7 @@ private:
 
 class Client final : public IClient {
 	TcpSocket s;
+	std::thread reader_thread;
 	std::string host;
 	uint16_t port;
 	std::atomic<bool> starting;
