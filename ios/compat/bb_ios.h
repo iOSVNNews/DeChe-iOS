@@ -28,9 +28,16 @@ void frame(SDL_Window *win);
 bool event(SDL_Event &ev, SDL_Window *win);
 void tick(SDL_Window *win);
 
+// Called every frame while a game is shown: enables pinch zoom.
+void game_frame();
+
 // Camera pan requested by a two-finger drag since the last call (logical px).
 void take_pan(float &dx, float &dy);
 
 void open_url(const char *url);
+
+// <game>/data/<name> if it exists (any letter case), else <game>/data/<alt>.
+// EGOPlay-style installs merge Border/Terrain/graphics into graphic.drs.
+std::string drs_path(const std::string &game, const char *name, const char *alt);
 
 }

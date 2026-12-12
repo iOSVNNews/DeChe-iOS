@@ -2,6 +2,9 @@
 
 #include <imgui.h>
 
+#define MINIZ_HEADER_FILE_ONLY
+#include <miniz.c>   // implementation is compiled in legacy/scenario.cpp
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -23,6 +26,8 @@ namespace {
 std::string g_docs;
 float g_lw = 0, g_lh = 0;           // logical UI size
 float g_sx = 1, g_sy = 1;           // logical px per window point
+float g_zoom = 1.0f;                 // pinch zoom while in a game (1 = 600 logical px tall)
+Uint32 g_game_tick = 0;              // last frame the engine was showing a game
 
 bool is_dir(const std::string &p) {
 	struct stat st;
@@ -53,7 +58,8 @@ std::string child(const std::string &dir, const char *name) {
 
 bool looks_like_game(const std::string &dir) {
 	std::string data = child(dir, "data");
-	return !data.empty() && is_dir(data) && !child(data, "graphics.drs").empty()
+	return !data.empty() && is_dir(data) && !child(data, "interfac.drs").empty()
+		&& (!child(data, "graphics.drs").empty() || !child(data, "graphic.drs").empty())
 		&& !child(dir, "language.dll").empty();
 }
 
@@ -61,7 +67,8 @@ const char *kReadme =
 	"DE CHE (Age of Empires 1 / Rise of Rome) cho iPhone\n"
 	"====================================================\n\n"
 	"Chep thu muc game Age of Empires cua ban vao day (ngay trong thu muc nay),\n"
-	"vi du: Tep > Tren iPhone > De Che > Age of Empires\n\n"
+	"vi du: Tep > Tren iPhone > De Che > Age of Empires\n"
+	"Hoac chep file .zip cua thu muc game vao day: app tu giai nen khi mo.\n\n"
 	"Thu muc game can co:\n"
 	"  - language.dll\n"
 	"  - data/  (Interfac.drs, Border.drs, Terrain.drs, graphics.drs, sounds.drs, ...)\n"
@@ -103,7 +110,53 @@ void init() {
 	printf("[ios] documents: %s\n", g_docs.c_str());
 }
 
+// Extract every .zip found directly in Documents into Documents/<name>/,
+// then delete the zip (the player keeps the original on the computer).
+static void import_zips() {
+	DIR *d = opendir(g_docs.c_str());
+	if (!d) return;
+	std::vector<std::string> zips;
+	while (dirent *e = readdir(d)) {
+		std::string n = e->d_name;
+		if (n.size() > 4 && lower(n.substr(n.size() - 4)) == ".zip") zips.push_back(n);
+	}
+	closedir(d);
+	for (const std::string &name : zips) {
+		std::string zpath = g_docs + "/" + name, out = g_docs + "/" + name.substr(0, name.size() - 4);
+		mz_zip_archive zip;
+		memset(&zip, 0, sizeof zip);
+		if (!mz_zip_reader_init_file(&zip, zpath.c_str(), 0)) { printf("[ios] cannot open %s\n", zpath.c_str()); continue; }
+		mkdir(out.c_str(), 0755);
+		bool ok = true;
+		unsigned n = mz_zip_reader_get_num_files(&zip);
+		printf("[ios] extracting %s (%u entries)\n", name.c_str(), n);
+		for (unsigned i = 0; i < n && ok; ++i) {
+			mz_zip_archive_file_stat st;
+			if (!mz_zip_reader_file_stat(&zip, i, &st)) { ok = false; break; }
+			std::string rel = st.m_filename;
+			for (char &c : rel) if (c == '\\') c = '/';
+			if (rel.find("..") != std::string::npos || rel.empty() || rel[0] == '/') continue;
+			std::string dst = out + "/" + rel;
+			for (size_t pos = out.size() + 1; (pos = dst.find('/', pos)) != std::string::npos; ++pos)
+				mkdir(dst.substr(0, pos).c_str(), 0755);
+			if (mz_zip_reader_is_file_a_directory(&zip, i) || rel.back() == '/') { mkdir(dst.c_str(), 0755); continue; }
+			// miniz v1.09 can report a false CRC failure after writing the file
+			// correctly, so check the written size instead of the return value.
+			mz_zip_reader_extract_to_file(&zip, i, dst.c_str(), 0);
+			struct stat written;
+			if (stat(dst.c_str(), &written) != 0 || (mz_uint64)written.st_size != st.m_uncomp_size) {
+				printf("[ios] failed: %s\n", rel.c_str());
+				ok = false;
+			}
+		}
+		mz_zip_reader_end(&zip);
+		if (ok) { remove(zpath.c_str()); printf("[ios] extracted to %s\n", out.c_str()); }
+	}
+}
+
 std::string find_game_dir() {
+	static bool imported = false;
+	if (!imported) { imported = true; import_zips(); }
 	if (looks_like_game(g_docs)) return g_docs;
 	std::vector<std::string> level = {g_docs};
 	for (int depth = 0; depth < 2; ++depth) {
@@ -152,12 +205,17 @@ void frame(SDL_Window *win) {
 		printf("[ios] window %dx%d points, %dx%d pixels\n", w, h, fw, fh);
 		last_w = w; last_h = h;
 	}
-	float scale = h < 600 ? 600.0f / h : 1.0f;
+	bool in_game = g_game_tick && SDL_GetTicks() - g_game_tick < 500;
+	float target_h = in_game ? 600.0f / g_zoom : 600.0f;
+	float scale = h < target_h || in_game ? target_h / h : 1.0f;
 	g_lw = std::floor(w * scale);
 	g_lh = std::floor(h * scale);
 	g_sx = g_lw / w;
 	g_sy = g_lh / h;
 	ImGuiIO &io = ImGui::GetIO();
+	// Show the on-screen keyboard while a text box is focused.
+	if (io.WantTextInput && !SDL_IsTextInputActive()) SDL_StartTextInput();
+	else if (!io.WantTextInput && SDL_IsTextInputActive()) SDL_StopTextInput();
 	io.DisplaySize = ImVec2(g_lw, g_lh);
 	if (fw > 0 && fh > 0)
 		io.DisplayFramebufferScale = ImVec2(fw / g_lw, fh / g_lh);
@@ -172,13 +230,14 @@ constexpr Uint32 kHoldMs = 420;      // hold this long for a right click
 
 enum class Mode { none, pending, drag, pan, held };
 
-struct Finger { float x, y; };
+struct Finger { float x, y; };      // normalized 0..1
 
 std::map<SDL_FingerID, Finger> g_fingers;
 Mode g_mode = Mode::none;
 float g_x0 = 0, g_y0 = 0;            // where the press started
 Uint32 g_t0 = 0;
-float g_cx = 0, g_cy = 0;            // two-finger centroid
+float g_cx = 0, g_cy = 0;            // two-finger centroid (normalized)
+float g_pinch_d0 = 0, g_zoom0 = 1;   // pinch start distance (window points) and zoom
 std::mutex g_pan_lock;
 float g_pan_x = 0, g_pan_y = 0;
 
@@ -217,6 +276,14 @@ void centroid(float &x, float &y) {
 	if (!g_fingers.empty()) { x /= g_fingers.size(); y /= g_fingers.size(); }
 }
 
+float spread(SDL_Window *win) {
+	if (g_fingers.size() < 2) return 0;
+	int w = 1, h = 1;
+	SDL_GetWindowSize(win, &w, &h);
+	auto a = g_fingers.begin(), b = std::next(a);
+	return std::hypot((a->second.x - b->second.x) * w, (a->second.y - b->second.y) * h);
+}
+
 } // namespace
 
 bool event(SDL_Event &ev, SDL_Window *win) {
@@ -235,7 +302,7 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 		return false;
 	case SDL_FINGERDOWN: {
 		float x = ev.tfinger.x * g_lw, y = ev.tfinger.y * g_lh;
-		g_fingers[ev.tfinger.fingerId] = Finger{x, y};
+		g_fingers[ev.tfinger.fingerId] = Finger{ev.tfinger.x, ev.tfinger.y};
 		if (g_fingers.size() == 1) {
 			g_mode = Mode::pending; g_x0 = x; g_y0 = y; g_t0 = SDL_GetTicks();
 			push_motion(win, x, y);
@@ -243,6 +310,8 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 			if (g_mode == Mode::drag) push_button(win, SDL_BUTTON_LEFT, false, g_x0, g_y0);
 			g_mode = Mode::pan;
 			centroid(g_cx, g_cy);
+			g_pinch_d0 = spread(win);
+			g_zoom0 = g_zoom;
 		}
 		return true;
 	}
@@ -250,7 +319,7 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 		auto it = g_fingers.find(ev.tfinger.fingerId);
 		if (it == g_fingers.end()) return true;
 		float x = ev.tfinger.x * g_lw, y = ev.tfinger.y * g_lh;
-		it->second = Finger{x, y};
+		it->second = Finger{ev.tfinger.x, ev.tfinger.y};
 		if (g_mode == Mode::pending && std::hypot(x - g_x0, y - g_y0) > kMove) {
 			// Becomes a drag: box selection / dragging a slider.
 			push_motion(win, g_x0, g_y0);
@@ -262,9 +331,15 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 		} else if (g_mode == Mode::pan && g_fingers.size() >= 2) {
 			float cx, cy;
 			centroid(cx, cy);
-			std::lock_guard<std::mutex> lk(g_pan_lock);
-			g_pan_x += cx - g_cx; g_pan_y += cy - g_cy;
+			{
+				std::lock_guard<std::mutex> lk(g_pan_lock);
+				g_pan_x += (cx - g_cx) * g_lw; g_pan_y += (cy - g_cy) * g_lh;
+			}
 			g_cx = cx; g_cy = cy;
+			// Pinch: spreading the fingers zooms in, pinching zooms out.
+			float d = spread(win);
+			if (g_pinch_d0 > 20 && d > 0)
+				g_zoom = std::min(1.35f, std::max(0.55f, g_zoom0 * d / g_pinch_d0));
 		}
 		return true;
 	}
@@ -281,7 +356,7 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 			g_mode = Mode::none;
 		} else if (g_mode == Mode::pan) {
 			if (g_fingers.empty()) g_mode = Mode::none;
-			else centroid(g_cx, g_cy);
+			else { centroid(g_cx, g_cy); g_pinch_d0 = spread(win); g_zoom0 = g_zoom; }
 		} else if (g_fingers.empty()) {
 			g_mode = Mode::none;
 		}
@@ -304,10 +379,25 @@ void tick(SDL_Window *win) {
 	}
 }
 
+void game_frame() {
+	g_game_tick = SDL_GetTicks();
+	if (!g_game_tick) g_game_tick = 1;
+}
+
 void take_pan(float &dx, float &dy) {
 	std::lock_guard<std::mutex> lk(g_pan_lock);
 	dx = g_pan_x; dy = g_pan_y;
 	g_pan_x = g_pan_y = 0;
+}
+
+std::string drs_path(const std::string &game, const char *name, const char *alt) {
+	std::string data = child(game, "data");
+	if (data.empty()) data = game + "/data";
+	std::string p = child(data, name);
+	if (p.empty()) p = child(data, alt);
+	if (p.empty()) p = data + "/" + name;
+	printf("[ios] %s -> %s\n", name, p.c_str());
+	return p;
 }
 
 void open_url(const char *url) {

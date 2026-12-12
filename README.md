@@ -2,7 +2,7 @@
 
 Đế Chế (Age of Empires 1 / Rise of Rome) trên iPhone/iPad, dựa trên engine viết lại mã nguồn mở của Folkert van Verseveld ([folkertvanverseveld/aoe](https://github.com/folkertvanverseveld/aoe), Apache-2.0).
 
-> **Trạng thái của engine gốc:** gameplay còn rất cơ bản. Hiện chỉ có chơi mạng: muốn chơi một mình thì tạo phòng rồi thêm máy, và máy chỉ biết đi lấy tài nguyên.
+> **Trạng thái của engine gốc:** gameplay còn rất cơ bản. Nút "Single Player → Start Game" chưa làm. Muốn chơi thì vào **Multiplayer → host game**, nhập tên, bấm Claim, tăng số người chơi, tích "I'm Ready" rồi bấm Start Game. Máy chỉ biết đi lấy tài nguyên.
 
 ## Cài đặt
 
@@ -10,7 +10,7 @@
    https://github.com/iOSVNNews/DeChe-iOS/releases/latest/download/DeChe.ipa
 2. Cài bằng TrollStore / eSign / Sideloadly.
 3. Mở app một lần rồi tắt. App tạo thư mục **Tệp → Trên iPhone → Đế Chế**.
-4. Chép **thư mục game Age of Empires / Rise of Rome của bạn** vào thư mục đó. Thư mục game cần có:
+4. Chép **thư mục game Age of Empires / Rise of Rome của bạn** (hoặc **file .zip** của thư mục đó, app tự giải nén) vào thư mục đó. Bản EGOPlay (`graphic.drs`, `sound.drs`) cũng dùng được. Thư mục game cần có:
    - `language.dll`
    - `data/` gồm `Interfac.drs`, `Border.drs`, `Terrain.drs`, `graphics.drs`, `sounds.drs`, …
    - `sound/` (không bắt buộc)
@@ -28,6 +28,8 @@ Font gốc của game (không bắt buộc): chép `COPRGTB.TTF`, `COPRGTL.TTF`,
 | Giữ khoảng 0,4 giây | Click chuột phải: ra lệnh đi, đánh, khai thác |
 | Kéo 1 ngón | Khoanh chọn nhiều quân |
 | Kéo 2 ngón | Cuộn bản đồ |
+| Chụm / tách 2 ngón (trong trận) | Thu nhỏ / phóng to |
+| Chạm ô chữ | Hiện bàn phím (tên người chơi, chat) |
 
 ## Cách hoạt động
 
