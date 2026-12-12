@@ -72,9 +72,8 @@ bool extract_game_zip(const std::string &input, const std::string &output, std::
 			if (entry.m_uncomp_size > 128ull * 1024 * 1024 || total > 512ull * 1024 * 1024)
 				throw std::runtime_error("Game data ZIP is too large");
 			std::vector<unsigned char> bytes((size_t)entry.m_uncomp_size);
-			// Old miniz can report a false extraction failure; independently verify the full output CRC.
-			mz_zip_reader_extract_to_mem(&zip, i, bytes.data(), bytes.size(), 0);
-			if (mz_crc32(MZ_CRC32_INIT, bytes.data(), bytes.size()) != entry.m_crc32)
+			bool extracted = mz_zip_reader_extract_to_mem(&zip, i, bytes.data(), bytes.size(), 0);
+			if (!extracted || mz_crc32(MZ_CRC32_INIT, bytes.data(), bytes.size()) != entry.m_crc32)
 				throw std::runtime_error("Game data ZIP failed its CRC check");
 			fs::create_directories(target.parent_path());
 			FILE *file = fopen(target.string().c_str(), "wb");

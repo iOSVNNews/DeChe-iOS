@@ -871,7 +871,12 @@ unsigned long mz_crc32(unsigned long crc, const mz_uint8 *ptr, size_t buf_len)
   static const mz_uint32 s_crc32[16] = { 0, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4, 0x4db26158, 0x5005713c,
     0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4, 0xa00ae278, 0xbdbdf21c };
   if (!ptr) return MZ_CRC32_INIT;
-  crc = ~crc; while (buf_len--) { mz_uint8 b = *ptr++; crc = (crc >> 4) ^ s_crc32[(crc & 0xF) ^ (b & 0xF)]; crc = (crc >> 4) ^ s_crc32[(crc & 0xF) ^ (b >> 4)]; } return ~crc;
+  /* iOSVN: keep the CRC accumulator 32-bit on LP64 (iOS arm64 and Linux).
+     unsigned long is 64-bit there; complementing it corrupts standard ZIP CRCs. */
+  { mz_uint32 crc32_value = ~(mz_uint32)crc;
+    while (buf_len--) { mz_uint8 b = *ptr++; crc32_value = (crc32_value >> 4) ^ s_crc32[(crc32_value & 0xF) ^ (b & 0xF)]; crc32_value = (crc32_value >> 4) ^ s_crc32[(crc32_value & 0xF) ^ (b >> 4)]; }
+    return (mz_uint32)~crc32_value;
+  }
 }
 
 #ifndef MINIZ_NO_ZLIB_APIS

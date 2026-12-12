@@ -114,6 +114,9 @@ public:
 
 int main() {
 	try {
+		const unsigned char crc_sample[] = "123456789";
+		if (mz_crc32(MZ_CRC32_INIT, crc_sample, 9) != 0xcbf43926UL)
+			throw std::runtime_error("ZIP CRC-32 must be correct on 64-bit platforms");
 		aoe::GameplayTest::run();
 		const char *zip = std::getenv("DECHE_TEST_DATA_ZIP");
 		if (zip) {
