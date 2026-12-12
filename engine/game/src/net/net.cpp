@@ -633,6 +633,11 @@ void ServerSocket::open(const char *addr, uint16_t port, unsigned backlog) {
 
 void ServerSocket::stop() {
 	ZoneScoped;
+	// Only the I/O thread may clear the event array it is iterating.
+	if (id.load() != std::this_thread::get_id() && loop_active.load()) {
+		running = false;
+		while (loop_active.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
 
 	std::unique_lock<std::mutex> lk(peer_ev_lock);
 
@@ -1094,6 +1099,11 @@ void ServerSocket::flush_queue() {
 int ServerSocket::mainloop(uint16_t port, int backlog, ServerSocketController &ctl, unsigned recvbuf, unsigned sendbuf) {
 	ZoneScoped;
 	reset(ctl, recvbuf, sendbuf);
+	loop_active = true;
+	struct Completion {
+		std::atomic<bool> &active;
+		~Completion() { active = false; }
+	} completion{loop_active};
 
 	s.bind(port);
 	s.listen(backlog);
@@ -1116,9 +1126,9 @@ int ServerSocket::mainloop(uint16_t port, int backlog, ServerSocketController &c
 	// world/entity updates pushed by the game thread) would not be flushed until a
 	// client happens to send something. Use the poll interval as the timeout so the
 	// send queue is flushed periodically regardless of incoming traffic.
-	const int poll_ms = poll_us ? std::max(1, (int)(poll_us / 1000)) : -1;
+	const int poll_ms = poll_us ? std::max(1, (int)(poll_us / 1000)) : 50;
 
-	for (int nfds; (nfds = epoll_wait(h, events.data(), events.size(), poll_ms)) >= 0; step = false) {
+	for (int nfds; running && (nfds = epoll_wait(h, events.data(), events.size(), poll_ms)) >= 0; step = false) {
 		for (int i = 0; i < nfds; ++i)
 			if (!event_step(i)) {
 				stop();

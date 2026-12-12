@@ -1,4 +1,5 @@
 #include "bb_ios.h"
+#include "../../engine/game/src/engine/font.hpp"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -594,7 +595,7 @@ void overlay() {
 		dl->AddRectFilled(ImVec2(rect.x, rect.y), ImVec2(rect.x + rect.w, rect.y + rect.h),
 			held ? IM_COL32(96, 59, 26, 250) : IM_COL32(31, 23, 17, 235), 12 * u);
 		dl->AddRect(ImVec2(rect.x, rect.y), ImVec2(rect.x + rect.w, rect.y + rect.h), accent, 12 * u, 0, 1.5f * u);
-		ImFont *font = ImGui::GetFont();
+		ImFont *font = aoe::fnt.copper.fnt ? aoe::fnt.copper.fnt : ImGui::GetFont();
 		float size = 19 * u;
 		ImVec2 main = font->CalcTextSizeA(size, 1e9f, 0, label);
 		float title_y = detail ? rect.y + 8 * u : rect.y + (rect.h - main.y) / 2;

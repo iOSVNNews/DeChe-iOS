@@ -900,25 +900,9 @@ void Engine::add_chat_text(const std::string &s) {
 
 void Engine::quit_game(MenuState next) {
 	try {
-		// FIXME is this really necessary?
-		bool bail = false;
-
-		if (server) {
-			if (server->active())
-				stop_server();
-			else
-				bail = true;
-		}
-
-		if (client) {
-			if (client->connected())
-				client->stop();
-			else
-				bail = true;
-		}
-
-		if (bail)
-			return;
+		if (client) client->stop();
+		stop_server_now();
+		bb_quick_stage = 0;
 
 		chat.clear();
 		if (menu_state == next_menu_state)
@@ -1358,7 +1342,7 @@ void Engine::eventloop(SDL &sdl, gfx::GLprogram &prog, GLuint vao) {
 #if defined(BB_IOS) && !defined(__APPLE__)
 		std::string smoke_error;
 		{ std::lock_guard<std::mutex> lk(m_async); smoke_error = bb_data_error; }
-		if (bb::render_smoke_frame(assets_good, smoke_error, menu_state == MenuState::multiplayer_game)) running = false;
+		if (bb::render_smoke_frame(assets_good, smoke_error, menu_state == MenuState::multiplayer_game)) done = true;
 #endif
 
 		videoRecorder.step(0, 0, w, h);

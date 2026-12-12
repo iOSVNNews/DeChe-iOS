@@ -16,8 +16,7 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	const char *output = std::getenv("DECHE_RENDER_SMOKE");
 	if (!output) return false;
 	static Uint32 started = SDL_GetTicks();
-	static int home_frames = 0, game_frames = 0;
-	static bool launched = false;
+	static int home_frames = 0, game_frames = 0, stage = 0, release_after = 0;
 	if (!error.empty()) throw std::runtime_error(error);
 	if (SDL_GetTicks() - started > 85000) throw std::runtime_error("Rendered game startup timed out");
 	auto screenshot = [&](const char *name) {
@@ -40,13 +39,26 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		if (!file) { std::free(png); throw std::runtime_error("Cannot save render screenshot"); }
 		fwrite(png, 1, size, file); fclose(file); std::free(png);
 	};
-	if (ready && !launched && ++home_frames == 8) {
-		screenshot("home.png");
-		aoe::sp_player_ui_count = 2; aoe::sp_player_count = 3;
-		aoe::eng->bb_quick_game();
-		launched = true;
+	ImGuiIO &io = ImGui::GetIO();
+	if (ready && !in_game && home_frames == 0 && (stage == 0 || stage == 2))
+		SDL_SetWindowSize(SDL_GL_GetCurrentWindow(), stage == 0 ? 1280 : 800, 600);
+	if (release_after && --release_after == 0) io.AddMouseButtonEvent(0, false);
+	if (ready && !in_game && (stage == 0 || stage == 2) && ++home_frames == 20) {
+		screenshot(stage == 0 ? "home.png" : "returned-home.png");
+		// Exercise the actual Play button, including its enabled state and hit area.
+		io.AddMousePosEvent(io.DisplaySize.x / 2, io.DisplaySize.y * (0.44f + 34.0f / 600.0f));
+		io.AddMouseButtonEvent(0, true);
+		release_after = 2;
+		++stage;
+		game_frames = 0;
 	}
-	if (in_game && ++game_frames == 24) { screenshot("game.png"); return true; }
+	if (in_game && (stage == 1 || stage == 3) && ++game_frames == 90) {
+		screenshot(stage == 1 ? "game.png" : "second-game.png");
+		if (stage == 3) return true;
+		aoe::eng->trigger_multiplayer_stop();
+		stage = 2;
+		home_frames = 0;
+	}
 	return false;
 }
 } // namespace bb

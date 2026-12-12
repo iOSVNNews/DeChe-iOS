@@ -83,7 +83,7 @@ void Server::gamespeed_control(const Peer &p, const NetGamespeedControl &control
 }
 
 void Server::start_game(const Peer &p) {
-	if (m_running || !p.is_host)
+	if (!active() || m_running || !p.is_host)
 		return;
 
 	// only start if all clients are ready

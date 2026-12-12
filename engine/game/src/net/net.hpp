@@ -220,6 +220,7 @@ class ServerSocket final {
 	std::map<SOCKET, std::deque<uint8_t>> data_in, data_out;
 	std::vector<char> recvbuf, sendbuf;
 	std::atomic<bool> running;
+	std::atomic<bool> loop_active{false};
 	bool step;
 	std::atomic<unsigned long long> poll_us;
 	std::vector<SOCKET> closing;

@@ -243,11 +243,12 @@ void Client::mainloop() {
 	}
 
 	std::lock_guard<std::mutex> lk(m_eng);
-	if (eng) {
+	if (eng && m_connected) {
 		eng->trigger_multiplayer_stop();
 		if (m_connected && !eng->is_hosting())
 			eng->push_error("Game session aborted");
 	}
+	m_connected = false;
 }
 
 void Client::gameticks(unsigned n) {
