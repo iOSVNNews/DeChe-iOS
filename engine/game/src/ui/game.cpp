@@ -291,6 +291,33 @@ void UICache::show_multiplayer_game() {
 	strnum(ImVec2(menubar_left + 166 * scale, y), p.res.gold);
 	strnum(ImVec2(menubar_left + 234 * scale, y), p.res.stone);
 
+	{
+		// population: units / room from finished town centers and houses
+		unsigned pop = 0, room = 0;
+		for (const Entity &ent : e->gv.entities) {
+			if (ent.playerid != e->cv.playerindex || !ent.is_alive() || is_resource(ent.type) || ent.type == EntityType::bird1)
+				continue;
+			if (is_building(ent.type)) {
+				if (ent.state != EntityState::constructing)
+					room += ent.bld_info().pop;
+			} else {
+				++pop;
+			}
+		}
+		room = std::min(room, 50u);
+		char buf[32];
+		snprintf(buf, sizeof buf, "D\xC3\xA2n %u/%u", pop, room);
+		bkg->AddText(ImVec2(menubar_left + 300 * scale, y), pop >= room ? IM_COL32(255, 110, 90, 255) : IM_COL32(255, 255, 255, 255), buf);
+	}
+
+	if (place_type >= 0) {
+		const char *hint = "Ch\xE1\xBA\xA1m v\xC3\xA0o b\xE1\xBA\xA3n \xC4\x91\xE1\xBB\x93 \xC4\x91\xE1\xBB\x83 \xC4\x91\xE1\xBA\xB7t nh\xC3\xA0 (B\xE1\xBB\x8F ch\xE1\xBB\x8Dn \xC4\x91\xE1\xBB\x83 hu\xE1\xBB\xB7)";
+		ImVec2 hs(ImGui::CalcTextSize(hint));
+		float hx = vp->WorkPos.x + (vp->WorkSize.x - hs.x) / 2, hy = vp->WorkPos.y + menubar_h + 40 * scale;
+		ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(hx - 10, hy - 6), ImVec2(hx + hs.x + 10, hy + hs.y + 6), IM_COL32(0, 0, 0, 180), 6);
+		ImGui::GetForegroundDrawList()->AddText(ImVec2(hx, hy), IM_COL32(255, 230, 150, 255), hint);
+	}
+
 	ImVec2 sz(ImGui::CalcTextSize(age.c_str()));
 
 	str2(ImVec2(vp->WorkPos.x + (vp->WorkSize.x - sz.x) / 2, y), age.c_str());

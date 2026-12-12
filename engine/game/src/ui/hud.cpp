@@ -306,28 +306,47 @@ void UICache::show_hud_selection(float menubar_left, float top, float menubar_h)
 			const ImageSet &s_bld = a.anim_at(io::DrsId::gif_building_icons);
 			unsigned p = ent->playerid;
 
-			const gfx::ImageRef &bld_melee = a.at(s_bld.at(p, (unsigned)io::BldIcon::barracks1));
-			const gfx::ImageRef &bld_docks = a.at(s_bld.at(p, (unsigned)io::BldIcon::dock1));
-			const gfx::ImageRef &bld_food = a.at(s_bld.at(p, (unsigned)io::BldIcon::granary1));
-			const gfx::ImageRef &bld_house = a.at(s_bld.at(p, (unsigned)io::BldIcon::house1));
-			const gfx::ImageRef &bld_stock = a.at(s_bld.at(p, (unsigned)io::BldIcon::storage1));
+			struct Choice { io::BldIcon icon; EntityType type; const char *name; };
+			static const Choice choices[] = {
+				{io::BldIcon::house1, EntityType::house, "Nh\xC3\xA0"},
+				{io::BldIcon::barracks1, EntityType::barracks, "Nh\xC3\xA0 l\xC3\xADnh"},
+				{io::BldIcon::granary1, EntityType::granary, "Kho l\xC6\xB0\xC6\xA1ng"},
+				{io::BldIcon::storage1, EntityType::storage_pit, "Kho"},
+			};
 
-			std::array<gfx::ImageRef, 5> blds{ bld_house, bld_melee, bld_food, bld_stock, bld_docks };
-
+			const gfx::ImageRef &first = a.at(s_bld.at(p, (unsigned)choices[0].icon));
 			float margin = 4;
-			float w = blds[0].bnds.w * scale, h = blds[0].bnds.h * scale;
-			float ww = w + margin + 4;
+			float w = first.bnds.w * scale, h = first.bnds.h * scale;
+			float ww = w + margin + 30 * scale;
+			const PlayerView &pv = e->gv.players.at(e->cv.playerindex);
 
-			for (unsigned i = 0; i < blds.size(); ++i) {
+			for (unsigned i = 0; i < sizeof(choices) / sizeof(choices[0]); ++i) {
+				const Choice &c = choices[i];
+				const gfx::ImageRef &img = a.at(s_bld.at(p, (unsigned)c.icon));
+				const EntityInfo &bi = entity_info.at((unsigned)c.type);
 				char lbl[32];
 				snprintf(lbl, sizeof lbl, "build %u", i);
+				float bx = x0 + i * ww;
 
-				if (frame_btn(col, lbl, x0 - 2 + i * ww, y0 - 2, w + margin, h + margin, 1)) {
-					play_sfx(SfxId::invalid_select);
-					// TODO start building placement
+				if (frame_btn(col, lbl, bx - 2, y0 - 2, w + margin, h + margin, 1, place_type == (int)c.type)) {
+					if (pv.res.can_afford(bi.cost)) {
+						play_sfx(SfxId::hud_click);
+						place_type = (int)c.type;
+					} else {
+						play_sfx(SfxId::invalid_select);
+					}
 				}
 
-				image(blds[i], x0 + i * ww, y0, scale);
+				image(img, bx, y0, scale);
+
+				char cost[32];
+				snprintf(cost, sizeof cost, "%d g\xE1\xBB\x97", bi.cost.wood);
+				ImU32 col_txt = pv.res.can_afford(bi.cost) ? IM_COL32(255, 240, 200, 255) : IM_COL32(255, 120, 100, 255);
+				ImVec2 t1(bx, y0 + h + 4 * scale), t2(bx, y0 + h + 4 * scale + ImGui::GetFontSize());
+				bkg->AddText(ImVec2(t1.x + 1, t1.y + 1), IM_COL32(0, 0, 0, 255), c.name);
+				bkg->AddText(t1, col_txt, c.name);
+				bkg->AddText(ImVec2(t2.x + 1, t2.y + 1), IM_COL32(0, 0, 0, 255), cost);
+				bkg->AddText(t2, col_txt, cost);
 			}
 		}
 	}

@@ -128,6 +128,10 @@ bool WorldView::try_convert(Entity &e, Entity &aggressor) {
 	return true;
 }
 
+void WorldView::building_done(Entity &bld) {
+	w.dirty_entities.emplace(bld.ref);
+}
+
 void WorldView::collect(unsigned player, const Resources &res) {
 	w.players.at(player).res += res;
 	w.resources_out.emplace(player);
@@ -297,6 +301,7 @@ void World::tick() {
 	ZoneScoped;
 	std::lock_guard<std::mutex> lk(m);
 	tick_entities();
+	tick_training();
 	tick_particles();
 	tick_players();
 }
@@ -642,11 +647,14 @@ void World::entity_task(WorldEvent &ev) {
 			}
 
 			if (can_train) {
-				// TODO add to build queue stuff
-				spawn_unit(train, ent->playerid, ent->x + 2, ent->y + 2);
+				TrainQueue &q = train_queues[ent->ref];
+				q.units.emplace_back(train);
 			}
 			break;
 		}
+		case EntityTaskType::build:
+			task_build(*ent, ev.src, (EntityType)task.info_value, (int)task.x, (int)task.y);
+			break;
 		default:
 			fprintf(stderr, "%s: unknown entity task type %u\n", __func__, (unsigned)task.type);
 			break;
@@ -806,6 +814,134 @@ void World::add_building(EntityType t, unsigned player, int x, int y) {
 	assert(p.second);
 
 	players.at(player).new_entity(p.first->second);
+}
+
+IdPoolRef World::spawn_building(EntityType t, unsigned player, int x, int y) {
+	this->t.add_building(t, x, y);
+
+	auto p = entities.emplace(t, player, x, y, 0.0f, EntityState::constructing);
+	assert(p.second);
+	Entity &e = p.first->second;
+	e.stats.hp = 1;
+
+	players.at(player).new_entity(e);
+	spawned_entities.emplace(e.ref);
+	return e.ref;
+}
+
+bool World::can_place(EntityType type, int x, int y) {
+	const EntityInfo &info = entity_info.at((unsigned)type);
+	int s = (int)info.size;
+	int x0 = x - s / 2, y0 = y - s / 2, x1 = x + s / 2 + 1, y1 = y + s / 2 + 1;
+
+	if (x0 < 1 || y0 < 1 || x1 >= (int)t.w || y1 >= (int)t.h) {
+		return false;
+	}
+
+	for (int yy = y0; yy < y1; ++yy)
+		for (int xx = x0; xx < x1; ++xx) {
+			if (t.is_obstructed(xx, yy) || is_water(Terrain::tile_type(t.tile_at(xx, yy)))) {
+				return false;
+			}
+		}
+
+	// keep resources and other buildings out of the way
+	for (auto &kv : entities) {
+		const Entity &e = kv.second;
+		if (!e.is_alive() || !(is_resource(e.type) || e.is_building()))
+			continue;
+		if (e.x >= x0 && e.x < x1 && e.y >= y0 && e.y < y1) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+unsigned World::population(unsigned player, unsigned *cap) {
+	unsigned pop = 0, room = 0;
+
+	for (auto &kv : entities) {
+		const Entity &e = kv.second;
+		if (e.playerid != player || !e.is_alive() || is_resource(e.type) || e.type == EntityType::bird1)
+			continue;
+
+		if (e.is_building()) {
+			if (!e.is_constructing())
+				room += e.bld_info().pop;
+		} else {
+			++pop;
+		}
+	}
+
+	if (cap)
+		*cap = std::min(room, 50u);
+
+	return pop;
+}
+
+void World::tick_training() {
+	for (auto it = train_queues.begin(); it != train_queues.end();) {
+		Entity *b = entities.try_get(it->first);
+		TrainQueue &q = it->second;
+
+		if (!b || !b->is_alive() || q.units.empty()) {
+			it = train_queues.erase(it);
+			continue;
+		}
+
+		EntityType type = q.units.front();
+		unsigned need = entity_info.at((unsigned)type).time * DEFAULT_TICKS_PER_SECOND;
+
+		if (q.ticks < need) {
+			++q.ticks;
+		} else {
+			unsigned cap = 0, pop = population(b->playerid, &cap);
+
+			if (pop < cap) {
+				spawn_unit(type, b->playerid, b->x + 2, b->y + 2);
+				q.units.pop_front();
+				q.ticks = 0;
+			}
+		}
+
+		++it;
+	}
+}
+
+void World::task_build(Entity &worker, IdPoolRef src, EntityType type, int x, int y) {
+	if (!is_worker(worker.type) || !worker.is_alive() || !is_building(type))
+		return;
+
+	// someone already placed this one: help building it
+	for (auto &kv : entities) {
+		Entity &e = kv.second;
+		if (e.type == type && e.playerid == worker.playerid && e.is_constructing() && (int)e.x == x && (int)e.y == y) {
+			if (worker.task_attack(e))
+				dirty_entities.emplace(worker.ref);
+			return;
+		}
+	}
+
+	if (!can_place(type, x, y)) {
+		fprintf(stderr, "build: cannot place %u at %d,%d\n", (unsigned)type, x, y);
+		return;
+	}
+
+	Resources cost = entity_info.at((unsigned)type).cost;
+	Player &p = players.at(worker.playerid);
+
+	if (!p.res.can_afford(cost))
+		return;
+
+	p.res -= cost;
+	resources_out.emplace(worker.playerid);
+
+	IdPoolRef ref = spawn_building(type, worker.playerid, x, y);
+	Entity *bld = entities.try_get(ref);
+
+	if (bld && worker.task_attack(*bld))
+		dirty_entities.emplace(worker.ref);
 }
 
 void World::add_unit(EntityType t, unsigned player, float x, float y) {

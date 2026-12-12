@@ -207,6 +207,7 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 	}
 
 	Animation bld_town_center, bld_town_center_player, bld_barracks, bld_barracks_player;
+	Animation bld_house, bld_granary, bld_storage_pit, bld_construct2, bld_construct3;
 	Animation gif_bld_fire1, gif_bld_fire2, gif_bld_fire3;
 	Animation gif_bird1, gif_bird1_shadow, gif_bird1_glide, gif_bird1_glide_shadow;
 	Animation gif_bird2, gif_bird2_shadow, gif_bird2_glide, gif_bird2_glide_shadow;
@@ -231,6 +232,11 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 		bld_town_center_player.load(drs_graphics, pal.get(), DrsId::bld_town_center_player);
 
 		bld_barracks.load(drs_graphics, pal.get(), DrsId::bld_barracks);
+		bld_house.load(drs_graphics, pal.get(), DrsId::bld_house);
+		bld_granary.load(drs_graphics, pal.get(), DrsId::bld_granary);
+		bld_storage_pit.load(drs_graphics, pal.get(), DrsId::bld_storage_pit);
+		bld_construct2.load(drs_graphics, pal.get(), DrsId::bld_construct2);
+		bld_construct3.load(drs_graphics, pal.get(), DrsId::bld_construct3);
 
 #define load_gif(id) id.load(drs_graphics, pal.get(), DrsId::id)
 		load_gif(gif_bld_fire1);
@@ -342,6 +348,11 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 		add_gifs(p, bld_town_center_player, DrsId::bld_town_center_player);
 
 		add_gifs(p, bld_barracks, DrsId::bld_barracks);
+		add_gifs(p, bld_house, DrsId::bld_house);
+		add_gifs(p, bld_granary, DrsId::bld_granary);
+		add_gifs(p, bld_storage_pit, DrsId::bld_storage_pit);
+		add_gifs(p, bld_construct2, DrsId::bld_construct2);
+		add_gifs(p, bld_construct3, DrsId::bld_construct3);
 
 		gif(gif_bld_fire1);
 		gif(gif_bld_fire2);

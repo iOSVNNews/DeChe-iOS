@@ -91,6 +91,7 @@ public:
 	}
 
 	tile_t tile_at(unsigned x, unsigned y);
+	bool is_obstructed(unsigned x, unsigned y) const { return x < w && y < h && obstructed.at(y * w + x); }
 	uint8_t h_at(unsigned x, unsigned y);
 
 	void add_building(EntityType t, unsigned x, unsigned y);

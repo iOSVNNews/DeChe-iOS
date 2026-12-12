@@ -254,6 +254,7 @@ class UICache final {
 	SDL_Rect gmb_top, gmb_bottom; // game menu bars
 	bool select_started, multi_select, btn_left;
 	int build_menu;
+	int place_type = -1; // building chosen in the build menu, waiting for a tap on the map
 	float start_x, start_y;
 public:
 	HudState state;
@@ -311,6 +312,8 @@ private:
 	void mouse_left_process();
 	void mouse_right_process();
 	void command_at(float mx, float my);
+	bool tile_at(float mx, float my, int &tx, int &ty);
+	void place_building(float mx, float my);
 
 	bool menu_btn(ImTextureID tex, const Assets &a, const char *lbl, float x, float scale, bool small);
 	bool frame_btn(const BackgroundColors &col, const char *lbl, float x, float y, float w, float h, float scale, bool invert=false);

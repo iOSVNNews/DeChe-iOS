@@ -11,6 +11,9 @@ namespace aoe {
 enum class EntityType {
 	town_center,
 	barracks,
+	house,
+	granary,
+	storage_pit,
 	bird1,
 	villager,
 	worker_wood1,
@@ -45,7 +48,7 @@ static inline EntityType grass_tree(unsigned pos) {
 }
 
 static bool constexpr is_building(EntityType t) {
-	return t >= EntityType::town_center && t <= EntityType::barracks;
+	return t >= EntityType::town_center && t <= EntityType::storage_pit;
 }
 
 static bool constexpr is_resource(EntityType t) {
@@ -71,6 +74,7 @@ enum class EntityIconType {
 struct EntityBldInfo final {
 	EntityType type;
 	io::DrsId slp_base, slp_player, slp_die;
+	unsigned pop = 0; // population this building supports when finished
 };
 
 struct EntityImgInfo final {
@@ -89,6 +93,7 @@ struct EntityInfo final {
 	unsigned icon; // unsigned as it can have different types
 	std::string name;
 	Resources cost;
+	unsigned time = 0; // seconds to build (buildings) or train (units)
 
 	// TODO add upgrade function that copies everything except hp
 };

@@ -135,6 +135,10 @@ void LocalClient::entity_train(IdPoolRef ref, EntityType type) {
 	// TODO use this
 }
 
+void LocalClient::entity_build(IdPoolRef, EntityType, unsigned, unsigned) {
+	// TODO use this
+}
+
 void LocalClient::entity_kill(IdPoolRef ref) {
 	// TODO use this
 }
@@ -311,6 +315,12 @@ void Client::send_set_player_team(unsigned idx, unsigned team) {
 void Client::entity_train(IdPoolRef src, EntityType type) {
 	NetPkg pkg;
 	pkg.entity_train(src, type);
+	send(pkg);
+}
+
+void Client::entity_build(IdPoolRef src, EntityType type, unsigned x, unsigned y) {
+	NetPkg pkg;
+	pkg.entity_build(src, type, x, y);
 	send(pkg);
 }
 

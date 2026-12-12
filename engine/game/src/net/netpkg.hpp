@@ -98,6 +98,7 @@ public:
 	void entity_move(IdPoolRef, float x, float y);
 	void entity_task(IdPoolRef, IdPoolRef, EntityTaskType type=EntityTaskType::infer);
 	void entity_train(IdPoolRef, EntityType);
+	void entity_build(IdPoolRef, EntityType, unsigned x, unsigned y);
 	NetEntityMod get_entity_mod();
 
 	void particle_spawn(const Particle &p);

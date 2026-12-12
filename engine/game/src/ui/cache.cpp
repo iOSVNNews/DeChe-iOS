@@ -84,6 +84,10 @@ void UICache::mouse_left_process() {
 
 		collect(this->selected, area);
 	} else {
+		if (place_type >= 0) {
+			place_building(io.MousePos.x, io.MousePos.y);
+			return;
+		}
 #ifdef BB_IOS
 		{
 			std::vector<IdPoolRef> hit;
@@ -186,7 +190,7 @@ void UICache::mouse_left_process() {
 
 #ifdef BB_IOS
 bool UICache::bb_action(int action) {
-	if (action == 4) { selected.clear(); build_menu = -1; return true; }
+	if (action == 4) { selected.clear(); build_menu = -1; place_type = -1; return true; }
 	std::vector<IdPoolRef> pick;
 	const Entity *focus = nullptr;
 	for (const Entity &ent : e->gv.entities) {
@@ -225,6 +229,91 @@ bool UICache::bb_action(int action) {
 	return true;
 }
 #endif
+
+bool UICache::tile_at(float mx, float my, int &tx, int &ty) {
+	// pick the tile whose diamond is closest to the point (the overlay
+	// images of mixed tiles have holes, so their masks are not reliable)
+	float best = 1.15f;
+	bool found = false;
+
+	for (VisualTile &vt : display_area) {
+		float hw = vt.bnds.w * 0.5f, hh = vt.bnds.h * 0.5f;
+		if (hw < 1 || hh < 1)
+			continue;
+		float cx = vt.bnds.x + hw, cy = vt.bnds.y + hh;
+		float d = fabsf(mx - cx) / hw + fabsf(my - cy) / hh;
+		if (d < best) {
+			best = d;
+			tx = vt.tx;
+			ty = vt.ty;
+			found = true;
+		}
+	}
+
+	return found;
+}
+
+void UICache::place_building(float mx, float my) {
+	EntityType type = (EntityType)place_type;
+	int tx, ty;
+
+	if (!tile_at(mx, my, tx, ty)) {
+		e->sfx.play_sfx(SfxId::invalid_select);
+		return;
+	}
+
+	// same rules as the server, so a bad spot gets a "no" sound right away
+	{
+		const EntityInfo &bi = entity_info.at((unsigned)type);
+		int s = (int)bi.size;
+		int x0 = tx - s / 2, y0 = ty - s / 2, x1 = tx + s / 2 + 1, y1 = ty + s / 2 + 1;
+		bool ok = x0 >= 1 && y0 >= 1 && x1 < (int)e->gv.t.w && y1 < (int)e->gv.t.h;
+
+		for (int yy = y0; ok && yy < y1; ++yy)
+			for (int xx = x0; ok && xx < x1; ++xx)
+				if (is_water(Terrain::tile_type(e->gv.t.tile_at(xx, yy))))
+					ok = false;
+
+		for (const Entity &o : e->gv.entities) {
+			if (!ok)
+				break;
+			if (!o.is_alive())
+				continue;
+			if (is_resource(o.type) && o.x >= x0 && o.x < x1 && o.y >= y0 && o.y < y1)
+				ok = false;
+			if (is_building(o.type)) {
+				int os = (int)entity_info.at((unsigned)o.type).size;
+				int ox0 = (int)o.x - os / 2, oy0 = (int)o.y - os / 2, ox1 = (int)o.x + os / 2 + 1, oy1 = (int)o.y + os / 2 + 1;
+				if (x0 < ox1 && ox0 < x1 && y0 < oy1 && oy0 < y1)
+					ok = false;
+			}
+		}
+
+		if (!ok) {
+			e->sfx.play_sfx(SfxId::invalid_select);
+			return;
+		}
+	}
+
+	bool sent = false;
+	for (IdPoolRef r : selected) {
+		Entity *w = e->gv.try_get(r);
+		if (!w || w->playerid != player_index() || !is_worker(w->type))
+			continue;
+
+		e->client->entity_build(w->ref, type, (unsigned)tx, (unsigned)ty);
+		sent = true;
+	}
+
+	if (!sent) {
+		e->sfx.play_sfx(SfxId::invalid_select);
+		return;
+	}
+
+	e->sfx.play_sfx(SfxId::hud_click);
+	place_type = -1;
+	build_menu = -1;
+}
 
 void UICache::mouse_right_process() {
 	ZoneScoped;

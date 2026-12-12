@@ -5,8 +5,11 @@ namespace aoe {
 using namespace io;
 
 const std::vector<EntityBldInfo> entity_bld_info {
-	{EntityType::town_center, DrsId::bld_town_center, DrsId::bld_town_center_player, DrsId::bld_debris},
+	{EntityType::town_center, DrsId::bld_town_center, DrsId::bld_town_center_player, DrsId::bld_debris, 4},
 	{EntityType::barracks, DrsId::bld_barracks, DrsId::bld_barracks, DrsId::bld_debris},
+	{EntityType::house, DrsId::bld_house, DrsId::bld_house, DrsId::bld_debris, 4},
+	{EntityType::granary, DrsId::bld_granary, DrsId::bld_granary, DrsId::bld_debris},
+	{EntityType::storage_pit, DrsId::bld_storage_pit, DrsId::bld_storage_pit, DrsId::bld_debris},
 };
 
 const std::vector<EntityImgInfo> entity_img_info {
@@ -25,18 +28,21 @@ const std::vector<EntityImgInfo> entity_img_info {
 };
 
 const std::vector<EntityInfo> entity_info {
-	{EntityType::town_center, 3, 600, 0, 0, (unsigned)BldIcon::towncenter1, "Town Center", Resources(200, 0, 0, 0)},
-	{EntityType::barracks, 3, 350, 0, 0, (unsigned)BldIcon::barracks1, "Barracks", Resources(150, 0, 0, 0)},
+	{EntityType::town_center, 3, 600, 0, 0, (unsigned)BldIcon::towncenter1, "Town Center", Resources(200, 0, 0, 0), 60},
+	{EntityType::barracks, 3, 350, 0, 0, (unsigned)BldIcon::barracks1, "Barracks", Resources(125, 0, 0, 0), 30},
+	{EntityType::house, 2, 75, 0, 0, (unsigned)BldIcon::house1, "House", Resources(30, 0, 0, 0), 20},
+	{EntityType::granary, 3, 350, 0, 0, (unsigned)BldIcon::granary1, "Granary", Resources(120, 0, 0, 0), 30},
+	{EntityType::storage_pit, 3, 350, 0, 0, (unsigned)BldIcon::storage1, "Storage Pit", Resources(120, 0, 0, 0), 30},
 	{EntityType::bird1, 5, 1, 0, 0, (unsigned)UnitIcon::villager, "Bird", Resources(0, 0, 0, 0)},
-	{EntityType::villager, 5, 25, 3, 1, (unsigned)UnitIcon::villager, "Villager", Resources(0, 50, 0, 0)},
+	{EntityType::villager, 5, 25, 3, 1, (unsigned)UnitIcon::villager, "Villager", Resources(0, 50, 0, 0), 20},
 	{EntityType::worker_wood1, 5, 25, 3, 1, (unsigned)UnitIcon::villager, "Lumberjack", Resources(0, 50, 0, 0)}, // attacking tree
 	{EntityType::worker_wood2, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Lumberjack", Resources(0, 50, 0, 0)}, // gather wood
 	{EntityType::worker_gold, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Gold Miner", Resources(0, 50, 0, 0)}, // gather gold
 	{EntityType::worker_stone, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Stone Miner", Resources(0, 50, 0, 0)}, // gather stone
-	{EntityType::worker_stone, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Forager", Resources(0, 50, 0, 0)}, // gather stone
-	{EntityType::melee1, 5, 40, 4, 1, (unsigned)UnitIcon::melee1, "Clubman", Resources(0, 50, 0, 0)},
+	{EntityType::worker_berries, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Forager", Resources(0, 50, 0, 0)}, // gather berries
+	{EntityType::melee1, 5, 40, 4, 1, (unsigned)UnitIcon::melee1, "Clubman", Resources(0, 50, 0, 0), 26},
 	// a priest converts units and does not deal damage while converting
-	{EntityType::priest, 5, 25, 0, 0, (unsigned)UnitIcon::priest, "Priest", Resources(0, 0, 125, 0)},
+	{EntityType::priest, 5, 25, 0, 0, (unsigned)UnitIcon::priest, "Priest", Resources(0, 0, 125, 0), 50},
 	// hp for berries refers to amount of food
 	{EntityType::berries, 8, 150, 0, 0, (unsigned)UnitIcon::food, "Berry Bush", Resources(0, 0, 0, 0)},
 	{EntityType::gold, 12, 400, 0, 0, (unsigned)UnitIcon::gold, "Gold", Resources(0, 0, 0, 0)},

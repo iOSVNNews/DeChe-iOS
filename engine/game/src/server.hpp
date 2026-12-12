@@ -72,6 +72,13 @@ public:
 	Entity *try_get_alive(float x, float y, EntityType);
 	bool try_convert(Entity&, Entity &aggressor);
 	void collect(unsigned player, const Resources &res);
+	void building_done(Entity &bld);
+};
+
+/** Units waiting to be trained at one building. */
+struct TrainQueue final {
+	std::deque<EntityType> units;
+	unsigned ticks = 0;
 };
 
 class IServer;
@@ -89,6 +96,7 @@ class World final {
 	std::deque<WorldEvent> events_in, events_out;
 	std::map<IdPoolRef, NetCamSet> views; // display area for each peer
 	std::set<unsigned> resources_out;
+	std::map<IdPoolRef, TrainQueue> train_queues;
 	IServer *s;
 	bool gameover;
 	friend WorldView;
@@ -136,6 +144,12 @@ private:
 	void spawn_unit(EntityType t, unsigned player, float x, float y);
 	void spawn_unit(EntityType t, unsigned player, float x, float y, float angle);
 	void spawn_particle(ParticleType t, float x, float y);
+	IdPoolRef spawn_building(EntityType t, unsigned player, int x, int y);
+
+	bool can_place(EntityType t, int x, int y);
+	unsigned population(unsigned player, unsigned *cap = nullptr);
+	void tick_training();
+	void task_build(Entity &worker, IdPoolRef src, EntityType t, int x, int y);
 
 	void tick();
 	void tick_entities();
@@ -313,6 +327,7 @@ public:
 	virtual void entity_move(IdPoolRef, float x, float y) =0;
 	virtual void entity_infer(IdPoolRef, IdPoolRef) =0;
 	virtual void entity_train(IdPoolRef, EntityType) =0;
+	virtual void entity_build(IdPoolRef, EntityType, unsigned x, unsigned y) =0;
 	virtual void entity_kill(IdPoolRef) =0;
 };
 
@@ -351,6 +366,7 @@ public:
 	void entity_move(IdPoolRef, float x, float y) override;
 	void entity_infer(IdPoolRef, IdPoolRef) override;
 	void entity_train(IdPoolRef, EntityType) override;
+	void entity_build(IdPoolRef, EntityType, unsigned x, unsigned y) override;
 
 	/** Try to destroy entity. */
 	void entity_kill(IdPoolRef) override;
@@ -431,6 +447,7 @@ public:
 	void entity_move(IdPoolRef, float x, float y) override;
 	void entity_infer(IdPoolRef, IdPoolRef) override;
 	void entity_train(IdPoolRef, EntityType) override;
+	void entity_build(IdPoolRef, EntityType, unsigned x, unsigned y) override;
 
 	/** Try to destroy entity. */
 	void entity_kill(IdPoolRef) override;

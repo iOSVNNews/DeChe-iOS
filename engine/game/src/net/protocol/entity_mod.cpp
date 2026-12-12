@@ -88,6 +88,18 @@ void NetPkg::entity_train(IdPoolRef src, EntityType type) {
 		src.first, src.second, type); // TODO add more info to message when technologies are supported
 }
 
+void NetPkg::entity_build(IdPoolRef src, EntityType type, unsigned x, unsigned y) {
+	ZoneScoped;
+	refcheck(src);
+	PkgWriter out(*this, NetPkgType::entity_mod);
+
+	clear();
+	writef("2H2IH2I",
+		NetEntityControlType::task,
+		EntityTaskType::build,
+		src.first, src.second, type, x, y);
+}
+
 NetEntityMod NetPkg::get_entity_mod() {
 	ZoneScoped;
 	unsigned pos = read(NetPkgType::entity_mod, "H");
@@ -161,6 +173,17 @@ NetEntityMod NetPkg::get_entity_mod() {
 				EntityType train = (EntityType)u16(3);
 
 				return NetEntityMod(EntityTask(src, train));
+			}
+			case EntityTaskType::build: {
+				pos += read("2IH2I", args, pos);
+
+				IdPoolRef src;
+				src.first  = u32(1);
+				src.second = u32(2);
+
+				EntityType bld = (EntityType)u16(3);
+
+				return NetEntityMod(EntityTask(src, bld, u32(4), u32(5)));
 			}
 			default:
 				break;

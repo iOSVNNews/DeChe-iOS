@@ -97,8 +97,8 @@ bool Entity::attack(WorldView &wv) noexcept {
 		return set_state(EntityState::moving);
 	}
 
-	// stop attacking if dead or same player
-	if (!t->is_alive() || t->playerid == playerid) {
+	// stop attacking if dead or same player (except villagers building)
+	if (!t->is_alive() || (t->playerid == playerid && !can_build(*t))) {
 		target_ref = invalid_ref;
 		return set_state(EntityState::alive);
 	}
@@ -152,6 +152,21 @@ unsigned Entity::get_atk(const EntityStats &stats) noexcept {
 
 bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 	ZoneScoped;
+
+	// villagers finishing one of their own buildings
+	if (aggressor.can_build(*this)) {
+		const EntityInfo &info = entity_info.at((unsigned)type);
+		// a villager hits about twice a second
+		unsigned work = std::max(1u, stats.maxhp / std::max(1u, info.time * 2));
+		stats.hp = std::min(stats.maxhp, stats.hp + work);
+		if (stats.hp >= stats.maxhp) {
+			state = EntityState::alive;
+			subimage = 0;
+			wv.building_done(*this);
+		}
+		return true;
+	}
+
 	unsigned atk = get_atk(aggressor.stats);
 
 	switch (aggressor.type) {
@@ -267,7 +282,7 @@ bool Entity::task_attack(Entity &e) noexcept {
 		return false;
 
 	// TODO add buildings that can attack
-	if (!is_alive() || is_building() || is_resource(type) || !e.is_alive() || playerid == e.playerid)
+	if (!is_alive() || is_building() || is_resource(type) || !e.is_alive() || (playerid == e.playerid && !can_build(e)))
 		return false;
 
 	this->target_ref = e.ref;
@@ -317,7 +332,7 @@ bool Entity::task_attack(Entity &e) noexcept {
 }
 
 bool Entity::task_train_unit(EntityType type) noexcept {
-	if (!is_alive() || !is_building() || is_resource(type))
+	if (state != EntityState::alive || !is_building() || is_resource(type))
 		return false;
 
 	switch (this->type) {

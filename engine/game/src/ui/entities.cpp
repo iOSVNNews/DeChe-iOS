@@ -79,6 +79,21 @@ void UICache::load_entities() {
 			ImVec2 tpos(e->tilepos(ent.x + 1, ent.y, left, top, h));
 			float x0, y0;
 
+			if (ent.state == EntityState::constructing) {
+				// foundation stakes, more of them as the work progresses
+				const EntityInfo &ei = entity_info.at((unsigned)ent.type);
+				const ImageSet &s_c = a.anim_at(ei.size <= 2 ? io::DrsId::bld_construct2 : io::DrsId::bld_construct3);
+				unsigned n = (unsigned)std::max<size_t>(1, s_c.dynamic ? s_c.imgs.size() / MAX_PLAYERS : s_c.imgs.size());
+				unsigned frame = std::min<unsigned>(n - 1, (unsigned)(n * ent.stats.hp / std::max(1u, ent.stats.maxhp)));
+				IdPoolRef imgref = s_c.try_at(ent.playerid, frame);
+				const gfx::ImageRef &img = a.at(imgref);
+
+				x0 = tpos.x - img.hotspot_x;
+				y0 = tpos.y - img.hotspot_y;
+				entities.emplace_back(ent.ref, imgref, x0, y0, img.bnds.w, img.bnds.h, img.s0, img.t0, img.s1, img.t1, tpos.y, ent.xflip);
+				continue;
+			}
+
 			if (info.slp_player != info.slp_base) {
 				const ImageSet &s_tc = a.anim_at(info.slp_base);
 				IdPoolRef imgref = s_tc.imgs[0];
@@ -91,7 +106,7 @@ void UICache::load_entities() {
 			}
 
 			const ImageSet &s_tcp = a.anim_at(info.slp_player);
-			IdPoolRef imgref = s_tcp.at(ent.playerid, 0);
+			IdPoolRef imgref = s_tcp.try_at(ent.playerid, 0);
 			const gfx::ImageRef &tcp = a.at(imgref);
 
 			x0 = tpos.x - tcp.hotspot_x;

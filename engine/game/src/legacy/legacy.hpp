@@ -212,6 +212,11 @@ enum class DrsId {
 	bld_town_center = 280,
 	bld_town_center_player = 230,
 	bld_barracks = 254,
+	bld_house = 165,
+	bld_granary = 723,
+	bld_storage_pit = 218,
+	bld_construct2 = 258,
+	bld_construct3 = 261,
 	bld_debris = 155,
 
 	gif_bld_fire1 = 2,

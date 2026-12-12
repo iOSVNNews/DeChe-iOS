@@ -16,6 +16,7 @@ enum class EntityState {
 	attack,
 	attack_follow,
 	moving,
+	constructing, // building placed but not finished yet
 };
 
 enum class EntityTaskType {
@@ -23,6 +24,7 @@ enum class EntityTaskType {
 	infer, // use context to determine task
 	attack,
 	train_unit,
+	build, // place a building (or help building one) with a villager
 };
 
 class Entity;
@@ -58,6 +60,8 @@ public:
 	EntityTask(EntityTaskType type, IdPoolRef ref1, IdPoolRef ref2);
 	// train unit
 	EntityTask(IdPoolRef ref, EntityType t);
+	// place building t at tile x,y with villager ref
+	EntityTask(IdPoolRef ref, EntityType t, uint32_t x, uint32_t y);
 };
 
 class WorldView;
@@ -112,6 +116,15 @@ public:
 
 	bool is_building() const {
 		return aoe::is_building(type);
+	}
+
+	constexpr bool is_constructing() const noexcept {
+		return state == EntityState::constructing;
+	}
+
+	/** A villager of the same player helping to finish this building. */
+	bool can_build(const Entity &bld) const noexcept {
+		return is_worker(type) && aoe::is_building(bld.type) && bld.is_constructing() && bld.playerid == playerid;
 	}
 
 	bool die() noexcept;

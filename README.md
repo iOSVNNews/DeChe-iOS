@@ -31,6 +31,7 @@ Chữ trong game dùng font Open Sans (đi kèm app, đủ dấu tiếng Việt)
 | Kéo 2 ngón | Cuộn bản đồ |
 | Chụm / tách 2 ngón | Thu nhỏ / phóng to |
 | Nút tròn bên phải | Nông dân rảnh, Chọn quân, Nhà chính, Bỏ chọn |
+| Chọn nông dân → búa → hình nhà → chạm bản đồ | Xây nhà (nhà ở, nhà lính, kho lương, kho) |
 | Nút II góc trái | Tạm dừng |
 | Chạm ô chữ | Hiện bàn phím (tên người chơi, chat) |
 
