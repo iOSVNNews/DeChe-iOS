@@ -6,6 +6,7 @@
 #include "engine/audio.hpp"
 #include "engine/sdl.hpp"
 #include "game.hpp"
+#include "world/pc_maps.hpp"
 #include "server.hpp"
 #include "ui.hpp"
 #include "engine/keyctl.hpp"
@@ -35,9 +36,9 @@ public:
 	std::string path, game_dir, username;
 	bool autostart;
 	double music_volume, sfx_volume;
-	int map_size = 1, opponents = 1;
+	int map_size = 50, opponents = 1, difficulty = 1, civilization = 0;
 	bool rich_start = false;
-	unsigned map_tiles() const { return 64u + 32u * map_size; }
+	unsigned map_tiles() const { return pc_maps[map_size].size; }
 
 	static constexpr uint32_t magic = 0x06ce09f6;
 

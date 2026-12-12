@@ -297,6 +297,8 @@ void Engine::bb_quick_tick() {
 		match.seed = SDL_GetTicks() | 1u;
 		if (cfg.rich_start) match.res = Resources(800, 800, 300, 300);
 		c->send_scn_vars(match);
+		for (unsigned i=1; i<n && !old_lang.civ_names.empty(); ++i)
+			c->send_set_player_civ(i,(cfg.civilization+i-1)%old_lang.civ_names.size());
 		c->claim_player(1);
 		bb_quick_stage = 2;
 		bb_quick_frames = 0;
@@ -616,7 +618,11 @@ void Engine::start_server(uint16_t port) {
 				lock lk(m);
 				// there should be either no server or an inactive one
 				assert(!server || !server->active());
-				server.reset(new Server);
+				auto *host = new Server;
+				server.reset(host);
+#ifdef BB_IOS
+				host->configure_match(game_dir, cfg.difficulty, cfg.map_size);
+#endif
 			}
 
 			server_thread = std::thread([this](uint16_t port) {

@@ -62,6 +62,7 @@ public:
 	void resize(unsigned width, unsigned height, unsigned seed, unsigned players, bool wrap, TerrainType type);
 
 	void generate();
+	bool campaign_map(const std::string &root, unsigned map, std::vector<unsigned char> &raw);
 
 	static constexpr tile_t tile_id(TileType type, unsigned subimage) noexcept {
 		return ((unsigned)type & 0x7) | (subimage << 3);

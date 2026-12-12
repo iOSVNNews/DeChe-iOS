@@ -15,8 +15,9 @@ namespace aoe::ui {
 class MobileSmoke {
 public:
 	static void largeMatch() {
-		eng->cfg.map_size = 2;
-		eng->cfg.opponents = 3;
+		eng->cfg.map_size = 31;
+		eng->cfg.opponents = 7;
+		eng->cfg.difficulty = 2;
 		eng->cfg.rich_start = true;
 	}
 	static ImVec2 buildSite() {
@@ -53,6 +54,15 @@ public:
 		auto *host = dynamic_cast<Server *>(eng->server.get());
 		if (!host || !host->development(eng->cv.playerindex).seconds)
 			throw std::runtime_error("Research button did not start a project");
+	}
+	static void checkMenu(bool open) {
+		if ((eng->ui.mobile_panel == bb::leave_menu) != open) throw std::runtime_error("Match menu state mismatch");
+	}
+	static void checkQueue() {
+		auto *host = dynamic_cast<Server *>(eng->server.get());
+		auto selected = eng->ui.first_selected_entity();
+		if (!host || !selected || !host->production(selected->ref).queued)
+			throw std::runtime_error("Selected building did not train");
 	}
 	static void checkMap() {
 		if (eng->cam_x < (eng->gv.t.w-1)*eng->tw*.82f)
@@ -157,29 +167,43 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			screenshot(wide ? "build.png" : "build-tablet.png");
 			tap(wide ? .235f : .265f,.88f);
 		}
-		if (game_frames == 78) {
+		if (game_frames == 81) {
 			auto site = aoe::ui::MobileSmoke::buildSite();
 			tap(site.x,site.y);
 		}
-		if (game_frames == 95) {
+		if (game_frames == 115) {
 			aoe::ui::MobileSmoke::checkHouse();
 			screenshot(wide ? "placed.png" : "placed-tablet.png");
 			tap(.89f,.93f);
 		}
-		if (game_frames == 99) {
+		if (game_frames == 120) {
 			screenshot(wide ? "tech.png" : "tech-tablet.png");
-			tap(.31f,.93f);
+			tap(wide ? .235f : .265f,.88f);
 		}
-		if (game_frames == 130) {
+		if (game_frames == 150) {
+			aoe::ui::MobileSmoke::checkQueue();
+			screenshot(wide ? "queue.png" : "queue-tablet.png");
+			tap(.41f,.88f);
+		}
+		if (game_frames == 180) {
 			aoe::ui::MobileSmoke::checkResearch();
 			tap(wide ? .145f : .164f,.955f);
 		}
-		if (game_frames == 136) {
+		if (game_frames == 186) {
 			aoe::ui::MobileSmoke::checkMap();
 			if (stage == 3) return true;
 			tap(.91f,.048f);
 		}
-		if (game_frames == 141) {
+		if (game_frames == 191) {
+			aoe::ui::MobileSmoke::checkMenu(true);
+			screenshot("menu.png");
+			tap(.89f,.94f);
+		}
+		if (game_frames == 196) {
+			aoe::ui::MobileSmoke::checkMenu(false);
+			tap(.91f,.048f);
+		}
+		if (game_frames == 201) {
 			tap(.41f,.94f);
 			stage = 2;
 			home_frames = 0;

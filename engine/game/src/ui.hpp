@@ -258,6 +258,7 @@ class UICache final {
 	int build_menu;
 	int place_type = -1; // building chosen in the build menu, waiting for a tap on the map
 	int mobile_panel = 0;
+	size_t portrait_start = 0;
 	std::string feedback;
 	unsigned feedback_until = 0;
 	bool notify(const char *message, bool ok = false);

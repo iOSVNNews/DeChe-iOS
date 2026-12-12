@@ -1,4 +1,5 @@
 #include "../server.hpp"
+#include "pc_maps.hpp"
 
 #include <cmath>
 #include <limits>
@@ -69,7 +70,7 @@ void World::tick_strategy() {
 		if (!player.alive) continue;
 		std::vector<IdPoolRef> workers, soldiers;
 		Entity *center = nullptr, *barracks = nullptr;
-		bool house_pending = false, barracks_pending = false;
+		bool house_pending = false, barracks_pending = false, storage = false, storage_pending = false;
 		unsigned queued = 0;
 		for (const auto &q : train_queues) {
 			Entity *b = entities.try_get(q.first);
@@ -84,6 +85,10 @@ void World::tick_strategy() {
 			if (e.type == EntityType::barracks) {
 				barracks_pending = e.is_constructing();
 				if (!e.is_constructing()) barracks = &e;
+			}
+			if (e.type == EntityType::storage_pit) {
+				if (e.is_constructing()) storage_pending = true;
+				else storage = true;
 			}
 			if (e.type == EntityType::house && e.is_constructing()) house_pending = true;
 		}
@@ -113,6 +118,8 @@ void World::tick_strategy() {
 				ai_build(*builder, EntityType::house, (int)center->x, (int)center->y);
 			else if (builder && !barracks && !barracks_pending)
 				ai_build(*builder, EntityType::barracks, (int)center->x, (int)center->y);
+			else if (builder && !storage && !storage_pending && dev.age >= 2)
+				ai_build(*builder, EntityType::storage_pit, (int)center->x, (int)center->y);
 			// Keep jobs stable while a worker is walking. Never pull a builder
 			// off an unfinished structure or interrupt a worker defending itself.
 			std::sort(workers.begin(), workers.end());
@@ -134,21 +141,22 @@ void World::tick_strategy() {
 					site = view.try_get_alive(worker.x, worker.y, job == EntityType::berries ? EntityType::grass_tree1 : EntityType::berries);
 				if (site && worker.task_attack(*site)) dirty_entities.emplace(ref);
 			}
-			if (workers.size() >= 4 && !dev.seconds) {
-				if (dev.available(true)) research(pid, true);
+			if (workers.size() >= (ai_level == 0 ? 5u : 4u) && !dev.seconds) {
+				if (dev.available(true)) { if (storage) research(pid, true); }
 				else research(pid, false);
 			}
 			// Reserve food for the next age once the economy and guard are established.
 			bool saving = dev.available(false) && workers.size() >= 6 && soldiers.size() >= 2 &&
 				player.res.food < dev.cost(false).food + 50;
-			if (!saving && workers.size() < 10 && train_queues[center->ref].units.empty())
+			if (!saving && workers.size() < 8 + ai_level * 2 && train_queues[center->ref].units.empty())
 				queue_unit(*center, EntityType::villager);
-			if (!saving && barracks && workers.size() >= 4 && train_queues[barracks->ref].units.empty())
+			if (!saving && barracks && workers.size() >= (ai_level == 0 ? 6u : 4u) && train_queues[barracks->ref].units.empty())
 				queue_unit(*barracks, EntityType::melee1);
 		}
 		// Defend locally from the start. Only send a developed force across the map.
-		bool raid = cpu && dev.age >= 2 && soldiers.size() >= 3 &&
-			strategy_ticks >= 150 * DEFAULT_TICKS_PER_SECOND;
+		unsigned travel = pc_tiles.empty() ? 0 : pc_maps[map_index].water_percent;
+		bool raid = cpu && dev.age >= 2 && soldiers.size() >= 4 - ai_level &&
+			strategy_ticks >= ((ai_level == 0 ? 240 : ai_level == 1 ? 150 : 105) + travel) * DEFAULT_TICKS_PER_SECOND;
 		for (IdPoolRef ref : soldiers) {
 			Entity &soldier = entities.at(ref);
 			if (soldier.state != EntityState::alive) continue;

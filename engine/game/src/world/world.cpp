@@ -3,6 +3,7 @@
 #include "../legacy/legacy.hpp"
 
 #include <array>
+#include <climits>
 #include <chrono>
 #include <random>
 #include <algorithm>
@@ -100,7 +101,8 @@ void World::load_scn(const ScenarioSettings &scn) {
 void World::create_terrain() {
 	ZoneScoped;
 	this->t.resize(scn.width, scn.height, scn.seed, scn.players.size(), scn.wrap, scn.type);
-	this->t.generate();
+	if (!t.campaign_map(game_root, map_index, pc_tiles)) t.generate();
+	else printf("[map] PC campaign terrain %u x %u\n", t.w,t.h);
 }
 
 NetTerrainMod World::fetch_terrain(int x, int y, unsigned &w, unsigned &h) {
@@ -624,7 +626,8 @@ void World::entity_task(WorldEvent &ev) {
 	switch (task.type) {
 		case EntityTaskType::advance:
 		case EntityTaskType::equip:
-			if (ent->is_alive() && !ent->is_constructing() && ent->type == EntityType::town_center)
+			if (ent->is_alive() && !ent->is_constructing() &&
+			    ent->type == (task.type == EntityTaskType::equip ? EntityType::storage_pit : EntityType::town_center))
 				research(ent->playerid, task.type == EntityTaskType::equip);
 			break;
 		case EntityTaskType::move:
@@ -755,7 +758,7 @@ void World::sanitize_player_settings(Server &ss) {
 
 				if (p.civ >= 0 && p.civ < ss.civs.size()) {
 					auto &names = ss.civs[ss.civnames[p.civ]];
-					p.name = names[rand() % names.size()];
+					if (!names.empty()) p.name = names[rand() % names.size()];
 				}
 			}
 		}
@@ -1060,6 +1063,7 @@ void World::create_entities() {
 	std::uniform_real_distribution<double> unif_jy(-y_jitter * 0.5, y_jitter * 0.5);
 
 	const double villager_radius = 4.0;
+	std::vector<std::pair<int,int>> bases;
 
 	// create player stuff
 	for (unsigned pid = first_player_idx; pid < this->players.size(); ++pid) {
@@ -1067,16 +1071,30 @@ void World::create_entities() {
 
 		int t_x = (int)(eps_x + eps_hw * cos(angle) + unif_jx(re));
 		int t_y = (int)(eps_y + eps_hh * sin(angle) + unif_jy(re));
-		// Keep a usable patch of land around every starting base, including island maps.
-		t_x = std::clamp(t_x, 12, (int)t.w - 13);
-		t_y = std::clamp(t_y, 12, (int)t.h - 13);
-		// Preserve the generated terrain around the settlement. Only fill water
-		// under the starting area so bases no longer sit on identical square lawns.
-		for (int dy=-11; dy<=11; ++dy) for (int dx=-11; dx<=11; ++dx) {
-			int x=t_x+dx, y=t_y+dy;
-			auto tile = Terrain::tile_type(t.tile_at(x,y));
-			if (is_water(tile) || tile == TileType::water_desert)
-				t.set({Terrain::tile_id(TileType::desert, re()%9)}, {0}, x,y,1,1);
+		// Search each sector for a flat clearing. Fixed sectors keep all eight
+		// starting areas separate, even on the 48-tile tutorial maps.
+		if (!pc_tiles.empty() || non_gaia_players() > 4) {
+			const int sectors[][2] = {{0,0},{2,2},{2,0},{0,2},{1,0},{1,2},{0,1},{2,1}};
+			const auto &sector = sectors[pid-first_player_idx];
+			int size = t.w/3, best = INT_MAX;
+			for (int y=sector[1]*size+7; y<(sector[1]+1)*size-8; y+=2)
+				for (int x=sector[0]*size+7; x<(sector[0]+1)*size-8; x+=2) {
+					int score = std::abs(x-t_x) + std::abs(y-t_y);
+					for (int yy=y-6; yy<=y+8; ++yy) for (int xx=x-6; xx<=x+8; ++xx) {
+						if (is_water(Terrain::tile_type(t.tile_at(xx,yy)))) score+=100;
+						if (t.h_at(xx,yy)!=t.h_at(x,y)) score+=4;
+						if (!pc_tiles.empty() && pc_tiles[yy*t.w+xx]==10) score+=2;
+					}
+					if (score < best) { best=score; t_x=x; t_y=y; }
+				}
+		} else {
+			t_x = std::clamp(t_x, 12, (int)t.w - 13);
+			t_y = std::clamp(t_y, 12, (int)t.h - 13);
+		}
+		bases.emplace_back(t_x,t_y);
+		for (int y=t_y-6; y<=t_y+8; ++y) for (int x=t_x-6; x<=t_x+8; ++x) {
+			if (is_water(Terrain::tile_type(t.tile_at(x,y))))
+				t.set({Terrain::tile_id(TileType::desert,re()%9)}, {0}, x,y,1,1);
 		}
 
 		add_building(EntityType::town_center, pid, t_x, t_y);
@@ -1121,6 +1139,18 @@ void World::create_entities() {
 		}
 	}
 
+	if (!pc_tiles.empty()) {
+		for (unsigned y=0; y<t.h; ++y) for (unsigned x=0; x<t.w; ++x) {
+			auto id = pc_tiles[y*t.w+x];
+			if (id != 10 && id != 13 && id != 20) continue;
+			// Sample dense forests to keep the simulation and initial network transfer bounded.
+			if ((x*37+y*71+x*y*3)%std::max(1u,t.w*t.h/4500) != 0) continue;
+			bool clearing = std::any_of(bases.begin(), bases.end(), [&](auto b) {
+				return std::abs(b.first-(int)x)<9 && std::abs(b.second-(int)y)<9;
+			});
+			if (!clearing) add_resource(id == 10 ? grass_tree(x+2*y) : desert_tree(x+2*y),x,y,0);
+		}
+	}
 	// Scatter small, contested gathering sites across the land between bases.
 	for (unsigned i = 0; i < t.w * t.h / 220; ++i) {
 		int x = 3 + re() % (t.w - 6), y = 3 + re() % (t.h - 6);

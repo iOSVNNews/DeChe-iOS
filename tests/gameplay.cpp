@@ -189,6 +189,15 @@ int main(int argc, char **argv) {
 			std::filesystem::path out = std::filesystem::temp_directory_path() / "deche-ci-game-data";
 			std::string error;
 			if (!bb::extract_game_zip(zip, out.string(), error)) throw std::runtime_error(error);
+			for (int i=0; i<aoe::pc_map_count; ++i) {
+				aoe::Terrain terrain;
+				auto size=aoe::pc_maps[i].size;
+				terrain.resize(size,size,1,8,false,aoe::TerrainType::normal);
+				std::vector<unsigned char> data;
+				if (!terrain.campaign_map(out.string(),i,data) || data.size()!=size*size)
+					throw std::runtime_error(std::string("Invalid PC map: ")+aoe::pc_maps[i].title);
+			}
+			std::cout << "PASS: " << aoe::pc_map_count << " PC maps" << std::endl;
 			aoe::io::DRS graphics((out / "data/graphics.drs").string());
 			auto villager = graphics.open_slp(aoe::io::DrsId::gif_villager_stand);
 			if (villager.frames.empty()) throw std::runtime_error("Missing villager sprite");

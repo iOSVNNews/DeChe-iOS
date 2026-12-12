@@ -69,6 +69,9 @@ void UICache::load_entities() {
 	for (const Entity &ent : e->gv.entities) {
 		if (ent.state == EntityState::decaying)
 			continue;
+		ImVec2 origin = e->tilepos(ent.x+1, ent.y, left, top);
+		if (origin.x < -240 || origin.y < -240 || origin.x > vp->WorkSize.x+240 ||
+		    origin.y > vp->WorkSize.y+360) continue;
 
 		if (is_building(ent.type)) {
 			const EntityBldInfo &info = ent.bld_info();

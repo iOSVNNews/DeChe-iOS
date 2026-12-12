@@ -78,11 +78,12 @@ void UICache::show_mobile_hud() {
 		for (unsigned y=0; y<map.h; y+=3) for (unsigned x=0; x<map.w; x+=3)
 			if (is_water(Terrain::tile_type(map.tile_at(x,y))))
 				dl->AddRectFilled(ImVec2(inset+x*sx,my+y*sy), ImVec2(inset+(x+3)*sx,my+(y+3)*sy), IM_COL32(47,93,122,255));
-		const ImU32 colors[] = {IM_COL32(235,87,60,255), IM_COL32(99,193,255,255), IM_COL32(255,116,86,255), IM_COL32(238,144,255,255)};
+		const ImU32 colors[] = {0, IM_COL32(99,193,255,255), IM_COL32(255,95,72,255), IM_COL32(255,231,71,255),
+			IM_COL32(196,136,255,255), IM_COL32(255,159,66,255), IM_COL32(68,234,178,255), IM_COL32(255,156,202,255), IM_COL32(245,245,245,255)};
 		for (const Entity &ent : e->gv.entities) {
 			if (!ent.is_alive() || !ent.playerid || is_resource(ent.type)) continue;
 			ImVec2 pt(inset+ent.x*sx, my+ent.y*sy);
-			dl->AddCircleFilled(pt, (ent.type == EntityType::town_center ? 4 : 2)*u, colors[ent.playerid%4], 8);
+			dl->AddCircleFilled(pt, (ent.type == EntityType::town_center ? 4 : 2)*u, colors[ent.playerid%9], 8);
 		}
 		auto point = [&](float x, float y) {
 			float sum = (x-left)/(e->tw/2), diff = (y-top)/(e->th/2);
@@ -124,12 +125,44 @@ void UICache::show_mobile_hud() {
 	}
 	if (dev.seconds) info += std::string(dev.equipping ? "   ·   Trang bị " : "   ·   Lên đời ") + std::to_string(dev.seconds) + "s";
 	else info += "   ·   Trang bị " + std::to_string(dev.gear);
-	if (mobile_panel != bb::build_menu) {
-		key(0,0,bb::idle,"Dân rảnh");
-		key(1,0,bb::box_workers,"Khoanh dân",bb::selection_armed());
-		key(2,0,bb::army,"Chọn quân");
-		key(3,0,bb::home,"Nhà chính");
-		key(4,0,bb::clear,"Bỏ chọn");
+	using ET = EntityType;
+	auto portrait = [&](ET type, float x, float y, float w, float h, unsigned owner) {
+		const auto &sheet = e->assets->anim_at(is_building(type) ? aoe::io::DrsId::gif_building_icons : aoe::io::DrsId::gif_unit_icons);
+		const auto &img = e->assets->at(sheet.try_at(owner, entity_info.at((unsigned)type).icon));
+		float scale = std::min(w/img.bnds.w,h/img.bnds.h);
+		float px=x+(w-img.bnds.w*scale)/2, py=y+(h-img.bnds.h*scale)/2;
+		image(img,px,py,scale);
+		dl->AddRect(ImVec2(px,py),ImVec2(px+img.bnds.w*scale,py+img.bnds.h*scale),gold,2*u);
+	};
+	const float row = dock_y+30*u;
+	auto card = [&](int i,int action,ET type,std::string name,std::string sub,bool available=true) {
+		float x=start+i*cell, w=cell-7*u;
+		button(action,x,row,w,110*u,"",false);
+		portrait(type,x,row+6*u,w-2*u,56*u,player_index());
+		centered(x,row+63*u,w,23*u,name,18,ivory);
+		centered(x,row+86*u,w,21*u,sub,16,available ? gold : IM_COL32(255,138,105,255));
+	};
+	auto shortcut = [&]() {
+		card(0,bb::idle,ET::villager,"Dân rảnh","Chọn dân");
+		button(bb::box_workers,start+cell,row,cell-7*u,110*u,"",bb::selection_armed());
+		float cx=start+1.5f*cell-3*u;
+		dl->AddRect(ImVec2(cx-29*u,row+12*u),ImVec2(cx+29*u,row+55*u),IM_COL32(145,232,165,255),0,0,2*u);
+		portrait(ET::villager,cx-16*u,row+18*u,32*u,32*u,player_index());
+		centered(start+cell,row+63*u,cell-7*u,23*u,"Khoanh dân",18,ivory);
+		centered(start+cell,row+86*u,cell-7*u,21*u,"Kéo để chọn",16,gold);
+		card(2,bb::army,ET::melee1,"Chọn quân","Tất cả");
+		card(3,bb::home,ET::town_center,"Nhà chính","Chọn nhà");
+		card(4,bb::find_barracks,ET::barracks,"Nhà lính","Chọn nhà");
+	};
+	bool own = ent && ent->playerid == player_index();
+	bool worker = false;
+	for (auto r:selected) {
+		const Entity *unit = e->gv.try_get(r);
+		if (unit && unit->playerid == player_index() && is_worker(unit->type)) worker=true;
+	}
+	if (!worker && (mobile_panel == bb::build_menu || mobile_panel == bb::gather_menu)) {
+		mobile_panel=0;
+		place_type=-1;
 	}
 	if (mobile_panel) key(4,1,bb::back,"Quay lại");
 	switch (mobile_panel) {
@@ -160,26 +193,77 @@ void UICache::show_mobile_hud() {
 	case bb::gather_menu:
 		key(0,1,bb::wood,"Chặt gỗ"); key(1,1,bb::food,"Hái quả");
 		key(2,1,bb::gold,"Đào vàng"); key(3,1,bb::stone,"Đào đá");
+		centered(start,row,width,52*u,"Giao việc cho dân đã chọn",20,ivory);
 		break;
-	case bb::tech_menu: {
-		Resources a = dev.cost(false), g = dev.cost(true);
-		auto n = [](int v) {return std::to_string(v);};
-		if (!dev.seconds) {
-			info = dev.age == 4 ? "Đời tối đa" : "Lên đời   " + n(a.food)+" thực  "+n(a.wood)+" gỗ"+(a.gold ? "  "+n(a.gold)+" vàng" : "")+(a.stone ? "  "+n(a.stone)+" đá" : "");
-			info += dev.available(true) ? "     ·     Trang bị   "+n(g.gold)+" vàng  "+n(g.stone)+" đá" : "     ·     Trang bị tối đa cho đời này";
-		}
-		button(bb::advance,start,dock_y+88*u,2*cell-7*u,52*u,"Lên đời",dev.available(false));
-		button(bb::equip,start+2*cell,dock_y+88*u,2*cell-7*u,52*u,"Nâng trang bị",dev.available(true));
-		break;
-	}
 	case bb::leave_menu:
 		info = "Về màn hình chính sẽ kết thúc trận này";
+		centered(start,row,width,52*u,"Bạn muốn kết thúc trận đấu?",23,ivory);
 		button(bb::quit,start,dock_y+88*u,4*cell-7*u,52*u,"Kết thúc trận và về menu",true);
 		break;
 	default:
-		key(0,1,bb::train_worker,"Xin dân 50"); key(1,1,bb::train_soldier,"Xin lính 50");
-		key(2,1,bb::build_menu,"Xây nhà"); key(3,1,bb::gather_menu,"Khai thác");
-		key(4,1,bb::tech_menu,"Nâng cấp",dev.seconds);
+		if (!own || e->cv.gameover) { shortcut(); break; }
+		key(4,0,bb::clear,"Bỏ chọn");
+		if (is_building(ent->type)) {
+			key(4,1,bb::idle,"Dân rảnh");
+			const bool town = ent->type == ET::town_center;
+			const bool producer = town || ent->type == ET::barracks;
+			if (ent->is_constructing()) {
+				centered(start,row,4*cell,110*u,"Đang xây dựng",22,gold);
+				break;
+			}
+			if (producer) {
+				ET recruit = town ? ET::villager : ET::melee1;
+				card(0,town ? bb::train_worker : bb::train_soldier,recruit,town ? "Xin dân" : "Xin lính","50 thực",p.res.food>=50);
+				auto q = host ? host->production(ent->ref) : ProductionStatus{};
+				float x=start+2*cell,w=2*cell-8*u;
+				centered(x,row+4*u,w,26*u,"Hàng đợi   "+std::to_string(q.queued)+"/5",18,gold);
+				float slot = std::min(w/5,50*u);
+				for (unsigned i=0;i<5;++i) {
+					float px=x+(w-slot*5)/2+slot*i;
+					dl->AddRect(ImVec2(px,row+34*u),ImVec2(px+slot-4*u,row+30*u+slot),gold,3*u);
+					if (i<q.queued) portrait(recruit,px+u,row+35*u,slot-6*u,slot-6*u,player_index());
+				}
+				if (q.queued) {
+					float progress=1.f-float(q.seconds)/entity_info.at((unsigned)recruit).time;
+					dl->AddRectFilled(ImVec2(x,row+92*u),ImVec2(x+w,row+99*u),IM_COL32(96,77,55,255));
+					dl->AddRectFilled(ImVec2(x,row+92*u),ImVec2(x+w*progress,row+99*u),IM_COL32(138,198,97,255));
+				}
+			}
+			if (town || ent->type == ET::storage_pit) {
+				bool gear = !town;
+				auto c = dev.cost(gear);
+				bool maxed = gear ? dev.gear+1>=dev.age : dev.age>=4;
+				auto n=[](unsigned v){return std::to_string(v);};
+				std::string cost = gear ? n(c.gold)+" vàng "+n(c.stone)+" đá" : n(c.food)+" thực "+n(c.wood)+" gỗ";
+				if (!gear && c.gold && !maxed) info += "   ·   Cần thêm "+n(c.gold)+" vàng"+(c.stone?" "+n(c.stone)+" đá":"");
+				card(gear ? 0 : 1,gear ? bb::equip : bb::advance,gear ? ET::melee1 : ET::town_center,
+					gear ? "Trang bị" : maxed ? "Đời IV" : "Lên đời "+n(dev.age+1),
+					dev.seconds ? "Đang nghiên cứu" : maxed ? "Đã tối đa" : cost, !maxed && p.res.can_afford(c));
+				if (gear) centered(start+cell,row,3*cell,110*u,"Lính được thêm 5 máu và 1 công mỗi cấp",18,ivory);
+			} else {
+				portrait(ent->type,start+cell,row+10*u,cell-7*u,82*u,player_index());
+				if (!producer) centered(start+2*cell,row,2*cell,110*u,ent->type==ET::house?"+4 chỗ ở":"Kho lương",19,gold);
+			}
+			break;
+		}
+		// Individual portraits select a member of a group and center the camera.
+		if (portrait_start >= selected.size()) portrait_start=0;
+		float slot = std::min(75*u,(3*cell-8*u)/5);
+		for (size_t j=0; j<5 && j+portrait_start<selected.size(); ++j) {
+			const Entity &unit = e->gv.get(selected[j+portrait_start]);
+			float x=start+j*slot, w=slot-5*u;
+			button(bb::portrait+int(j+portrait_start),x,row,w,52*u,"");
+			portrait(unit.type,x,row+2*u,w,40*u,unit.playerid);
+			dl->AddRectFilled(ImVec2(x+3*u,row+44*u),ImVec2(x+3*u+(w-6*u)*unit.stats.hp/std::max(1u,unit.stats.maxhp),row+49*u),IM_COL32(145,220,106,255));
+		}
+		if (selected.size()>5) key(3,0,bb::more_units,"Nhóm sau");
+		else key(3,0,bb::army,"Chọn quân");
+		key(0,1,bb::idle,"Dân rảnh");
+		key(1,1,bb::box_workers,"Khoanh dân",bb::selection_armed());
+		if (worker) {
+			key(2,1,bb::build_menu,"Xây nhà"); key(3,1,bb::gather_menu,"Khai thác");
+		} else centered(start+2*cell,row+58*u,2*cell,52*u,"Chạm đích để ra lệnh",18,ivory);
+		key(4,1,bb::home,"Nhà chính");
 	}
 	centered(start,dock_y,width,29*u,info,16,gold);
 	std::string hint;

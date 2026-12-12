@@ -77,6 +77,7 @@ void UICache::mouse_left_process() {
 
 void UICache::select_at(float mx, float my, bool select_area) {
 	if (place_type < 0) mobile_panel = 0;
+	portrait_start = 0;
 	build_menu = -1;
 
 	if (select_area) {
@@ -97,6 +98,30 @@ void UICache::select_at(float mx, float my, bool select_area) {
 		{
 			std::vector<IdPoolRef> hit;
 			collect(hit, mx, my);
+			// Use a finger-sized target around the nearest friendly unit.
+			// Keep direct resource/enemy taps intact while issuing orders.
+			const Entity *direct = hit.empty() ? nullptr : e->gv.try_get(hit.front());
+			float radius = 29.f * ImGui::GetIO().DisplaySize.y / 600.f;
+			float best = radius * radius;
+			const Entity *nearest = nullptr;
+			if (!direct || direct->playerid == player_index() || selected.empty()) {
+				for (const auto &v : entities) {
+					float dx = mx - (v.x + v.w*.5f), dy = my - (v.y + v.h*.5f);
+					float d = dx*dx + dy*dy;
+					if (d >= best) continue;
+					const Entity *unit = e->gv.try_get(v.ref);
+					if (!unit || !unit->is_alive() || unit->playerid != player_index() ||
+					    (!is_worker(unit->type) && unit->type != EntityType::melee1)) continue;
+					best = d;
+					nearest = unit;
+				}
+			}
+			if (nearest) {
+				selected = {nearest->ref};
+				feedback.clear();
+				play_sfx(SfxId::hud_click);
+				return;
+			}
 			Entity *he = hit.empty() ? nullptr : e->gv.try_get(hit.front());
 			bool own_unit_hit = he && he->playerid == player_index() && !he->is_constructing() && !is_resource(he->type);
 			bool own_units_selected = false;
@@ -209,6 +234,22 @@ void UICache::focus_map(float x, float y) {
 }
 
 bool UICache::bb_action(int action) {
+	if (action >= bb::portrait) {
+		size_t index = action - bb::portrait;
+		if (index >= selected.size()) return false;
+		const Entity *unit = e->gv.try_get(selected[index]);
+		if (!unit || !unit->is_alive()) return false;
+		selected = {unit->ref};
+		ImVec2 pos = e->tilepos(unit->x, unit->y);
+		e->cam_x = pos.x;
+		e->cam_y = pos.y;
+		feedback.clear();
+		bb::arm_selection(false);
+		portrait_start = 0;
+		return true;
+	}
+	if (action == bb::more_units) { portrait_start += 5; return true; }
+	portrait_start = 0;
 	if (action == bb::clear) {
 		selected.clear();
 		place_type = build_menu = -1;
@@ -232,18 +273,20 @@ bool UICache::bb_action(int action) {
 	}
 	const auto &all = e->gv.entities;
 	auto mine = [&](const Entity &u) { return u.playerid == player_index() && u.is_alive(); };
-	if (action == bb::idle || action == bb::home || action == bb::army || action == bb::center_camera) {
+	if (action == bb::idle || action == bb::home || action == bb::army || action == bb::find_barracks || action == bb::center_camera) {
 		std::vector<IdPoolRef> pick;
 		for (const Entity &u : all) {
 			if (!mine(u)) continue;
 			if (action == bb::idle ? is_worker(u.type) && u.state == EntityState::alive :
-			    action == bb::army ? u.type == EntityType::melee1 : u.type == EntityType::town_center)
+			    action == bb::army ? u.type == EntityType::melee1 :
+			    action == bb::find_barracks ? u.type == EntityType::barracks && !u.is_constructing() : u.type == EntityType::town_center)
 				pick.push_back(u.ref);
 		}
 		if (pick.empty()) {
 			if (action == bb::center_camera) return false;
-			return notify(action == bb::idle ? "Không có dân rảnh" : action == bb::army ? "Chưa có quân" : "Không còn nhà chính");
+			return notify(action == bb::idle ? "Không có dân rảnh" : action == bb::army ? "Chưa có quân" : action == bb::find_barracks ? "Cần nhà lính" : "Không còn nhà chính");
 		}
+		if (action == bb::find_barracks || action == bb::home) pick.resize(1);
 		const Entity &focus = e->gv.get(pick.front());
 		ImVec2 pos = e->tilepos(focus.x, focus.y);
 		e->cam_x = pos.x;
@@ -256,14 +299,11 @@ bool UICache::bb_action(int action) {
 	if (!e->client->is_running()) return notify("Bấm Tiếp tục để ra lệnh");
 	if (action == bb::train_worker || action == bb::train_soldier || action == bb::advance || action == bb::equip) {
 		bool soldier = action == bb::train_soldier;
-		EntityType producer = soldier ? EntityType::barracks : EntityType::town_center;
-		const Entity *b = nullptr;
-		for (const Entity &u : all) {
-			if (!mine(u) || u.type != producer || u.is_constructing()) continue;
-			if (!b) b = &u;
-			if (std::find(selected.begin(), selected.end(), u.ref) != selected.end()) { b = &u; break; }
-		}
-		if (!b) return notify(soldier ? "Cần xây nhà lính" : "Cần nhà chính");
+		EntityType producer = soldier ? EntityType::barracks :
+			action == bb::equip ? EntityType::storage_pit : EntityType::town_center;
+		const Entity *b = selected.size() == 1 ? e->gv.try_get(selected.front()) : nullptr;
+		if (!b || !mine(*b) || b->type != producer || b->is_constructing())
+			return notify("Chọn đúng nhà đã xây xong");
 		auto *server = dynamic_cast<Server *>(e->server.get());
 		if (action == bb::advance || action == bb::equip) {
 			if (!server) return notify("Chỉ hỗ trợ trong trận trên máy");
@@ -271,7 +311,7 @@ bool UICache::bb_action(int action) {
 			Development dev = server->development(player_index());
 			if (dev.seconds) return notify("Đang nghiên cứu");
 			if (!dev.available(gear)) return notify(gear ? "Đã đạt giới hạn trang bị của đời này" : "Đã lên đời cao nhất");
-			if (!res.can_afford(dev.cost(gear))) { mobile_panel = bb::tech_menu; return notify("Chưa đủ tài nguyên để nghiên cứu"); }
+			if (!res.can_afford(dev.cost(gear))) return notify("Chưa đủ tài nguyên để nghiên cứu");
 			server->research(e->cv.me, b->ref, gear);
 			return notify(gear ? "Đã yêu cầu nâng trang bị" : "Đã yêu cầu lên đời", true);
 		}
@@ -287,12 +327,7 @@ bool UICache::bb_action(int action) {
 		Entity *u = e->gv.try_get(ref);
 		if (u && mine(*u) && is_worker(u->type)) workers.push_back(ref);
 	}
-	if (workers.empty()) {
-		for (const Entity &u : all) {
-			if (mine(u) && is_worker(u.type) && u.state == EntityState::alive) { workers.push_back(u.ref); break; }
-		}
-	}
-	if (workers.empty()) return notify("Hãy chọn dân trước, không có dân rảnh");
+	if (workers.empty()) return notify("Hãy chọn dân trước");
 	selected = workers;
 	if (action == bb::house || action == bb::barracks || action == bb::granary || action == bb::storage) {
 		EntityType type = action == bb::house ? EntityType::house : action == bb::barracks ? EntityType::barracks :
@@ -344,6 +379,9 @@ bool UICache::tile_at(float mx, float my, int &tx, int &ty) {
 }
 
 bool UICache::valid_site(EntityType type, int tx, int ty) {
+#ifdef BB_IOS
+	if (auto *host = dynamic_cast<Server *>(e->server.get())) return host->valid_site(type,tx,ty);
+#endif
 	const EntityInfo &bi = entity_info.at((unsigned)type);
 	int s = (int)bi.size;
 	int x0 = tx - s / 2, y0 = ty - s / 2, x1 = tx + s / 2 + 1, y1 = ty + s / 2 + 1;

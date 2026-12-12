@@ -687,6 +687,7 @@ void UICache::game_mouse_process() {
 		}
 		build_menu = place_type = -1;
 		mobile_panel = 0;
+		portrait_start = 0;
 		std::string result = selected.empty() ? (workers_only ? "Không có dân trong vùng" : "Không có đơn vị trong vùng") :
 			"Đã chọn " + std::to_string(selected.size()) + (workers_only ? " dân" : " đơn vị");
 		notify(result.c_str(), !selected.empty());

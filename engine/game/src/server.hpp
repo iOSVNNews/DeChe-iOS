@@ -102,6 +102,10 @@ class World final {
 	std::set<unsigned> resources_out;
 	std::map<IdPoolRef, TrainQueue> train_queues;
 	uint64_t strategy_ticks = 0;
+	std::vector<unsigned char> pc_tiles;
+	std::string game_root;
+	unsigned ai_level = 1, map_index = 0;
+	friend class Server;
 	IServer *s;
 	bool gameover;
 	friend WorldView;
@@ -244,6 +248,15 @@ class Server final : public ServerSocketController, public IServer {
 public:
 	static constexpr unsigned max_peers = 255; // could be more. it's just to prevent DoS
 	Server();
+	void configure_match(const std::string &root, unsigned level, unsigned map) {
+		w.map_index = map;
+		w.game_root = root;
+		w.ai_level = std::min(2u, level);
+	}
+	bool valid_site(EntityType type, int x, int y) {
+		std::lock_guard<std::mutex> guard(w.m);
+		return w.can_place(type,x,y);
+	}
 	ProductionStatus production(IdPoolRef building) { return w.production(building); }
 	Development development(unsigned player) { return w.development(player); }
 	void research(IdPoolRef peer, IdPoolRef center, bool equipment) {
