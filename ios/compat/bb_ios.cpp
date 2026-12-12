@@ -464,6 +464,20 @@ void tick(SDL_Window *win) {
 	}
 }
 
+void reset_game_controls() {
+	g_game_tick = g_game_start = 0;
+	g_zoom = 1.0f;
+	g_fingers.clear();
+	g_actions.clear();
+	g_buttons.clear();
+	g_ui_rects.clear();
+	g_mode = Mode::none;
+	g_pressed = -1;
+	g_box_x = g_box_y = -1;
+	std::lock_guard<std::mutex> lk(g_pan_lock);
+	g_pan_x = g_pan_y = 0;
+}
+
 void game_frame() {
 	Uint32 now = SDL_GetTicks();
 	if (!in_game()) {

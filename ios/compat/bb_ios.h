@@ -35,6 +35,7 @@ void tick(SDL_Window *win);
 
 // Called every frame while a game is shown: enables pinch zoom.
 void game_frame();
+void reset_game_controls();
 
 // Draw the on-screen touch buttons (call while a game is shown, inside the ImGui frame).
 void overlay();

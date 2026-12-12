@@ -891,6 +891,10 @@ void Engine::start_multiplayer_game() {
 	keyctl.clear(KeyboardMode::gameplay);
 
 	cam_reset();
+#ifdef BB_IOS
+	ui.bb_action(4);
+	bb::reset_game_controls();
+#endif
 }
 
 void Engine::add_chat_text(const std::string &s) {
