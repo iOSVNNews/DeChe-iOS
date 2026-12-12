@@ -383,6 +383,27 @@ PATCHES = [
      '\tvoid bind(uint16_t port) { bind("0.0.0.0", port); }\n',
      '#ifdef BB_IOS\n\tvoid bind(uint16_t port) { bind("0.0.0.0", port, true); }\n#else\n'
      '\tvoid bind(uint16_t port) { bind("0.0.0.0", port); }\n#endif\n'),
+    # Backgrounds: use the largest picture the data has (trimmed data keeps one).
+    ('game/src/engine/assets.cpp',
+     '\tauto slp = drs.open_slp((DrsId)this->drs.bkg_id[2]);\n\timg.load(pal.get(), slp, 0, 0, id);\n',
+     '#ifdef BB_IOS\n'
+     '\tSlp slp;\n'
+     '\tfor (int k = 2; k >= 0; --k) {\n'
+     '\t\ttry {\n\t\t\tslp = drs.open_slp((DrsId)this->drs.bkg_id[k]);\n\t\t\tbreak;\n'
+     '\t\t} catch (std::exception&) {\n\t\t\tif (k == 0)\n\t\t\t\tthrow;\n\t\t}\n'
+     '\t}\n'
+     '#else\n'
+     '\tauto slp = drs.open_slp((DrsId)this->drs.bkg_id[2]);\n'
+     '#endif\n'
+     '\timg.load(pal.get(), slp, 0, 0, id);\n'),
+    # Chat taunts (sound/Taunt*.wav) are optional: trimmed data leaves them out.
+    ('game/src/engine/assets.cpp',
+     '\t\teng.sfx.load_taunt((TauntId)i, fname.c_str());\n',
+     '#ifdef BB_IOS\n'
+     '\t\ttry {\n\t\t\teng.sfx.load_taunt((TauntId)i, fname.c_str());\n\t\t} catch (std::exception&) {}\n'
+     '#else\n'
+     '\t\teng.sfx.load_taunt((TauntId)i, fname.c_str());\n'
+     '#endif\n'),
 ]
 
 
