@@ -496,6 +496,7 @@ void Engine::show_mobile_home() {
 			if (ImGui::Button(rtitle.c_str(), ImVec2(half_w, 42 * u))) ImGui::OpenPopup("Random Map PC");
 			ImGui::SetNextWindowSize(ImVec2(std::min(W - 40, 730 * u), 0));
 			if (ImGui::BeginPopupModal("Random Map PC", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+				rsize = choices("Kích thước", rmap_sizes, 4, rsize);
 				for (int i = 0; i < pc_random_map_count; ++i) {
 					if (i % 2) ImGui::SameLine();
 					if (ImGui::Button(pc_random_maps[i].title, ImVec2(320 * u, 44 * u))) {
@@ -545,7 +546,6 @@ void Engine::show_mobile_home() {
 				ImGui::EndPopup();
 			}
 		}
-		if (mode == 1) rsize = choices("Kích thước", rmap_sizes, 4, rsize);
 		const char *speeds[] = {"Chậm 0,75×","Chuẩn 1×","Nhanh 1,5×"};
 		int pace = choices("Tốc độ", speeds, 3, cfg.pace);
 		int level = choices("Độ khó AI", levels, 3, cfg.difficulty);
@@ -624,6 +624,7 @@ void Engine::show_mobile_home() {
 		}
 		bool enabled = sfx.is_enabled_sound();
 		if (ImGui::Checkbox("Hiệu ứng âm thanh", &enabled)) { sfx.set_enable_sound(enabled); save(); }
+		ImGui::SameLine(pair_w+32*u);
 		float volume = sfx.get_sound_volume();
 		ImGui::SetNextItemWidth(-1);
 		if (ImGui::SliderFloat("##volume", &volume, 0, 1, "Âm lượng %.1f")) sfx.set_sound_volume(volume);

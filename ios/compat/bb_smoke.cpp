@@ -31,6 +31,25 @@ public:
 		eng->cfg.difficulty = 2;
 		eng->cfg.rich_start = true;
 	}
+	static void islandMatch() {
+		largeMatch();
+		eng->cfg.map_mode=1;
+		eng->cfg.random_map=1;
+		eng->cfg.random_size=3;
+	}
+	static unsigned terrainSignature() {
+		const auto &t=eng->gv.t;
+		unsigned hash=2166136261u;
+		for (unsigned y=0;y<t.h;++y) for (unsigned x=0;x<t.w;++x)
+			hash=(hash^unsigned(Terrain::tile_type(t.tile_at(x,y))))*16777619u;
+		return hash;
+	}
+	static void checkRestored(unsigned expected) {
+		if (eng->bb_slot!=12 || eng->gv.players.size()!=3 || eng->gv.players.at(1).init.civ!=0 ||
+		    terrainSignature()!=expected)
+			throw std::runtime_error("Slot 12 did not restore the previous terrain, civilization and players");
+		checkHouse();
+	}
 	static ImVec2 workerPoint() {
 		auto &ui = eng->ui;
 		auto size = ImGui::GetIO().DisplaySize;
@@ -191,6 +210,7 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	const char *output = std::getenv("DECHE_RENDER_SMOKE");
 	if (!output) return false;
 	static Uint32 started = SDL_GetTicks();
+	static unsigned original=0, islands=0;
 	static int home_frames = 0, game_frames = 0, stage = 0, release_after = 0;
 	if (!error.empty()) throw std::runtime_error(error);
 	if (SDL_GetTicks() - started > 85000) throw std::runtime_error("Rendered game startup timed out");
@@ -215,6 +235,35 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		printf("[smoke] saved %s\n", name);
 	};
 	ImGuiIO &io = ImGui::GetIO();
+	if (ready && !in_game && stage>=4 && stage%2==0) {
+		using Smoke = aoe::ui::MobileSmoke;
+		++home_frames;
+		auto click=[&](float x,float y) {
+			cursor=ImVec2(x,y); cursor_valid=true; pending_button=1; release_after=2;
+		};
+		if (home_frames==1) SDL_SetWindowSize(SDL_GL_GetCurrentWindow(),1280,600);
+		if (home_frames==9 && stage==4) {
+			Smoke::islandMatch();
+			click(640,462);
+		}
+		if (home_frames==17 && stage==4) {
+			auto *p=ImGui::FindWindowByName("Cài đặt##home");
+			if (!p || !p->Active || p->ScrollMax.y>2) throw std::runtime_error("Random map team settings overflow");
+			screenshot("island-settings.png");
+			click(640,p->Pos.y+p->Size.y-32);
+		}
+		if (home_frames==26) {
+			if (stage==8) click(640,380);
+			else { click(640,298); ++stage; game_frames=0; }
+		}
+		if (stage==8 && home_frames==34) {
+			auto *p=ImGui::FindWindowByName("Tải trận đã lưu");
+			if (!p || !p->Active) throw std::runtime_error("Cannot open load menu");
+			screenshot("load-slots.png");
+			click(p->Pos.x+p->Size.x-120,p->Pos.y+p->Size.y-90);
+			++stage; game_frames=0;
+		}
+	}
 	if (ready && !in_game && home_frames == 0 && (stage == 0 || stage == 2))
 		SDL_SetWindowSize(SDL_GL_GetCurrentWindow(), stage == 0 ? 1280 : 800, 600);
 	if (release_after && --release_after == 0) pending_button = 2;
@@ -245,7 +294,7 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		++stage;
 		game_frames = 0;
 	}
-	if (in_game && (stage == 1 || stage == 3)) {
+	if (in_game && stage%2==1) {
 		++game_frames;
 		auto finger = [](Uint32 type, float x, float y, SDL_FingerID id=1) {
 			SDL_Event ev{};
@@ -256,6 +305,29 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			if (SDL_PushEvent(&ev) < 0) throw std::runtime_error("Touch injection failed");
 		};
 		auto tap = [&](float x, float y) { finger(SDL_FINGERDOWN,x,y); finger(SDL_FINGERUP,x,y); };
+		if (stage>=5) {
+			using Smoke = aoe::ui::MobileSmoke;
+			if (game_frames==50) {
+				if (stage==9) {
+					Smoke::checkRestored(original);
+					screenshot("restored.png");
+					return true;
+				}
+				Smoke::checkMatch();
+				tap(.74f,.045f);
+			}
+			if (game_frames==57) {
+				Smoke::checkOverview(true);
+				unsigned hash=Smoke::terrainSignature();
+				if (stage==7 && islands==hash) throw std::runtime_error("Random terrain repeated across matches");
+				islands=hash;
+				screenshot(stage==5 ? "islands-a.png" : "islands-b.png");
+				tap(.74f,.045f);
+			}
+			if (game_frames==63) tap(.91f,.048f);
+			if (game_frames==69) { tap(.41f,.94f); ++stage; home_frames=0; }
+			return false;
+		}
 		bool wide = stage == 1;
 		if (game_frames == 43) {
 			auto point = aoe::ui::MobileSmoke::workerPoint();
@@ -380,7 +452,11 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			}
 			if (game_frames == 268) {
 				screenshot("rome-center.png");
-				return true;
+				tap(.91f,.048f);
+			}
+			if (game_frames==274) {
+				tap(.41f,.94f);
+				stage=4; home_frames=0;
 			}
 			return false;
 		}
@@ -393,6 +469,7 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			if (!Mix_PlayingMusic()) throw std::runtime_error("Unmute button did not restart music");
 			aoe::ui::MobileSmoke::checkMenu(true);
 			screenshot("menu.png");
+			original=aoe::ui::MobileSmoke::terrainSignature();
 			aoe::ui::MobileSmoke::checkSlots();
 		}
 		if (game_frames == 197) {
