@@ -238,6 +238,7 @@ public:
 	const EntityImgInfo &img_info() const;
 
 	bool imgtick(unsigned n) noexcept;
+	bool in_range(const Entity&) const noexcept;
 private:
 	void reset_anim() noexcept;
 	bool set_state(EntityState) noexcept;
@@ -247,7 +248,6 @@ private:
 	int goal_x = -1, goal_y = -1;
 	bool move(WorldView&, const Entity *target = nullptr) noexcept;
 	bool attack(WorldView&) noexcept;
-	bool in_range(const Entity&) const noexcept;
 
 	/* Compute facing angle and return euclidean distance. */
 	float lookat(float x, float y) noexcept;

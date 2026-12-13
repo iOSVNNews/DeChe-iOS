@@ -1239,6 +1239,7 @@ void World::add_building(EntityType t, unsigned player, int x, int y) {
 	auto p = entities.emplace(t, player, x, y);
 	assert(p.second);
 	if (t == EntityType::gate) set_gate(x, y, player);
+	if (t == EntityType::farm) p.first->second.food_left = pc::farm_food;
 	apply_civ_bonuses(p.first->second, players.at(player).init.civilization());
 
 	players.at(player).new_entity(p.first->second);
@@ -1592,7 +1593,6 @@ void World::create_entities() {
 					add_building(et, obj.player, ix, iy);
 					unsigned unlock = unlock_age(et);
 					if (players[obj.player].development.age < unlock) players[obj.player].development.age = unlock;
-					if (et == EntityType::farm) entities.rbegin()->second.food_left = pc::farm_food;
 				}
 			} else {
 				add_unit(et, obj.player, obj.x, obj.y, obj.angle);
