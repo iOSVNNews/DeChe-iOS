@@ -1,6 +1,9 @@
 #include "../engine.hpp"
+#include "../localization.hpp"
 
 #include <cstdint>
+#include <algorithm>
+#include <random>
 
 #include <iostream>
 #include <fstream>
@@ -33,8 +36,35 @@ Config::~Config() {
 		save(path);
 }
 
+unsigned Config::match_seed() {
+	unsigned seed = std::random_device{}() ^ unsigned(SDL_GetPerformanceCounter());
+	if (map_mode == 1) {
+		// Reproducible terrain; avoid starting twice in the same island sector.
+		if (1u + seed%8u == last_sector) seed ^= 1u + (seed/8u)%7u;
+		last_sector = 1u + seed%8u;
+		save(path.empty() ? "config.ini" : path);
+	}
+	return seed;
+}
+
+std::array<unsigned, MAX_PLAYERS> Config::match_teams(unsigned n, unsigned seed) const {
+	std::array<unsigned, MAX_PLAYERS> teams{};
+	n = std::min(n, unsigned(teams.size()));
+	for (unsigned i = 1; i < n; ++i) {
+		if (team_mode == 5) teams[i] = unsigned(std::clamp(custom_teams[i-1], 1, 8));
+		else if (team_mode == 4) teams[i] = 1 + (i-1)%std::min(3u, n-1);
+		else if (team_mode >= 1 && team_mode <= 3) teams[i] = 1 + (i-1)%(team_mode+1);
+		else teams[i] = i;
+	}
+	if (team_mode == 4 && n > 2)
+		std::shuffle(teams.begin()+1, teams.begin()+n, std::mt19937(seed));
+	return teams;
+}
+
 void Config::reset() {
 	pace = 1;
+	language = UiLanguage::Vietnamese;
+	set_ui_language(language);
 	path.clear();
 	game_dir.clear();
 	autostart = false;
@@ -43,6 +73,8 @@ void Config::reset() {
 
 ipStatus Config::load(const std::string &path) {
 	ZoneScoped;
+	language = UiLanguage::Vietnamese;
+	set_ui_language(language);
 	IniParser ini(path.c_str());
 	if (!ini.exists()) {
 		perror(path.c_str());
@@ -58,6 +90,12 @@ ipStatus Config::load(const std::string &path) {
 #endif
 
 	autostart = ini.get_or_default("", "autostart", false);
+	std::string language_code;
+	if (ini.try_get("", "ui_language", language_code) == ipStatus::ok)
+		language = parse_ui_language(language_code);
+	else if (ini.get_or_default("", "english_ui", false))
+		language = UiLanguage::English;
+	set_ui_language(language);
 	ini.try_get("", "username", username);
 	double choice = 0;
 	if (ini.try_clamp("match", "pace", choice, 0, 2) == ipStatus::ok) pace = (int)choice;
@@ -65,18 +103,25 @@ ipStatus Config::load(const std::string &path) {
 	if (ini.try_clamp("match", "map_mode", choice, 0, 2) == ipStatus::ok) map_mode = (int)choice;
 	if (ini.try_clamp("match", "random_map", choice, 0, 9) == ipStatus::ok) random_map = (int)choice;
 	if (ini.try_clamp("match", "random_size", choice, 0, 3) == ipStatus::ok) random_size = (int)choice;
-	if (ini.try_clamp("match", "team_mode", choice, 0, 3) == ipStatus::ok) team_mode = (int)choice;
+	if (ini.try_clamp("match", "team_mode", choice, 0, 5) == ipStatus::ok) team_mode = (int)choice;
+	if (ini.try_clamp("match", "color", choice, 0, 8) == ipStatus::ok) player_color = (int)choice;
+	if (ini.try_clamp("match", "last_sector", choice, 0, 8) == ipStatus::ok) last_sector = unsigned(choice);
+	if (ini.try_clamp("match", "brightness", choice, 0, 2) == ipStatus::ok) brightness = int(choice);
+	// v1.0.80 used team_0..7 and encoded Random/Custom as 2/3, not 4/5.
+	const bool old_teams = ini.try_clamp("match", "team_0", choice, 1, 8) == ipStatus::ok &&
+		ini.try_clamp("match", "team0", choice, 1, 8) != ipStatus::ok;
+	if (old_teams && (team_mode == 2 || team_mode == 3)) team_mode += 2;
+	for (int i = 0; i < 8; ++i) {
+		const auto key = (old_teams ? "team_" : "team") + std::to_string(i);
+		if (ini.try_clamp("match", key.c_str(), choice, 1, 8) == ipStatus::ok) custom_teams[i] = int(choice);
+	}
 	if (ini.try_clamp("match", "opponents", choice, 1, 7) == ipStatus::ok) opponents = (int)choice;
 	if (ini.try_clamp("match", "difficulty", choice, 0, 2) == ipStatus::ok) difficulty = (int)choice;
 	if (ini.try_clamp("match", "civ", choice, 0, 15) == ipStatus::ok) civilization = (int)choice;
 	rich_start = ini.get_or_default("match", "rich_start", false);
 	reveal_map = ini.get_or_default("match", "reveal_map", false);
-	fog = ini.get_or_default("match", "fog", !reveal_map);
-	if (ini.try_clamp("match","last_sector",choice,0,8)==ipStatus::ok) last_sector=unsigned(choice);
-	if (ini.try_clamp("match","color",choice,1,8)==ipStatus::ok) player_color=int(choice);
-	if (ini.try_clamp("match","brightness",choice,0,2)==ipStatus::ok) brightness=int(choice);
-	for (int i=0;i<8;++i)
-		if (ini.try_clamp("match",("team_"+std::to_string(i)).c_str(),choice,1,8)==ipStatus::ok) team[i]=int(choice);
+	fog_of_war = ini.get_or_default("match", "fog_of_war", ini.get_or_default("match", "fog", true));
+	full_light = ini.get_or_default("match", "full_light", false);
 	death_match = ini.get_or_default("match", "death_match", false);
 
 
@@ -108,6 +153,7 @@ void Config::save(const std::string &path) {
 
 	ini.add_cache("legacy", "game_directory", game_dir);
 	ini.add_cache("", "autostart", autostart);
+	ini.add_cache("", "ui_language", std::string(ui_language_code(language)));
 	ini.add_cache("", "username", username);
 	ini.add_cache("match", "pace", (double)pace);
 	ini.add_cache("match", "civ", (double)civilization);
@@ -116,15 +162,20 @@ void Config::save(const std::string &path) {
 	ini.add_cache("match", "random_map", (double)random_map);
 	ini.add_cache("match", "random_size", (double)random_size);
 	ini.add_cache("match", "team_mode", (double)team_mode);
+	ini.add_cache("match", "last_sector", double(last_sector));
+	ini.add_cache("match", "brightness", double(brightness));
+	ini.add_cache("match", "color", (double)player_color);
+	for (int i = 0; i < 8; ++i) {
+		char key[8];
+		snprintf(key, sizeof key, "team%d", i);
+		ini.add_cache("match", key, (double)custom_teams[i]);
+	}
 	ini.add_cache("match", "opponents", (double)opponents);
 	ini.add_cache("match", "rich_start", rich_start);
 	ini.add_cache("match", "reveal_map", reveal_map);
+	ini.add_cache("match", "fog_of_war", fog_of_war);
+	ini.add_cache("match", "full_light", full_light);
 	ini.add_cache("match", "death_match", death_match);
-	ini.add_cache("match","last_sector",double(last_sector));
-	ini.add_cache("match","color",double(player_color));
-	ini.add_cache("match","brightness",double(brightness));
-	ini.add_cache("match","fog",fog);
-	for (int i=0;i<8;++i) ini.add_cache("match","team_"+std::to_string(i),double(team[i]));
 	ini.add_cache("match", "difficulty", (double)difficulty);
 
 	const char *section = "audio";

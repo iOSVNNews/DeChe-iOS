@@ -5,6 +5,11 @@ name: Build IPA
 # (tách từ folkertvanverseveld/aoe, Apache-2.0) và được viết tiếp ở đây.
 on:
   workflow_dispatch:
+    inputs:
+      verify_ipa:
+        description: 'Build an IPA artifact only, without publishing a release'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths-ignore: ['**.md']
@@ -70,10 +75,10 @@ jobs:
   ipa:
     # Linux checks can start while the previous iOS build is finishing.
     concurrency:
-      group: build-ipa
+      group: ${{ inputs.verify_ipa && format('verify-ipa-{0}', github.ref) || 'build-ipa' }}
       cancel-in-progress: false
     needs: gameplay
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.verify_ipa)
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -134,7 +139,7 @@ jobs:
           retention-days: 7
 
       - name: Publish release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && !inputs.verify_ipa
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

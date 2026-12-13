@@ -1,3 +1,4 @@
+#include "../localization.hpp"
 #include "../ui.hpp"
 
 #include "../debug.hpp"
@@ -36,9 +37,11 @@ unsigned UICache::player_index() const {
 }
 
 unsigned UICache::display_color(unsigned pid) const {
-	unsigned mine=player_index(), chosen=unsigned(e->cfg.player_color);
-	if (!mine || !pid) return pid;
-	return pid==mine ? chosen : pid==chosen ? mine : pid;
+	if (pid < e->gv.players.size()) {
+		unsigned color = e->gv.players[pid].init.color;
+		if (color >= 1 && color <= 8) return color;
+	}
+	return pid;
 }
 
 void UICache::mouse_left_process() {
@@ -287,23 +290,20 @@ bool UICache::bb_action(int action) {
 		e->sfx.set_enable_music(!e->sfx.is_enabled_music());
 		return true;
 	}
-	if (action == bb::save_game) {
-		confirm_slot = 0;
-		mobile_panel = bb::save_game;
-		return true;
-	}
 	if (mobile_panel == bb::save_game && action>=bb::save_slot_1 && action<bb::save_slot_1+12) {
 		auto *host = dynamic_cast<Server *>(e->server.get());
-		if (!host) return notify("Chỉ chủ trận có thể lưu");
+		if (!host) return notify(tr("Chỉ chủ trận có thể lưu"));
 		unsigned slot = unsigned(action-bb::save_slot_1)+1;
-		if (bb::has_save_game(slot) && confirm_slot!=slot) {
+		const auto file = host->online() ? bb::online_save_game_path(slot) : bb::save_game_path(slot, false);
+		const bool occupied = host->online() ? World::peek_save(file, MatchMode::Online).exists : bb::has_save_game(slot);
+		if (occupied && confirm_slot != slot) {
 			confirm_slot=slot;
-			return notify("Chạm lại ô đã chọn để ghi đè");
+			return notify(tr("Chạm lại ô đã chọn để ghi đè"));
 		}
-		if (!host->save_game(bb::save_game_path(slot))) return notify("Không lưu được trận đấu");
+		if (!host->save_game(file)) return notify(tr("Không lưu được trận đấu"));
 		confirm_slot=0;
 		mobile_panel=0;
-		return notify(("Đã lưu trận vào ô "+std::to_string(slot)).c_str(), true);
+		return notify((tr("Đã lưu vào Ô #")+std::to_string(slot)).c_str(), true);
 	}
 	if (action==bb::more_buildings) {
 		place_type=-1;
@@ -338,7 +338,7 @@ bool UICache::bb_action(int action) {
 		if (host) {
 			host->cycle_speed();
 			char buf[48];
-			snprintf(buf, sizeof buf, "Tốc độ game: %.2gx", host->match_speed());
+			snprintf(buf, sizeof buf, tr("Tốc độ game: %.2gx"), host->match_speed());
 			e->sfx.play_sfx(SfxId::hud_click);
 			return notify(buf, true);
 		}
@@ -347,7 +347,7 @@ bool UICache::bb_action(int action) {
 		mc.cmd = MatchCmdType::cycle_speed;
 		e->client->send_match_cmd(mc);
 		e->sfx.play_sfx(SfxId::hud_click);
-		return notify("Đã yêu cầu đổi tốc độ", true);
+		return notify(tr("Đã yêu cầu đổi tốc độ"), true);
 	}
 	if (action == bb::cycle_stance) {
 		auto *host = dynamic_cast<Server *>(e->server.get());
@@ -367,8 +367,8 @@ bool UICache::bb_action(int action) {
 			}
 			if (!any) return false;
 			e->sfx.play_sfx(SfxId::hud_click);
-			const char *lbl = next_st == UnitStance::defensive ? "Thế: Phòng thủ" :
-				next_st == UnitStance::stand_ground ? "Thế: Đứng yên" : "Thế: Chủ động";
+			const char *lbl = next_st == UnitStance::defensive ? tr("Thế: Phòng thủ") :
+				next_st == UnitStance::stand_ground ? tr("Thế: Đứng yên") : tr("Thế: Chủ động");
 			return notify(lbl, true);
 		}
 		UnitStance target_stance = UnitStance::aggressive;
@@ -388,13 +388,13 @@ bool UICache::bb_action(int action) {
 		}
 		if (!any) return false;
 		e->sfx.play_sfx(SfxId::hud_click);
-		const char *lbl = target_stance == UnitStance::defensive ? "Thế: Phòng thủ" :
-			target_stance == UnitStance::stand_ground ? "Thế: Đứng yên" : "Thế: Chủ động";
+		const char *lbl = target_stance == UnitStance::defensive ? tr("Thế: Phòng thủ") :
+			target_stance == UnitStance::stand_ground ? tr("Thế: Đứng yên") : tr("Thế: Chủ động");
 		return notify(lbl, true);
 	}
 	if (action == bb::delete_ent) {
-		if (!e->client || !e->client->is_running()) return notify("Bấm Tiếp tục để ra lệnh");
-		if (selected.empty()) return notify("Chưa chọn đơn vị để xóa");
+		if (!e->client || !e->client->is_running()) return notify(tr("Bấm Tiếp tục để ra lệnh"));
+		if (selected.empty()) return notify(tr("Chưa chọn đơn vị để xóa"));
 		bool any = false;
 		for (IdPoolRef ref : selected) {
 			const Entity *u = e->gv.try_get(ref);
@@ -407,7 +407,7 @@ bool UICache::bb_action(int action) {
 		selected.clear();
 		mobile_panel = 0;
 		e->sfx.play_sfx(SfxId::hud_click);
-		return notify("Đã xóa đơn vị đã chọn", true);
+		return notify(tr("Đã xóa đơn vị đã chọn"), true);
 	}
 	if (action >= bb::ally_toggle && action < bb::ally_toggle + int(MAX_PLAYERS)) {
 		auto *host = dynamic_cast<Server *>(e->server.get());
@@ -422,7 +422,7 @@ bool UICache::bb_action(int action) {
 			e->client->send_match_cmd(mc);
 		} else return false;
 		e->sfx.play_sfx(SfxId::chat);
-		return notify("Đã cập nhật quan hệ ngoại giao", true);
+		return notify(tr("Đã cập nhật quan hệ ngoại giao"), true);
 	}
 	if (action >= bb::tribute && action < bb::tribute + int(MAX_PLAYERS) * 4) {
 		auto *host = dynamic_cast<Server *>(e->server.get());
@@ -432,24 +432,24 @@ bool UICache::bb_action(int action) {
 		if (host) {
 			if (!host->tribute(player_index(), target, kind, 100)) {
 				e->sfx.play_sfx(SfxId::queue_error);
-				return notify("Cần ít nhất 100 tài nguyên để viện trợ");
+				return notify(tr("Cần ít nhất 100 tài nguyên để viện trợ"));
 			}
 		} else if (e->client) {
 			const Resources &r = e->gv.players[player_index()].res;
 			int have = kind == 0 ? r.food : kind == 1 ? r.wood : kind == 2 ? r.gold : r.stone;
-			if (have < 100) { e->sfx.play_sfx(SfxId::queue_error); return notify("Cần ít nhất 100 tài nguyên để viện trợ"); }
+			if (have < 100) { e->sfx.play_sfx(SfxId::queue_error); return notify(tr("Cần ít nhất 100 tài nguyên để viện trợ")); }
 			NetMatchCmd mc;
 			mc.cmd = MatchCmdType::tribute;
 			mc.a = target; mc.b = kind; mc.c = 100;
 			e->client->send_match_cmd(mc);
 		} else return false;
 		e->sfx.play_sfx(SfxId::chat);
-		return notify("Đã gửi viện trợ 100 tài nguyên", true);
+		return notify(tr("Đã gửi viện trợ 100 tài nguyên"), true);
 	}
 	if (action >= bb::play_taunt && action < bb::play_taunt + 50) {
 		unsigned tid = unsigned(action - bb::play_taunt);
 		e->sfx.play_taunt(TauntId(tid));
-		return notify("Đã phát tín hiệu giọng nói", true);
+		return notify(tr("Đã phát tín hiệu giọng nói"), true);
 	}
 	if (action != bb::center_camera) {
 		feedback.clear();
@@ -486,7 +486,13 @@ bool UICache::bb_action(int action) {
 		}
 		if ((action >= bb::build_menu && action <= bb::leave_menu) ||
 		    action == bb::diplomacy_menu || action == bb::scores_menu ||
-		    action == bb::cheat_menu || action == bb::chat_menu) {
+		    action == bb::cheat_menu || action == bb::chat_menu || action == bb::save_game) {
+			auto *host = dynamic_cast<Server *>(e->server.get());
+			if (action == bb::save_game) confirm_slot = 0;
+			if (action == bb::save_game && !host)
+				return notify(tr("Chỉ chủ phòng được lưu trận"));
+			if (action == bb::cheat_menu && (!host || host->online()))
+				return notify(tr("Không thể dùng cheat khi chơi online"));
 			mobile_panel = mobile_panel == action ? 0 : action;
 			return true;
 		}
@@ -505,7 +511,7 @@ bool UICache::bb_action(int action) {
 		}
 		if (pick.empty()) {
 			if (action == bb::center_camera) return false;
-			return notify(action == bb::idle ? "Không có dân rảnh" : action == bb::army ? "Chưa có quân" : action == bb::find_barracks ? "Cần nhà lính" : "Không còn nhà chính");
+			return notify(action == bb::idle ? tr("Không có dân rảnh") : action == bb::army ? tr("Chưa có quân") : action == bb::find_barracks ? tr("Cần nhà lính") : tr("Không còn nhà chính"));
 		}
 		if (action == bb::find_barracks || action == bb::home) pick.resize(1);
 		const Entity &focus = e->gv.get(pick.front());
@@ -516,23 +522,23 @@ bool UICache::bb_action(int action) {
 		return true;
 	}
 	const Resources &res = e->gv.players[player_index()].res;
-	if (e->cv.gameover) return notify("Trận đấu đã kết thúc");
-	if (!e->client->is_running()) return notify("Bấm Tiếp tục để ra lệnh");
+	if (e->cv.gameover) return notify(tr("Trận đấu đã kết thúc"));
+	if (!e->client->is_running()) return notify(tr("Bấm Tiếp tục để ra lệnh"));
 	if (action>=bb::research_tech && action<bb::research_tech+int(Upgrade::count)) {
 		auto u=Upgrade(action-bb::research_tech);
 		auto *host=dynamic_cast<Server *>(e->server.get());
 		auto *lab=selected.size()==1 ? e->gv.try_get(selected.front()) : nullptr;
 		if (!lab || !mine(*lab) || lab->type!=lab_for(u) || lab->is_constructing()) return false;
 		auto dev=host ? host->development(player_index()) : e->gv.hud.dev;
-		if (dev.seconds) return notify("Đang nghiên cứu");
-		if (dev.learned(u)) return notify("Đã nâng cấp");
+		if (dev.seconds) return notify(tr("Đang nghiên cứu"));
+		if (dev.learned(u)) return notify(tr("Đã nâng cấp"));
 		if (!civ_allows_upgrade(e->gv.players[player_index()].init.civilization(), u))
-			return notify("Văn minh này không hỗ trợ");
-		if (!dev.can_learn(u)) return notify("Chưa đủ đời hoặc thiếu công nghệ trước");
-		if (!res.can_afford(dev.price(u))) return notify("Chưa đủ tài nguyên");
+			return notify(tr("Văn minh này không hỗ trợ"));
+		if (!dev.can_learn(u)) return notify(tr("Chưa đủ đời hoặc thiếu công nghệ trước"));
+		if (!res.can_afford(dev.price(u))) return notify(tr("Chưa đủ tài nguyên"));
 		if (host) host->upgrade(e->cv.me,lab->ref,u);
 		else e->client->entity_upgrade(lab->ref, u);
-		return notify("Đã bắt đầu nghiên cứu",true);
+		return notify(tr("Đã bắt đầu nghiên cứu"),true);
 	}
 	bool extra=action>=bb::recruit && action<bb::recruit+int(EntityType::max);
 	if (extra || action == bb::train_worker || action == bb::train_soldier || action == bb::advance || action == bb::equip) {
@@ -542,40 +548,40 @@ bool UICache::bb_action(int action) {
 			action == bb::equip ? EntityType::storage_pit : EntityType::town_center;
 		const Entity *b = selected.size() == 1 ? e->gv.try_get(selected.front()) : nullptr;
 		if (!b || !mine(*b) || b->type != producer || b->is_constructing())
-			return notify("Chọn đúng nhà đã xây xong");
+			return notify(tr("Chọn đúng nhà đã xây xong"));
 		auto *server = dynamic_cast<Server *>(e->server.get());
 		Development dev = server ? server->development(player_index()) : e->gv.hud.dev;
 		if (action == bb::advance || action == bb::equip) {
 			bool gear = action == bb::equip;
-			if (dev.seconds) return notify("Đang nghiên cứu");
-			if (!dev.available(gear)) return notify(gear ? "Đã đạt giới hạn trang bị của đời này" : "Đã lên đời cao nhất");
+			if (dev.seconds) return notify(tr("Đang nghiên cứu"));
+			if (!dev.available(gear)) return notify(gear ? tr("Đã đạt giới hạn trang bị của đời này") : tr("Đã lên đời cao nhất"));
 			unsigned have_blds = server ? server->age_buildings(player_index()) : unsigned(e->gv.hud.age_blds);
 			if (!gear && have_blds < 2) {
-				std::string msg = "Cần 2 nhà đời " + std::to_string(dev.age);
+				std::string msg = tr("Cần 2 nhà đời ") + std::to_string(dev.age);
 				return notify(msg.c_str());
 			}
-			if (!res.can_afford(dev.cost(gear))) return notify("Chưa đủ tài nguyên để nghiên cứu");
+			if (!res.can_afford(dev.cost(gear))) return notify(tr("Chưa đủ tài nguyên để nghiên cứu"));
 			if (server) server->research(e->cv.me, b->ref, gear);
 			else if (gear) e->client->entity_equip(b->ref);
 			else e->client->entity_advance(b->ref);
-			return notify(gear ? "Đã yêu cầu nâng trang bị" : "Đã yêu cầu lên đời", true);
+			return notify(gear ? tr("Đã yêu cầu nâng trang bị") : tr("Đã yêu cầu lên đời"), true);
 		}
-		if (dev.age<unlock_age(train)) return notify("Chưa đủ đời");
+		if (dev.age<unlock_age(train)) return notify(tr("Chưa đủ đời"));
 		if (!civ_allows_unit(e->gv.players[player_index()].init.civilization(), train))
-			return notify("Văn minh này không có quân này");
-		if (!res.can_afford(e->gv.players[player_index()].init.cost(train))) return notify("Chưa đủ tài nguyên");
+			return notify(tr("Văn minh này không có quân này"));
+		if (!res.can_afford(e->gv.players[player_index()].init.cost(train))) return notify(tr("Chưa đủ tài nguyên"));
 		auto q = server ? server->production(b->ref) : e->gv.hud.production(b->ref);
-		if (q.queued >= 5) return notify("Hàng đợi đã đầy");
+		if (q.queued >= 5) return notify(tr("Hàng đợi đã đầy"));
 		e->client->entity_train(b->ref, train);
 		selected = {b->ref};
-		return notify(train!=EntityType::villager ? "Đã gửi lệnh luyện lính" : "Đã gửi lệnh xin dân", true);
+		return notify(train!=EntityType::villager ? tr("Đã gửi lệnh luyện lính") : tr("Đã gửi lệnh xin dân"), true);
 	}
 	std::vector<IdPoolRef> workers;
 	for (IdPoolRef ref : selected) {
 		Entity *u = e->gv.try_get(ref);
 		if (u && mine(*u) && is_worker(u->type)) workers.push_back(ref);
 	}
-	if (workers.empty()) return notify("Hãy chọn dân trước");
+	if (workers.empty()) return notify(tr("Hãy chọn dân trước"));
 	selected = workers;
 	for (const auto &choice : building_choices) if (choice.action==action) {
 		EntityType type=choice.type;
@@ -584,7 +590,7 @@ bool UICache::bb_action(int action) {
 		auto dev=host ? host->development(player_index()) : e->gv.hud.dev;
 		auto need=build_requirement(type,dev,player_index(),all,e->gv.players[player_index()].init.civilization());
 		if (!need.empty()) return notify(need.c_str());
-		if (!res.can_afford(e->gv.players[player_index()].init.cost(type))) return notify("Chưa đủ tài nguyên để xây");
+		if (!res.can_afford(e->gv.players[player_index()].init.cost(type))) return notify(tr("Chưa đủ tài nguyên để xây"));
 		place_type = (int)type;
 		return true;
 	}
@@ -593,7 +599,7 @@ bool UICache::bb_action(int action) {
 			const Entity &worker = e->gv.get(ref);
 			if (auto *host = dynamic_cast<Server *>(e->server.get())) {
 				auto site = host->hunt_site(worker.x, worker.y, player_index());
-				if (site == invalid_ref) return notify("Không có thú săn nào đi tới được");
+				if (site == invalid_ref) return notify(tr("Không có thú săn nào đi tới được"));
 				e->client->entity_infer(ref, site);
 				continue;
 			}
@@ -604,10 +610,10 @@ bool UICache::bb_action(int action) {
 				float dx = u.x - worker.x, dy = u.y - worker.y;
 				if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; nearest = &u; }
 			}
-			if (!nearest) return notify("Không còn thú săn trên bản đồ");
+			if (!nearest) return notify(tr("Không còn thú săn trên bản đồ"));
 			e->client->entity_infer(ref, nearest->ref);
 		}
-		return notify("Đã cử dân đi săn thú", true);
+		return notify(tr("Đã cử dân đi săn thú"), true);
 	}
 	EntityType resource = action == bb::wood ? EntityType::grass_tree1 : action == bb::food ? EntityType::berries :
 		action == bb::gold ? EntityType::gold : EntityType::stone;
@@ -615,7 +621,7 @@ bool UICache::bb_action(int action) {
 		const Entity &worker = e->gv.get(ref);
 		if (auto *host=dynamic_cast<Server *>(e->server.get())) {
 			auto site=host->gather_site(worker.x,worker.y,resource);
-			if (site==invalid_ref) return notify("Không có bãi tài nguyên nào đi tới được");
+			if (site==invalid_ref) return notify(tr("Không có bãi tài nguyên nào đi tới được"));
 			e->client->entity_infer(ref,site);
 			continue;
 		}
@@ -626,10 +632,10 @@ bool UICache::bb_action(int action) {
 			float dx = u.x - worker.x, dy = u.y - worker.y;
 			if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; nearest = &u; }
 		}
-		if (!nearest) return notify("Đã hết tài nguyên này");
+		if (!nearest) return notify(tr("Đã hết tài nguyên này"));
 		e->client->entity_infer(ref, nearest->ref);
 	}
-	return notify("Đã giao việc cho nhóm dân", true);
+	return notify(tr("Đã giao việc cho nhóm dân"), true);
 }
 #endif
 
@@ -693,20 +699,20 @@ bool UICache::valid_site(EntityType type, int tx, int ty) {
 
 void UICache::place_building(float mx, float my) {
 	if (!e->client || !e->client->is_running()) {
-		notify("Bấm Tiếp tục để xây");
+		notify(tr("Bấm Tiếp tục để xây"));
 		return;
 	}
 	EntityType type = (EntityType)place_type;
 	int tx, ty;
 
 	if (!tile_at(mx, my, tx, ty)) {
-		notify("Chọn một ô trên bản đồ");
+		notify(tr("Chọn một ô trên bản đồ"));
 		e->sfx.play_sfx(SfxId::invalid_select);
 		return;
 	}
 
 	if (!valid_site(type,tx,ty)) {
-		notify("Vị trí bị chắn hoặc sát mép bản đồ");
+		notify(tr("Vị trí bị chắn hoặc sát mép bản đồ"));
 		e->sfx.play_sfx(SfxId::invalid_select);
 		return;
 	}
@@ -722,13 +728,13 @@ void UICache::place_building(float mx, float my) {
 	}
 
 	if (!sent) {
-		notify("Cần chọn dân để xây");
+		notify(tr("Cần chọn dân để xây"));
 		e->sfx.play_sfx(SfxId::invalid_select);
 		return;
 	}
 
 	e->sfx.play_sfx(SfxId::hud_click);
-	notify("Đã giao việc xây dựng", true);
+	notify(tr("Đã giao việc xây dựng"), true);
 	mobile_panel = 0;
 	place_type = -1;
 	build_menu = -1;
@@ -772,7 +778,7 @@ void UICache::command_at(float mx, float my) {
 		return;
 
 	if (!e->client || !e->client->is_running()) {
-		notify("Bấm Tiếp tục để ra lệnh");
+		notify(tr("Bấm Tiếp tục để ra lệnh"));
 		return;
 	}
 	{

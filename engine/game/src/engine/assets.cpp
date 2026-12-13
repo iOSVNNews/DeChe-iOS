@@ -75,10 +75,14 @@ IdPoolRef ImageSet::try_at(unsigned index) const {
 }
 
 IdPoolRef ImageSet::try_at(unsigned color, unsigned index) const {
+	if (imgs.empty())
+		return invalid_ref;
 	if (!dynamic)
 		return imgs[index % imgs.size()];
 
 	size_t image_count = imgs.size() / MAX_PLAYERS;
+	if (!image_count)
+		return imgs[index % imgs.size()];
 	return imgs[((color % MAX_PLAYERS) * image_count + index % image_count) % imgs.size()];
 }
 
@@ -273,9 +277,10 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 			if (!buildings.count((DrsId)key) && !extra_units.count((DrsId)key) && !extra_units2.count((DrsId)key) &&
 			    drs_graphics.contains((DrsId)key, DrsKind::slp))
 				buildings[(DrsId)key].load(drs_graphics,pal.get(),(DrsId)key);
-		for (unsigned key : {415u,654u,205u,437u,678u,220u,436u,677u,219u,
-		                     414u,653u,204u,439u,681u,223u,423u,662u,210u,
-		                     781u,794u,764u,776u,789u,760u,438u,679u,221u,420u,659u,208u})
+		for (unsigned key : {415u,654u,205u,311u,437u,678u,220u,334u,436u,677u,219u,333u,
+		                     414u,653u,204u,309u,439u,681u,223u,337u,423u,662u,210u,319u,
+		                     781u,794u,764u,771u,776u,789u,760u,768u,438u,679u,221u,335u,
+		                     420u,659u,208u,316u,804u,805u,806u,807u,808u})
 			if (!buildings.count((DrsId)key) && !extra_units.count((DrsId)key) && !extra_units2.count((DrsId)key) &&
 			    drs_graphics.contains((DrsId)key, DrsKind::slp))
 				extra_units2[(DrsId)key].load(drs_graphics,pal.get(),(DrsId)key);
@@ -626,7 +631,8 @@ const ImageRef &Assets::at(DrsId id) const {
 const ImageRef &Assets::at(IdPoolRef ref) const {
 	ImageRef r(ref, SDL_Rect{ 0, 0, 0, 0 }, NULL, 0, 0);
 
-	const auto &sheet=(ref.first & gfx::units_sheet) ? ts_units :
+	const auto &sheet=(ref.first & gfx::units2_sheet) ? ts_units2 :
+		(ref.first & gfx::units_sheet) ? ts_units :
 		(ref.first & gfx::world_sheet) ? ts_world : ts_ui;
 	auto it = sheet.imgs.find(r);
 	if (it == sheet.imgs.end())

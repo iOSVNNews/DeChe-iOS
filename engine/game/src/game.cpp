@@ -10,7 +10,16 @@ namespace aoe {
 
 std::map<EntityType, SfxId> spawn_sfx{
 	{EntityType::villager, SfxId::villager_spawn},
-	{EntityType::melee1, SfxId::melee_spawn} };
+	{EntityType::melee1, SfxId::melee_spawn},
+	{EntityType::lion, SfxId::villager_spawn},
+	{EntityType::crocodile, SfxId::villager_spawn},
+	{EntityType::bigdaddy, SfxId::melee_spawn},
+	{EntityType::big_momma, SfxId::melee_spawn},
+	{EntityType::photon_man, SfxId::melee_spawn},
+	{EntityType::emc2, SfxId::melee_spawn},
+	{EntityType::pow, SfxId::melee_spawn},
+	{EntityType::medusa, SfxId::melee_spawn},
+	{EntityType::stormbilly, SfxId::melee_spawn} };
 
 Game::Game()
 	: m(), t(), players(), entities(), entities_spawned(), entities_killed()

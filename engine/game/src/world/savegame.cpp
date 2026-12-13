@@ -8,6 +8,11 @@ namespace aoe {
 
 namespace {
 
+const char *save_magic(MatchMode mode) {
+	// Keep existing solo files unchanged. A renamed solo file is not an online save.
+	return mode == MatchMode::Online ? "DCO1" : "DCH1";
+}
+
 template <class T>
 void write_pod(std::ostream &out, const T &v) {
 	out.write(reinterpret_cast<const char *>(&v), sizeof(T));
@@ -16,6 +21,13 @@ void write_pod(std::ostream &out, const T &v) {
 template <class T>
 bool read_pod(std::istream &in, T &v) {
 	return bool(in.read(reinterpret_cast<char *>(&v), sizeof(T)));
+}
+
+bool read_pod(std::istream &in, bool &v) {
+	uint8_t raw = 0;
+	if (!read_pod(in, raw) || raw > 1) return false;
+	v = raw != 0;
+	return true;
 }
 
 void write_str(std::ostream &out, const std::string &s) {
@@ -63,23 +75,109 @@ bool read_ps(std::istream &in, PlayerSetting &ps) {
 	return true;
 }
 
+// Both v1.0.80 and v1.0.92 wrote offline DCH1/version 4, but used different
+// layouts. Parse into temporary state so preview and Continue identify the same
+// layout, even when the player has copied or renamed a save file.
+struct SaveHeader {
+	ScenarioSettings scn;
+	uint32_t map_index = 0, map_mode = 0, random_map = 0, ai = 0, speed = 0;
+	uint64_t ticks = 0;
+	bool gameover = false, campaign = false, enemies = false, steroids = false, legacy = false;
+	uint32_t nofog = 0, wonder_team = 0, wonder_ticks = 0, objective_team = 0, objective_ticks = 0;
+	std::string briefing;
+};
+
+bool read_header(std::istream &in, MatchMode mode, SaveHeader &h) {
+	char magic[4]{};
+	uint32_t version = 0;
+	if (!in.read(magic, 4) || std::memcmp(magic, save_magic(mode), 4) != 0 ||
+	    !read_pod(in, version) || (version != 3 && version != 4)) return false;
+	const auto start = in.tellg();
+	auto parse = [&](bool legacy) {
+		h.legacy = legacy;
+		bool known = false, permanent = false;
+		if (legacy && version == 4 && (!read_pod(in, known) || !read_pod(in, permanent) ||
+		    !read_pod(in, h.campaign) || !read_pod(in, h.steroids) || !read_pod(in, h.nofog))) return false;
+		if (!read_pod(in, h.map_index) || !read_pod(in, h.map_mode) || h.map_mode > 2 ||
+		    !read_pod(in, h.random_map) || !read_pod(in, h.ai) || h.ai > 2 || !read_pod(in, h.speed) ||
+		    !h.speed || !read_pod(in, h.ticks) || !read_pod(in, h.gameover) ||
+		    !read_pod(in, h.wonder_team) || !read_pod(in, h.wonder_ticks) ||
+		    !read_pod(in, h.objective_team) || !read_pod(in, h.objective_ticks) || !read_str(in, h.briefing))
+			return false;
+		auto &scn = h.scn;
+		uint8_t tt = 0;
+		if (!read_pod(in, scn.width) || !read_pod(in, scn.height) ||
+		    scn.width < Terrain::min_size || scn.width > Terrain::max_size ||
+		    scn.height < Terrain::min_size || scn.height > Terrain::max_size ||
+		    !read_pod(in, scn.popcap) || !read_pod(in, scn.age) || !read_pod(in, scn.seed) ||
+		    !read_pod(in, scn.villagers) || !read_pod(in, tt) || tt >= uint8_t(TerrainType::max) ||
+		    !read_res(in, scn.res) || !read_pod(in, scn.fixed_start) || !read_pod(in, scn.explored) ||
+		    !read_pod(in, scn.all_technologies) || !read_pod(in, scn.cheating) ||
+		    !read_pod(in, scn.square) || !read_pod(in, scn.wrap)) return false;
+		scn.type = TerrainType(tt);
+		if (!legacy || version == 3) h.campaign = h.map_mode == 2;
+		if (legacy) {
+			scn.full_light = scn.explored;
+			scn.explored = scn.explored || known;
+			scn.fog_of_war = !permanent;
+		} else if (!read_pod(in, scn.fog_of_war) || !read_pod(in, scn.full_light) || !read_pod(in, h.enemies))
+			return false;
+		uint32_t count = 0;
+		if (!read_pod(in, count) || count <= first_player_idx || count > MAX_PLAYERS) return false;
+		scn.players.resize(count);
+		for (auto &ps : scn.players) if (!read_ps(in, ps)) return false;
+		return true;
+	};
+	if (version == 3) return mode == MatchMode::Offline && parse(true);
+	if (parse(false)) return true;
+	if (mode != MatchMode::Offline) return false;
+	in.clear();
+	in.seekg(start);
+	h = SaveHeader{};
+	return parse(true);
+}
+
+bool read_entity_type(std::istream &in, bool legacy, EntityType &type) {
+	uint16_t id = 0;
+	if (!read_pod(in, id)) return false;
+	// Old fish..bigmomma shifted four places when the predator IDs moved
+	// from the end of the enum into the animal group in v1.0.92.
+	constexpr uint16_t first = uint16_t(EntityType::lion);
+	constexpr uint16_t predator = uint16_t(EntityType::big_momma) - 4 + 1;
+	if (legacy && id >= first) {
+		if (id < predator) id += 4;
+		else {
+			constexpr EntityType old[] = { EntityType::crocodile, EntityType::dead_crocodile,
+			                               EntityType::lion, EntityType::dead_lion };
+			if (id - predator >= 4) return false;
+			type = old[id - predator];
+			return true;
+		}
+	}
+	if (id >= uint16_t(EntityType::max)) return false;
+	type = EntityType(id);
+	return true;
+}
+
 } // namespace
 
 bool World::save_game(const std::string &path) {
 	std::lock_guard<std::mutex> lk(m);
+	if (path.empty()) return false;
+	// Refuse a path mix-up before opening the temporary output or replacing a save.
+	{
+		std::ifstream prior(path, std::ios::binary);
+		char magic[4]{};
+		const auto other = match_mode == MatchMode::Online ? MatchMode::Offline : MatchMode::Online;
+		if (prior.read(magic, 4) && std::memcmp(magic, save_magic(other), 4) == 0) return false;
+	}
 	std::string tmp = path + ".tmp";
 	std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
 	if (!out) return false;
 
-	const char magic[4] = {'D', 'C', 'H', '1'};
 	const uint32_t version = 4;
-	out.write(magic, 4);
+	out.write(save_magic(match_mode), 4);
 	write_pod(out, version);
-	write_pod(out, known_map);
-	write_pod(out, permanent_vision);
-	write_pod(out, campaign_loaded);
-	write_pod(out, cheat_steroids);
-	write_pod(out, nofog_mask);
 
 	write_pod(out, map_index);
 	write_pod(out, map_mode);
@@ -110,6 +208,9 @@ bool World::save_game(const std::string &path) {
 	write_pod(out, scn.cheating);
 	write_pod(out, scn.square);
 	write_pod(out, scn.wrap);
+	write_pod(out, scn.fog_of_war);
+	write_pod(out, scn.full_light);
+	write_pod(out, campaign_has_enemies);
 	uint32_t scn_pcount = (uint32_t)scn.players.size();
 	write_pod(out, scn_pcount);
 	for (const auto &ps : scn.players) write_ps(out, ps);
@@ -202,6 +303,8 @@ bool World::save_game(const std::string &path) {
 		write_pod(out, e.stats.maxhp);
 		write_pod(out, e.stats.attack);
 		write_pod(out, e.stats.attack_bld);
+		write_pod(out, e.bonus_range);
+		write_pod(out, e.bonus_speed);
 	}
 
 	uint32_t qcount = (uint32_t)train_queues.size();
@@ -217,52 +320,59 @@ bool World::save_game(const std::string &path) {
 		}
 	}
 
-	out.flush();
-	bool ok = bool(out);
+	// The v1.0.92 reader stops after the queues. Preserve its layout and
+	// carry over the extra offline v1.0.80 settings in a tagged trailer.
+	if (match_mode == MatchMode::Offline) {
+		out.write("DCS1", 4);
+		write_pod(out, campaign_loaded);
+		write_pod(out, cheat_steroids);
+		write_pod(out, nofog_mask);
+	}
 	out.close();
-	if (!ok) return false;
-	// iOS and Linux rename atomically, keeping the previous slot on failure.
-	return std::rename(tmp.c_str(), path.c_str()) == 0;
+	// On iOS/Linux rename atomically replaces the slot; never delete the
+	// previous save before the new one has been successfully closed.
+	return out && std::rename(tmp.c_str(), path.c_str()) == 0;
+}
+
+SaveSlotSummary World::peek_save(const std::string &path, MatchMode mode) {
+	SaveSlotSummary out;
+	std::ifstream in(path, std::ios::binary);
+	SaveHeader h;
+	if (!in || !read_header(in, mode, h)) return out;
+	out.map_index = h.map_index;
+	out.map_mode = h.map_mode;
+	out.random_map = h.random_map;
+	out.width = h.scn.width;
+	out.height = h.scn.height;
+	out.player_count = h.scn.players.size() - first_player_idx;
+	out.civ = h.scn.players[first_player_idx].civ;
+	out.exists = true;
+	return out;
 }
 
 bool World::load_game(const std::string &path) {
 	std::ifstream in(path, std::ios::binary);
-	if (!in) return false;
-
-	char magic[4]{};
-	uint32_t version = 0;
-	if (!in.read(magic, 4) || std::memcmp(magic, "DCH1", 4) != 0) return false;
-	if (!read_pod(in, version) || (version != 3 && version != 4)) return false;
-	if (version >= 4 && (!read_pod(in,known_map) || !read_pod(in,permanent_vision) ||
-	    !read_pod(in,campaign_loaded) || !read_pod(in,cheat_steroids) || !read_pod(in,nofog_mask))) return false;
-
-	uint32_t speed = 4;
-	if (!read_pod(in, map_index) || !read_pod(in, map_mode) || !read_pod(in, random_map) ||
-	    !read_pod(in, ai_level) || !read_pod(in, speed) || !read_pod(in, strategy_ticks) || !read_pod(in, gameover) ||
-	    !read_pod(in, wonder_team) || !read_pod(in, wonder_ticks) ||
-	    !read_pod(in, objective_team) || !read_pod(in, objective_ticks) || !read_str(in, campaign_briefing))
-		return false;
-	logic_gamespeed = speed;
-	if (version == 3) {
-		known_map = permanent_vision = cheat_steroids = false;
-		nofog_mask = 0;
-		campaign_loaded = map_mode==2;
-	}
-
-	auto saved_owners = scn.owners;
-	uint8_t tt = 0;
-	uint32_t scn_pcount = 0;
-	if (!read_pod(in, scn.width) || !read_pod(in, scn.height) || !read_pod(in, scn.popcap) ||
-	    !read_pod(in, scn.age) || !read_pod(in, scn.seed) || !read_pod(in, scn.villagers) ||
-	    !read_pod(in, tt) || !read_res(in, scn.res) || !read_pod(in, scn.fixed_start) ||
-	    !read_pod(in, scn.explored) || !read_pod(in, scn.all_technologies) || !read_pod(in, scn.cheating) ||
-	    !read_pod(in, scn.square) || !read_pod(in, scn.wrap) || !read_pod(in, scn_pcount) || scn_pcount > MAX_PLAYERS)
-		return false;
-	scn.type = (TerrainType)tt;
-	scn.players.resize(scn_pcount);
-	for (unsigned i = 0; i < scn_pcount; ++i)
-		if (!read_ps(in, scn.players[i])) return false;
-	scn.owners = saved_owners;
+	SaveHeader h;
+	if (!in || !read_header(in, match_mode, h)) return false;
+	map_index = h.map_index;
+	map_mode = h.map_mode;
+	random_map = h.random_map;
+	ai_level = h.ai;
+	logic_gamespeed = h.speed;
+	strategy_ticks = h.ticks;
+	gameover = h.gameover;
+	wonder_team = h.wonder_team;
+	wonder_ticks = h.wonder_ticks;
+	objective_team = h.objective_team;
+	objective_ticks = h.objective_ticks;
+	campaign_briefing = std::move(h.briefing);
+	campaign_loaded = h.campaign;
+	campaign_has_enemies = h.enemies;
+	cheat_steroids = h.steroids;
+	nofog_mask = h.nofog;
+	h.scn.owners = std::move(scn.owners);
+	scn = std::move(h.scn);
+	if (match_mode == MatchMode::Online) scn.cheating = false;
 
 	unsigned tw = 0, th = 0, tseed = 0, tplayers = 0;
 	bool twrap = false;
@@ -290,7 +400,9 @@ bool World::load_game(const std::string &path) {
 	if (pc_n && !in.read(reinterpret_cast<char *>(pc_tiles.data()), pc_n)) return false;
 
 	uint32_t pcount = 0;
-	if (!read_pod(in, pcount) || pcount > MAX_PLAYERS) return false;
+	if (!read_pod(in, pcount) || pcount != scn.players.size()) return false;
+	for (const auto &owner : scn.owners)
+		if (owner.second >= pcount) return false;
 	players.clear();
 	player_fog.resize(pcount);
 	for (unsigned i = 0; i < pcount; ++i) {
@@ -305,12 +417,14 @@ bool World::load_game(const std::string &path) {
 		    !read_pod(in, p.development.gear) || !read_pod(in, p.development.seconds) ||
 		    !read_pod(in, p.development.equipping) || !read_res(in, p.yield_credit) ||
 		    !read_pod(in, p.explored_max) || !read_pod(in, p.alive) || !read_pod(in, pt) ||
-		    !read_pod(in, fog_n) || (fog_n && fog_n != tile_n))
+		    !read_pod(in, fog_n) || fog_n > tile_n)
 			return false;
 		p.development.project = (Upgrade)proj;
 		p.type = (PlayerType)pt;
-		player_fog[i].assign(tile_n, scn.explored ? 2 : 0);
+		player_fog[i].resize(fog_n);
 		if (fog_n && !in.read(reinterpret_cast<char *>(player_fog[i].data()), fog_n)) return false;
+		if (player_fog[i].size() != tile_n)
+			player_fog[i].resize(tile_n, scn.explored ? 2 : 0);
 	}
 
 	uint32_t ecount = 0;
@@ -320,13 +434,13 @@ bool World::load_game(const std::string &path) {
 	std::map<IdPoolRef, IdPoolRef> ref_map;
 	for (uint32_t i = 0; i < ecount; ++i) {
 		IdPoolRef old_ref{};
-		uint16_t et = 0;
+		EntityType et;
 		unsigned pid = 0;
 		float x = 0, y = 0, angle = 0;
-		if (!read_pod(in, old_ref) || !read_pod(in, et) || et >= (uint16_t)EntityType::max ||
+		if (!read_pod(in, old_ref) || !read_entity_type(in, h.legacy, et) ||
 		    !read_pod(in, pid) || pid >= pcount || !read_pod(in, x) || !read_pod(in, y) || !read_pod(in, angle))
 			return false;
-		auto ins = entities.emplace((EntityType)et, pid, x, y, angle, EntityState::alive);
+		auto ins = entities.emplace(et, pid, x, y, angle, EntityState::alive);
 		Entity &e = ins.first->second;
 		ref_map[old_ref] = e.ref;
 		uint8_t st = 0, stn = 0;
@@ -348,9 +462,15 @@ bool World::load_game(const std::string &path) {
 		    !read_pod(in, e.stats.hp) || !read_pod(in, e.stats.maxhp) ||
 		    !read_pod(in, e.stats.attack) || !read_pod(in, e.stats.attack_bld))
 			return false;
+		if (!h.legacy) {
+			if (!read_pod(in, e.bonus_range) || !read_pod(in, e.bonus_speed)) return false;
+		}
 		if (e.type == EntityType::gate && e.is_alive() && !e.is_constructing())
 			set_gate(int(std::round(e.x)), int(std::round(e.y)), e.playerid);
 		players.at(e.playerid).new_entity(e);
+		if (h.legacy && campaign_loaded && pid > first_player_idx && !is_objective(et) &&
+		    players[pid].init.team != players[first_player_idx].init.team)
+			campaign_has_enemies = true;
 	}
 
 	auto remap = [&](IdPoolRef r) -> IdPoolRef {
@@ -363,6 +483,8 @@ bool World::load_game(const std::string &path) {
 		e.drop = remap(e.drop);
 		e.boarded_in = remap(e.boarded_in);
 		for (auto &pr : e.passengers) pr = remap(pr);
+		if ((e.state == EntityState::attack || e.state == EntityState::attack_follow) && e.target_ref == invalid_ref)
+			e.state = EntityState::alive;
 	}
 	for (auto &p : players) p.development.lab = remap(p.development.lab);
 
@@ -377,14 +499,19 @@ bool World::load_game(const std::string &path) {
 		TrainQueue tq;
 		tq.ticks = qticks;
 		for (uint32_t j = 0; j < ucount; ++j) {
-			uint16_t u = 0;
-			if (!read_pod(in, u) || u >= (uint16_t)EntityType::max) return false;
-			tq.units.push_back((EntityType)u);
+			EntityType u;
+			if (!read_entity_type(in, h.legacy, u)) return false;
+			tq.units.push_back(u);
 		}
 		IdPoolRef new_b = remap(old_b);
 		if (new_b != invalid_ref) train_queues[new_b] = std::move(tq);
 	}
 
+	if (!h.legacy && match_mode == MatchMode::Offline && in.peek() != std::char_traits<char>::eof()) {
+		char tag[4]{};
+		if (!in.read(tag, 4) || std::memcmp(tag, "DCS1", 4) != 0 || !read_pod(in, campaign_loaded) ||
+		    !read_pod(in, cheat_steroids) || !read_pod(in, nofog_mask)) return false;
+	}
 	land_regions.clear();
 	dirty_entities.clear();
 	spawned_entities.clear();

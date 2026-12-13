@@ -88,7 +88,11 @@ public:
 	Entity *find_trade_partner(const Entity &ship, IdPoolRef avoid = invalid_ref);
 };
 
-/** Units waiting to be trained at one building. */
+struct SaveSlotSummary final {
+	bool exists = false;
+	unsigned map_mode = 0, map_index = 0, random_map = 0, width = 0, height = 0, player_count = 0;
+	int civ = 0;
+};
 struct TrainQueue final {
 	std::deque<EntityType> units;
 	unsigned ticks = 0;
@@ -97,7 +101,11 @@ struct TrainQueue final {
 class IServer;
 class Server;
 
+// Chosen by the server before listening, never negotiated with peers.
+enum class MatchMode { Offline, Online };
+
 class World final {
+	const MatchMode match_mode;
 	std::mutex m, m_events;
 	Terrain t;
 	IdPool<Entity> entities;
@@ -119,10 +127,10 @@ class World final {
 	unsigned fog_ticks = 0, hud_sync_ticks = 0;
 	unsigned wonder_team = 0, wonder_ticks = 0, objective_team = 0, objective_ticks = 0;
 	bool cheat_steroids = false;
-	bool known_map = false, permanent_vision = false;
 	uint32_t nofog_mask = 0;
 	Terrain::CampaignData campaign_data;
 	bool campaign_loaded = false;
+	bool campaign_has_enemies = false;
 	std::string game_root, load_path, campaign_briefing;
 	int quick_civ = -1;
 	unsigned ai_level = 1, map_index = 0, map_mode = 0, random_map = 3;
@@ -143,12 +151,13 @@ public:
 	static constexpr double gamespeed_min = 0.5;
 	static constexpr double gamespeed_step = 0.25;
 
-	World();
+	explicit World(MatchMode mode = MatchMode::Offline);
 	ProductionStatus production(IdPoolRef building);
 	Development development(unsigned player);
 	std::string apply_cheat(unsigned pid, const std::string &raw);
 	bool save_game(const std::string &path);
 	bool load_game(const std::string &path);
+	static SaveSlotSummary peek_save(const std::string &path, MatchMode mode = MatchMode::Offline);
 	void update_fog();
 
 	void load_scn(const ScenarioSettings &scn);
@@ -163,7 +172,10 @@ public:
 		events_in.emplace_back(src, type, data...);
 	}
 
-	int non_gaia_players() const noexcept { return this->players.size() - first_player_idx; }
+	int non_gaia_players() const noexcept {
+		size_t count = !players.empty() ? players.size() : scn.players.size();
+		return count > first_player_idx ? int(count - first_player_idx) : 0;
+	}
 
 	void create_terrain();
 	void create_players();
@@ -266,7 +278,7 @@ public:
 class Server final : public ServerSocketController, public IServer {
 	ServerSocket s;
 	std::thread simulation_thread;
-	std::atomic<bool> m_running;
+	std::atomic<bool> m_running, m_match_failed{false};
 	std::mutex m_peers;
 	uint16_t port, protocol;
 	std::map<Peer, ClientInfo> peers;
@@ -281,22 +293,21 @@ class Server final : public ServerSocketController, public IServer {
 	friend class GameplayTest;
 public:
 	static constexpr unsigned max_peers = 255; // could be more. it's just to prevent DoS
-	Server();
+	explicit Server(MatchMode mode = MatchMode::Online);
+	bool online() const noexcept { return w.match_mode == MatchMode::Online; }
+	bool match_failed() const noexcept { return m_match_failed.load(); }
 	struct DiplomacyRow {
 		unsigned pid, team;
 		int64_t score;
 		bool alive;
 		std::string name, civ;
 		uint32_t kills, losses, razings, economy, religion, tech;
+		unsigned color = 0;
 	};
 	struct CountdownStatus {
 		unsigned wonder_team = 0, wonder_sec = 0, objective_team = 0, objective_sec = 0;
 	};
 	void set_quick_civ(int civ) { w.quick_civ = civ; }
-	void set_visibility(bool known, bool fog) {
-		w.known_map = known;
-		w.permanent_vision = !fog;
-	}
 	void configure_match(const std::string &root, unsigned level, unsigned map, int pace,
 	                     unsigned mode = 0, unsigned rmap = 3, const std::string &save_in = "") {
 		w.logic_gamespeed = pace == 0 ? 3 : pace == 1 ? 4 : 6;
@@ -340,7 +351,7 @@ public:
 			auto sc = p.get_score();
 			out.push_back({i, p.init.team, sc.score, p.alive, p.init.name, p.init.civilization(),
 				sc.kills, sc.losses, sc.razings, uint32_t(std::max<int64_t>(0, sc.economy_score)),
-				sc.religion_score, sc.technology_score});
+				sc.religion_score, sc.technology_score, p.init.color});
 		}
 		return out;
 	}
@@ -383,7 +394,10 @@ public:
 	bool save_game(const std::string &path) { return w.save_game(path); }
 	void fog_snapshot(unsigned player, std::vector<uint8_t> &out) {
 		std::lock_guard<std::mutex> guard(w.m);
-		if (w.scn.explored || player >= w.player_fog.size()) { out.clear(); return; }
+		bool fully_lit = w.scn.full_light || (w.scn.explored && !w.scn.fog_of_war) ||
+			(player < 32 && (w.nofog_mask & (1u << player)));
+		if (player >= w.player_fog.size()) { out.clear(); return; }
+		if (fully_lit) { out.assign(w.player_fog[player].size(), 2); return; }
 		out = w.player_fog[player];
 	}
 	double match_speed() const { return w.logic_gamespeed.load() * World::gamespeed_step; }
@@ -518,6 +532,7 @@ public:
 	virtual void send_set_player_name(unsigned idx, const std::string&) =0;
 	virtual void send_set_player_civ(unsigned idx, unsigned civ) =0;
 	virtual void send_set_player_team(unsigned idx, unsigned team) =0;
+	virtual void send_set_player_color(unsigned idx, unsigned color) {}
 
 	virtual void send_scn_vars(const ScenarioSettings &scn) =0;
 	virtual void send_username(const std::string&) =0;
@@ -557,6 +572,7 @@ public:
 	void send_set_player_name(unsigned idx, const std::string&) override;
 	void send_set_player_civ(unsigned idx, unsigned civ) override;
 	void send_set_player_team(unsigned idx, unsigned team) override;
+	void send_set_player_color(unsigned idx, unsigned color) override;
 
 	void send_scn_vars(const ScenarioSettings &scn) override;
 	void send_username(const std::string&) override;
@@ -595,6 +611,7 @@ public:
 	}
 
 	bool is_running() const noexcept override { return g.running; }
+	bool is_joined() { lock lk(m); return m_connected && me != invalid_ref; }
 
 	void start(const char *host, uint16_t port, bool run=true);
 	void stop() override;
@@ -639,6 +656,7 @@ public:
 	void send_set_player_name(unsigned idx, const std::string&) override;
 	void send_set_player_civ(unsigned idx, unsigned civ) override;
 	void send_set_player_team(unsigned idx, unsigned team) override;
+	void send_set_player_color(unsigned idx, unsigned color) override;
 
 	void send_scn_vars(const ScenarioSettings &scn) override;
 	void send_username(const std::string&) override;

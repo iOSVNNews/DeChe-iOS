@@ -137,6 +137,8 @@ public:
 	unsigned attack_range(const Entity *target = nullptr) const;
 	unsigned work_credit = 0, build_ticks = 0, food_left = 0, cooldown = 0;
 	unsigned convert_progress = 0;
+	uint8_t bonus_range = 0;
+	float bonus_speed = 0.f;
 	std::string civ_tag;
 	std::vector<IdPoolRef> passengers;
 	IdPoolRef boarded_in = invalid_ref;
@@ -154,6 +156,9 @@ public:
 	bool can_heal(const Entity &mate) const noexcept {
 		return type==EntityType::priest && mate.playerid==playerid && mate.is_alive() && !mate.is_garrisoned() &&
 		       !mate.is_building() && !is_resource(mate.type) && !is_boat(mate.type) && mate.stats.hp<mate.stats.maxhp;
+	}
+	bool can_trade(const Entity &dock) const noexcept {
+		return type==EntityType::trade_boat && dock.type==EntityType::dock && dock.is_alive() && !dock.is_constructing();
 	}
 	IdPoolRef drop = invalid_ref;
 	bool delivering() const { return type != EntityType::trade_boat && drop != invalid_ref; }

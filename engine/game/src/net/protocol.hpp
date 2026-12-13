@@ -79,6 +79,7 @@ enum class NetPlayerControlType {
 	set_civ,
 	set_team,
 	set_score,
+	set_color,
 };
 
 enum class NetPeerControlType {

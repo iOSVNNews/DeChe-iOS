@@ -1,4 +1,5 @@
 #include "../engine/game/src/engine.hpp"
+#include "../engine/game/src/localization.hpp"
 #include "../engine/game/src/world/pc_random_maps.hpp"
 #include "../engine/game/src/world/techtree.hpp"
 #include "bb_ios.h"
@@ -74,23 +75,84 @@ public:
 		require(w==1 && h==1 && last.tiles.at(0)==world.t.tile_at(edge,edge), "Last PC tile");
 	}
 	static void check_campaign(const std::string &root) {
-		TestServer cmpServer;
-		World cmp;
-		cmp.s = &cmpServer; cmp.game_root = root; cmp.map_index = 0; cmp.map_mode = 2;
-		cmp.scn.width = cmp.scn.height = pc_maps[0].size;
-		for (unsigned i = 1; i <= 4; ++i) cmp.scn.players.emplace_back("Player", 0, i, Resources());
-		cmp.create_terrain();
-		require(cmp.campaign_loaded, "Campaign scenario loads terrain and metadata");
-		cmp.create_players();
-		cmp.create_entities();
-		require(cmp.entities.size() > 10, "Campaign scenario places mission units and buildings");
-		cmp.tick();
-		require(!cmp.gameover && cmp.players[1].development.age==1, "Hunting starts in Stone Age and waits for seven villagers");
-		for (int i=0;i<6;++i) cmp.add_unit(EntityType::villager,1,20+i,20);
-		cmp.tick();
-		require(cmp.gameover, "Hunting victory requires seven villagers");
+		{
+			TestServer cmpServer;
+			World cmp;
+			cmp.s = &cmpServer; cmp.game_root = root; cmp.map_index = 0; cmp.map_mode = 2;
+			cmp.scn.width = cmp.scn.height = pc_maps[0].size;
+			for (unsigned i = 1; i <= 8; ++i) cmp.scn.players.emplace_back("Player", 0, i, Resources());
+			cmp.create_terrain();
+			require(cmp.campaign_loaded, "Campaign scenario loads terrain and metadata");
+			cmp.create_players();
+			cmp.create_entities();
+			require(cmp.entities.size() > 10, "Campaign scenario places mission units and buildings");
+			require(!cmp.campaign_has_enemies, "Hunting campaign starts with no enemies");
+			require(cmp.players[1].development.age == 1, "Hunting campaign starts in Stone Age");
+			for (int i = 0; i < 60; ++i) cmp.tick();
+			require(!cmp.gameover, "Hunting campaign must NOT auto-win on tick 1");
+			for (int k = 0; k < 6; ++k) cmp.add_unit(EntityType::villager, 1, 18.f + k, 18.f);
+			cmp.strategy_ticks = DEFAULT_TICKS_PER_SECOND - 1;
+			cmp.tick();
+			require(cmp.gameover && cmpServer.winner == 1, "Hunting campaign wins at 7 villagers");
+		}
+		{
+			TestServer dServer;
+			World d;
+			d.s = &dServer; d.game_root = root; d.map_index = 3; d.map_mode = 2;
+			d.scn.width = d.scn.height = pc_maps[3].size;
+			for (unsigned i = 1; i <= 4; ++i) d.scn.players.emplace_back("Player", 0, i, Resources());
+			d.create_terrain();
+			d.create_players();
+			d.create_entities();
+			require(d.campaign_loaded && d.players[1].development.age == 1, "Dawn of a New Age starts in Stone Age");
+			for (int i = 0; i < 40; ++i) d.tick();
+			require(!d.gameover, "Dawn of a New Age must not instant-win");
+			d.players[1].res.food = 500;
+			d.strategy_ticks = DEFAULT_TICKS_PER_SECOND - 1;
+			d.tick();
+			require(!d.gameover, "Dawn of a New Age does not end when the upgrade becomes affordable");
+			d.players[1].res.food = 0; // Cost paid.
+			d.players[1].development.age = 2;
+			d.strategy_ticks = DEFAULT_TICKS_PER_SECOND - 1;
+			d.tick();
+			require(d.gameover && dServer.winner == 1, "Dawn of a New Age wins upon reaching Tool Age");
+		}
 	}
 	static void run() {
+		set_english(false);
+		require(std::string(tr("CHƠI NGAY")) == "CHƠI NGAY", "Vietnamese remains the default");
+		set_english(true);
+		require(std::string(tr("CHƠI NGAY")) == "PLAY NOW" &&
+		        std::string(tr("Chọn dân")) == "Select villagers", "English covers the menu and gameplay");
+		char slot_text[64];
+		snprintf(slot_text, sizeof slot_text, tr("Ô #%d  ·  %ux%u  ·  %u người"), 3, 72u, 72u, 2u);
+		require(std::string(slot_text) == "Slot #3  ·  72x72  ·  2 players", "English save formats preserve all parameters");
+		require(std::string(tr("Birth of Rome")) == "Birth of Rome", "Original scenario names are preserved");
+		set_ui_language(UiLanguage::Spanish);
+		require(std::string(tr("CHƠI NGAY")) == "JUGAR AHORA", "Spanish applies immediately");
+		set_ui_language(UiLanguage::French);
+		require(std::string(tr("CHƠI NGAY")) == "JOUER", "French applies immediately");
+		set_ui_language(UiLanguage::Portuguese);
+		require(std::string(tr("CHƠI NGAY")) == "JOGAR AGORA", "Portuguese applies immediately");
+		require(std::string(tr("Cheat OK: Tiêu diệt Người chơi #")) == "Cheat OK: Defeated player #",
+		        "Missing translations fall back to English");
+		set_ui_language(UiLanguage::Indonesian);
+		require(std::string(tr("CHƠI NGAY")) == "MAIN SEKARANG", "Indonesian applies immediately");
+		for (const auto lang : {UiLanguage::Vietnamese, UiLanguage::English, UiLanguage::Spanish,
+		                        UiLanguage::French, UiLanguage::Portuguese, UiLanguage::Indonesian})
+			require(parse_ui_language(ui_language_code(lang)) == lang, "Language settings round-trip");
+		require(parse_ui_language("unknown") == UiLanguage::Vietnamese, "Unknown saved language uses Vietnamese");
+		set_english(false);
+		{
+			LocalClient local;
+			const auto initial = sp_players[1].color;
+			local.send_set_player_color(1, 5);
+			local.w.load_sp_players();
+			require(local.w.scn.players.at(1).color == 5, "Local match uses selected player color");
+			local.send_set_player_color(1, 9);
+			require(sp_players[1].color == 0, "Invalid local color resets to automatic");
+			sp_players[1].color = initial;
+		}
 		old_lang.civ_names = {"Shang","Palmyran","Roman"};
 		PlayerSetting variant;
 		require(variant.cost(EntityType::villager).food == 35, "Shang villager cost");
@@ -421,12 +483,12 @@ public:
 			World w;
 			setup(w,ts);
 			w.add_unit(ET::villager,1,11,10);
-			w.add_resource(ET::alligator,14,10,0);
+			w.add_resource(ET::crocodile,14,10,0);
 			auto &hunter=find(w,ET::villager,1);
-			auto &animal=find(w,ET::alligator,0);
+			auto &animal=find(w,ET::crocodile,0);
 			require(hunter.task_attack(animal) && hunter.type==ET::hunter,"Target crocodile");
 			for (int i=0;i<9*DEFAULT_TICKS_PER_SECOND;++i) w.tick_entities();
-			require(find(w,ET::dead_alligator,0).is_alive(),"Crocodile yields food");
+			require(find(w,ET::dead_crocodile,0).is_alive(),"Crocodile yields food");
 		}
 		{
 			std::set<std::pair<int,int>> starts;
@@ -437,7 +499,7 @@ public:
 				w.map_mode=1; w.random_map=0;
 				w.scn.seed=seed;
 				w.scn.width=w.scn.height=120;
-				w.known_map=true;
+				w.scn.explored=true;
 				for (unsigned pid=1;pid<=8;++pid) w.scn.players.emplace_back("P",0,(pid%3)+1,Resources());
 				w.create_terrain();
 				for (int y=20;y<120;y+=40) for (int x=20;x<120;x+=40)
@@ -447,11 +509,42 @@ public:
 				auto &base=find(w,ET::town_center,1);
 				starts.emplace(int(base.x)/40,int(base.y)/40);
 				require(w.player_fog[1][0]==1 && WorldView(w).is_allied(1,4) && !WorldView(w).is_allied(1,2), "Known terrain with fog and custom alliances");
-				w.permanent_vision=true;
+				w.scn.fog_of_war=false;
 				w.update_fog();
 				require(w.player_fog[1][0]==2,"Full map without fog");
 			}
 			require(starts.size()==6,"New random seeds rotate starting sectors");
+		}
+		// Synthetic saves frozen under older serializers. The two v4 layouts
+		// have identical magic/version, but different headers and entity IDs.
+		const auto fixtures = std::filesystem::path(__FILE__).parent_path() / "fixtures";
+		for (const char *name : {"v3.deche", "v80.deche", "v92.deche"}) {
+			const auto file = (fixtures / name).string();
+			auto meta = World::peek_save(file);
+			require(meta.exists && meta.player_count == 2 && meta.width == 72 && meta.height == 72 &&
+			        meta.map_mode == 1, "Continue lists the legacy offline slot");
+			World w, online(MatchMode::Online);
+			TestServer host;
+			w.s = &host;
+			require(!World::peek_save(file, MatchMode::Online).exists && !online.load_game(file),
+			        "Offline legacy slots stay out of online rooms");
+			require(w.load_game(file) && w.players.size()==3 && w.player_fog.size()==3 &&
+			        w.t.w==72 && w.t.h==72, "Restore legacy terrain and players");
+			for (auto type : {ET::fish, ET::berries, ET::gold})
+				require(find(w,type,0).is_alive(), "Restore original resource types");
+			if (std::string(name) == "v3.deche") {
+				require(w.scn.seed==2 && w.entities.size()==9 && find(w,ET::stone,0).x==20 &&
+				        find(w,ET::desert_tree1,0).x==24 && find(w,ET::artifact,0).x==26,
+				        "v3 resources must not turn into animals or carcasses");
+			} else {
+				require(w.scn.seed==127 && w.entities.size()==10 && w.players[1].res.gold==777 &&
+				        w.players[1].res.wood==321 && w.strategy_ticks==1793 && w.map_index==18 &&
+				        w.random_map==1 && w.campaign_briefing=="Neutral serializer fixture",
+				        "Both v4 layouts restore the same progress and resources");
+				require(find(w,ET::lion,0).x==27 && find(w,ET::crocodile,0).x==28 &&
+				        find(w,ET::big_momma,1).x==32 && find(w,ET::photon_man,1).x==33,
+				        "Both v4 layouts preserve the original unit IDs");
+			}
 		}
 		// Fog of war, 10 PC random maps, and binary Save/Load round-trip.
 		World fow;
@@ -475,11 +568,35 @@ public:
 
 		std::string save_file = (std::filesystem::temp_directory_path() / "deche-test-save.deche").string();
 		fow.players[1].res.gold = 777;
+		fow.cheat_steroids = true;
+		fow.nofog_mask = 1u << 1;
 		require(fow.save_game(save_file), "Save game to disk");
+		World network(MatchMode::Online);
+		require(!network.load_game(save_file) && !World::peek_save(save_file, MatchMode::Online).exists,
+		        "Online servers never import offline saves");
+		require(!network.save_game(save_file), "Online cannot overwrite an existing offline save");
+		for (int slot = 1; slot <= bb::max_save_slots; ++slot) {
+			auto online_path = bb::online_save_game_path(slot);
+			require(!online_path.empty() && online_path != bb::save_game_path(slot) &&
+			        online_path != bb::save_game_path(slot, true), "Online and offline slots use distinct files");
+		}
 		World loaded;
 		TestServer loadedServer;
 		loaded.s = &loadedServer;
 		require(loaded.load_game(save_file), "Load saved game from disk");
+		require(loaded.cheat_steroids && loaded.nofog_mask == (1u << 1), "Retain offline options on resume");
+		// A slot with an intact header but incomplete body must not silently
+		// start a new map or overwrite the player's only copy.
+		std::filesystem::resize_file(save_file, 512);
+		require(World::peek_save(save_file).exists, "Damaged slot still has a valid header");
+		World interrupted;
+		interrupted.s = &loadedServer;
+		interrupted.load_path = save_file;
+		bool rejected = false;
+		try { interrupted.startup(nullptr); }
+		catch (const std::runtime_error &) { rejected = true; }
+		require(rejected && !interrupted.running && std::filesystem::file_size(save_file)==512,
+		        "Unfinished offline save is preserved and cannot fall back to a new match");
 		std::filesystem::remove(save_file);
 		require(loaded.players[1].res.gold == 777 && loaded.entities.size() == fow.entities.size() &&
 		        loaded.t.w == fow.t.w && loaded.player_fog[1] == fow.player_fog[1],
@@ -672,6 +789,26 @@ public:
 			}
 		}
 
+		// Neither a one-player room nor the host's scenario flag makes an online game solo.
+		{
+			Server solo(MatchMode::Offline), room;
+			TestServer local, remote;
+			setup(solo.w, local, true);
+			setup(room.w, remote, true);
+			const int food = solo.w.players[1].res.food;
+			solo.apply_cheat(1, "pepperoni pizza");
+			require(!solo.online() && solo.w.players[1].res.food == food + 1000, "Solo host keeps offline cheats");
+			ScenarioSettings requested;
+			requested.cheating = true;
+			room.w.load_scn(requested);
+			require(room.online() && !room.w.scn.cheating, "Server overrides online lobby cheat setting");
+			room.w.scn.cheating = true; // Even a stale flag cannot override the session mode.
+			const int before = room.w.players[1].res.food;
+			room.apply_cheat(1, "pepperoni pizza");
+			room.apply_cheat(1, "home run");
+			require(room.w.players[1].res.food == before && !room.w.gameover,
+			        "A host alone online cannot use resource or victory cheats");
+		}
 		// 2. Cheats & cheat units test
 		{
 			World ch;
@@ -690,13 +827,21 @@ public:
 			ch.apply_cheat(1, "full tech");
 			require(ch.development(1).age == 4 && ch.development(1).learned(Upgrade::legion) &&
 			        ch.development(1).learned(Upgrade::helepolis), "Full tech cheat");
-			for (const char *cu : {"bigdaddy", "photon man", "e=mc2 trooper", "pow", "medusa", "big momma"})
+			for (const char *cu : {"bigdaddy", "big momma", "photon man", "e=mc2 trooper", "pow", "medusa", "stormbilly"})
 				ch.apply_cheat(1, cu);
 			ch.tick();
 			unsigned cheats_alive = 0;
 			for (const auto &kv : ch.entities)
 				if (kv.second.playerid == 1 && is_cheat_unit(kv.second.type) && kv.second.is_alive()) ++cheats_alive;
-			require(cheats_alive == 6, "All 6 cheat units must spawn alive");
+			require(cheats_alive == 7, "All 7 cheat units must spawn alive");
+			ch.add_unit(EntityType::ballista, 1, 14, 14);
+			ch.apply_cheat(1, "icbm");
+			require(find(ch, EntityType::ballista, 1).attack_range() >= 100, "ICBM cheat boosts Ballista range");
+			ch.add_unit(EntityType::priest, 1, 15, 14);
+			ch.apply_cheat(1, "convert this!");
+			ch.apply_cheat(1, "hoyohoyo");
+			ch.apply_cheat(1, "king arthur");
+			ch.apply_cheat(1, "grantlinkspence");
 			ch.apply_cheat(1, "steroids");
 			auto hr=ch.spawn_building(ET::house,1,12,10);
 			auto &house=ch.entities.at(hr);
@@ -708,54 +853,310 @@ public:
 			require(ch.gameover && chSrv.winner == 1, "Home run cheat victory");
 		}
 
+		// The angle 0 maps to the second of five directional groups.
+		for (auto state : {EntityState::moving, EntityState::attack_follow}) {
+			auto check_stride = [&](EntityType type, unsigned stride) {
+				Entity e(invalid_ref, type, 0.f, 0.f, 0u);
+				e.state = state;
+				for (int i=0; i<50; ++i) {
+					e.imgtick(1);
+					require(e.subimage >= stride && e.subimage < 2*stride, "Walking wildlife stays in its directional frame group");
+				}
+			};
+			check_stride(EntityType::gazelle, 10);   // SLP 478
+			check_stride(EntityType::lion, 12);      // SLP 680
+			check_stride(EntityType::elephant, 8);   // SLP 667
+			check_stride(EntityType::crocodile, 10); // SLP 673
+		}
+
+		// 2b. Hunting carcass gathering + nearby animal priority + steroids 75/75 + Sumerian HP + predators
+		{
+			auto old_civs = old_lang.civ_names;
+			old_lang.civ_names = {"Sumerian", "Egyptian"};
+			World hw;
+			TestServer hSrv;
+			hw.s = &hSrv;
+			hw.scn.width = hw.scn.height = 48;
+			hw.scn.cheating = true;
+			hw.scn.players.emplace_back("Player1", 0, 1, Resources(500, 500, 0, 0));
+			hw.scn.players.emplace_back("CPU", 1, 2, Resources(500, 500, 0, 0));
+			hw.scn.players[1].type = PlayerType::human;
+			hw.create_terrain();
+			hw.create_players();
+			hw.add_building(EntityType::town_center, 1, 8, 10);
+			hw.add_building(EntityType::town_center, 2, 40, 40);
+			hw.add_unit(EntityType::villager, 1, 10.f, 10.f);
+			Entity &sv = find(hw, EntityType::villager, 1);
+			require(sv.stats.maxhp == 40 && sv.stats.hp == 40, "Sumerian villager starts with 40 HP");
+			hw.add_resource(EntityType::gazelle, 12.4f, 10.4f, 0);
+			hw.add_resource(EntityType::dead_elephant, 26.f, 26.f, 0);
+			Entity &near_deer = find(hw, EntityType::gazelle, 0);
+			require(sv.task_attack(near_deer), "Hunter targets nearby gazelle");
+			require(sv.stats.maxhp == 40 && sv.stats.hp == 40, "Sumerian villager keeps 40 max HP when switching to hunter");
+			int start_food = hw.players[1].res.food;
+			for (unsigned i = 0; i < 600 && hw.players[1].res.food == start_food; ++i) hw.tick();
+			require(hw.players[1].res.food > start_food, "Hunter kills gazelle and gathers meat from carcass");
+			// Verify hunter autotask picks close gazelle rather than far dead elephant
+			Entity &far_dead = find(hw, EntityType::dead_elephant, 0);
+			hw.add_resource(EntityType::gazelle, 12.f, 12.f, 0);
+			sv.task_cancel();
+			sv.autotask = true;
+			sv.cargo = {};
+			sv.drop = invalid_ref;
+			sv.x = 10.f; sv.y = 10.f;
+			hw.add_resource(EntityType::lion, 30.f, 30.f, 0);
+			hw.add_resource(EntityType::crocodile, 32.f, 30.f, 0);
+			WorldView hunting(hw);
+			hw.players[1].tick(hunting);
+			require(sv.target_ref != invalid_ref && sv.target_ref != far_dead.ref, "Hunter prefers nearby prey over distant carcass");
+
+			// Steroids cheat builds house to full 75/75 HP
+			hw.apply_cheat(1, "steroids");
+			sv.task_cancel();
+			WorldEvent bh(invalid_ref, WorldEventType::entity_task, EntityTask(sv.ref, EntityType::house, 14, 8));
+			hw.entity_task(bh);
+			Entity &h = find(hw, EntityType::house, 1);
+			// Allow time to walk to the site, but require the first build action to finish it.
+			for (unsigned i = 0; i < 10 * DEFAULT_TICKS_PER_SECOND && !h.build_ticks; ++i) hw.tick();
+			require(!h.is_constructing() && h.stats.hp == 75 && h.stats.maxhp == 75, "Steroids builds house to full 75/75 HP");
+			old_lang.civ_names = old_civs;
+		}
+
+		// 2c. Trade boat shuttling between own/allied docks generates gold
+		{
+			World tw;
+			TestServer tSrv;
+			setup(tw, tSrv);
+			for (int y = 6; y <= 20; ++y)
+				for (int x = 6; x <= 26; ++x)
+					if (y >= 11) tw.t.set({Terrain::tile_id(TileType::water, 0)}, {0}, x, y, 1, 1);
+			tw.t.refresh_shores();
+			tw.add_building(EntityType::town_center, 1, 8, 8);
+			tw.add_building(EntityType::town_center, 2, 36, 36);
+			tw.add_building(EntityType::dock, 1, 10, 10);
+			tw.add_building(EntityType::dock, 1, 22, 10);
+			Entity *d1 = nullptr, *d2 = nullptr;
+			for (auto &kv : tw.entities) {
+				if (kv.second.type == EntityType::dock && kv.second.playerid == 1) {
+					if (!d1) d1 = &kv.second;
+					else d2 = &kv.second;
+				}
+			}
+			require(d1 && d2, "Both trade docks exist");
+			tw.add_unit(EntityType::trade_boat, 1, 11.f, 13.f);
+			Entity &tb = find(tw, EntityType::trade_boat, 1);
+			int gold0 = tw.players[1].res.gold;
+			require(tb.task_attack(*d2), "Trade boat accepts own dock target");
+			for (unsigned i = 0; i < 600; ++i) tw.tick();
+			require(tw.players[1].res.gold > gold0, "Trade boat delivers gold shuttling between docks");
+		}
+
+		// Validate actual spawn tiles, not just the random group's anchor.
+		for (unsigned script : {0u, 5u}) {
+			TestServer server;
+			World w;
+			w.s = &server;
+			w.map_mode = 1;
+			w.random_map = script;
+			w.scn.width = w.scn.height = 72;
+			w.scn.seed = 1;
+			w.scn.villagers = 3;
+			for (unsigned pid : {1u, 2u}) w.scn.players.emplace_back("P", 0, pid, Resources());
+			w.create_terrain();
+			w.create_players();
+			w.create_entities();
+			std::vector<unsigned> occupants(w.t.w*w.t.h);
+			for (const auto &kv : w.entities) {
+				const auto &e = kv.second;
+				if (e.type != EntityType::bird1) ++occupants.at(unsigned(std::round(e.y))*w.t.w + unsigned(std::round(e.x)));
+			}
+			auto tile = [&](int x, int y) { return Terrain::tile_type(w.t.tile_at(x,y)); };
+			auto coast = [&](int x, int y) { return is_water(tile(x,y)) || tile(x,y) == TileType::water_desert; };
+			unsigned starters[3]{};
+			for (const auto &kv : w.entities) {
+				const auto &e = kv.second;
+				if (!is_live_animal(e.type) && e.type != EntityType::fish) continue;
+				int x = int(e.x), y = int(e.y);
+				require(e.playerid == Player::gaia && occupants.at(y*w.t.w+x) == 1 && !w.t.is_obstructed(x,y),
+				        "Wildlife stays neutral and does not stack with other entities");
+				if (e.type == EntityType::fish) {
+					require(is_water(tile(x,y)), "Fish spawn in water");
+					continue;
+				}
+				require(is_dry_land(tile(x,y)), "All animals in the group spawn on dry land");
+				if (e.type == EntityType::crocodile)
+					require(coast(x-1,y) || coast(x+1,y) || coast(x,y-1) || coast(x,y+1), "Crocodiles spawn by water");
+				for (unsigned pid : {1u, 2u}) {
+					const auto &b = find(w, EntityType::town_center, pid);
+					if (std::hypot(e.x-b.x, e.y-b.y) >= 10.f) continue;
+					require(e.type == EntityType::gazelle, "No other wildlife in starting clearings");
+					++starters[pid];
+				}
+			}
+			require(starters[1] == 3 && starters[2] == 3, "Each player gets one starting herd");
+		}
+
+		// 2d. PC Random Map 8-player spawns + randomized corners + complete wildlife
+		{
+			auto run_rm = [&](unsigned seed, int rmap, bool &has_lion, bool &has_croc, bool &has_ele, bool &has_gaz, bool &has_bird) -> std::pair<float, float> {
+				World rw;
+				TestServer rSrv;
+				rw.s = &rSrv;
+				rw.map_mode = 1;
+				rw.random_map = unsigned(rmap);
+				rw.scn.width = rw.scn.height = 120;
+				rw.scn.seed = seed;
+				rw.scn.fixed_start = false;
+				for (unsigned i = 1; i <= 8; ++i) rw.scn.players.emplace_back("P", 0, i, Resources(200, 200, 0, 0));
+				rw.create_terrain();
+				rw.create_players();
+				require(rw.non_gaia_players() == 8, "Random map reports all 8 players");
+				rw.create_entities();
+				for (unsigned pid = 1; pid <= 8; ++pid)
+					require(find(rw, EntityType::town_center, pid).is_alive(), "Each of 8 players gets a Town Center");
+				for (const auto &kv : rw.entities) {
+					if (kv.second.type == EntityType::lion) has_lion = true;
+					if (kv.second.type == EntityType::crocodile) has_croc = true;
+					if (kv.second.type == EntityType::elephant) has_ele = true;
+					if (kv.second.type == EntityType::gazelle) has_gaz = true;
+					if (kv.second.type == EntityType::bird1) has_bird = true;
+				}
+				Entity &tc1 = find(rw, EntityType::town_center, 1);
+				return {tc1.x, tc1.y};
+			};
+			bool lion = false, croc = false, ele = false, gaz = false, bird = false;
+			auto pA = run_rm(101, 0, lion, croc, ele, gaz, bird); // Small Islands
+			auto pB = run_rm(999, 0, lion, croc, ele, gaz, bird);
+			require(pA.first != pB.first || pA.second != pB.second, "Randomized seeds change Player 1 starting island");
+			run_rm(555, 5, lion, croc, ele, gaz, bird); // Highland / land
+			require(lion && croc && ele && gaz && bird, "Map spawns lions, crocodiles, elephants, gazelles & birds");
+		}
+
 		// 3. Full Online TCP 2-Client lobby + gameplay + hud/fog sync test
 		{
 			Server srv;
-			std::thread st([&]() { srv.mainloop(39768, 1, true); });
 			struct ServerGuard {
-				Server &server;
-				std::thread &thread;
-				~ServerGuard() { server.close(); if (thread.joinable()) thread.join(); }
-			} guard{srv,st};
+				Server &srv;
+				std::thread st;
+				~ServerGuard() {
+					srv.close();
+					if (st.joinable()) st.join();
+				}
+			} sg{srv, std::thread([&]() { srv.mainloop(39768, 1, true); })};
 			srv.wait_active(true);
 			Client c1("Host"), c2("Guest");
 			c1.start("127.0.0.1", 39768);
-			c2.start("127.0.0.1", 39768);
-			for (int w = 0; w < 100 && (!c1.connected() || !c2.connected()); ++w)
+			for (int w = 0; w < 200 && !c1.is_joined(); ++w)
 				std::this_thread::sleep_for(std::chrono::milliseconds(10));
-			require(c1.connected() && c2.connected(), "Both TCP clients connect");
-			std::this_thread::sleep_for(std::chrono::milliseconds(60));
+			require(c1.is_joined(), "Host TCP client completes handshake");
+			c2.start("127.0.0.1", 39768);
+			for (int w = 0; w < 200 && !c2.is_joined(); ++w)
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			require(c2.is_joined(), "Guest TCP client completes handshake");
 			ScenarioSettings ss;
 			ss.width = ss.height = 48;
 			ss.cheating = true;
+			ss.fog_of_war = true;
+			ss.full_light = false;
 			ss.res = Resources(200, 200, 100, 100);
 			c1.send_scn_vars(ss);
 			c1.send_players_resize(3);
-			std::this_thread::sleep_for(std::chrono::milliseconds(60));
+			std::this_thread::sleep_for(std::chrono::milliseconds(80));
+			c1.send_set_player_color(1, 5);
+			c1.send_set_player_color(2, 7);
 			c1.claim_player(1);
 			c2.claim_player(2);
 			c1.send_ready(true);
 			c2.send_ready(true);
-			std::this_thread::sleep_for(std::chrono::milliseconds(60));
+			std::this_thread::sleep_for(std::chrono::milliseconds(80));
 			c1.send_start_game();
 			for (int w = 0; w < 200 && (!c1.is_running() || !c2.is_running()); ++w)
 				std::this_thread::sleep_for(std::chrono::milliseconds(20));
 			require(c1.is_running() && c2.is_running(), "Multiplayer match starts for both peers");
-			std::this_thread::sleep_for(std::chrono::milliseconds(600));
 			GameView gv2;
-			gv2.try_read(c2.g);
+			for (int w = 0; w < 100; ++w) {
+				gv2.try_read(c2.g);
+				if (!gv2.entities.empty() && !gv2.fog.empty() && gv2.hud.ages[1] == 1) break;
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			}
 			require(!gv2.entities.empty(), "Remote client receives entities");
-			require(!gv2.fog.empty(), "Remote client receives fog_sync");
+			require(!gv2.fog.empty(),
+				(std::string("Remote client receives fog_sync (fog=") + std::to_string(gv2.fog.size()) +
+				", ent=" + std::to_string(gv2.entities.size()) +
+				", running=" + std::to_string(c2.is_running()) +
+				", conn=" + std::to_string(c2.connected()) + ")").c_str());
 			require(gv2.hud.ages[1] == 1, "Remote client receives hud_sync");
 			NetMatchCmd cheat;
 			cheat.cmd = MatchCmdType::cheat;
 			cheat.text = "pepperoni pizza";
 			c2.send_match_cmd(cheat);
-			std::this_thread::sleep_for(std::chrono::milliseconds(250));
-			auto pv2 = c2.g.try_pv(2);
-			require(pv2.has_value() && pv2->res.food >= 1200, "Remote client cheat syncs resources");
+			// The next command on the same stream proves the server processed the cheat first.
+			NetMatchCmd gift;
+			gift.cmd = MatchCmdType::tribute;
+			gift.a = 1; gift.b = 0; gift.c = 20;
+			c2.send_match_cmd(gift);
+			std::optional<PlayerView> pv2;
+			for (int w = 0; w < 50; ++w) {
+				pv2 = c2.g.try_pv(2);
+				if (pv2.has_value() && pv2->res.food == 180) break;
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			}
+			require(pv2.has_value() && pv2->res.food == 180, "Remote cheat ignored, ordinary tribute still works");
+
+			std::string tcp_save = (std::filesystem::temp_directory_path() / "deche-test-tcp-reload.deche").string();
+			require(srv.save_game(tcp_save), "Save running multiplayer match");
+			World offline;
+			require(!offline.load_game(tcp_save) && !World::peek_save(tcp_save).exists,
+			        "Solo cannot load or list an online match");
+			require(!offline.save_game(tcp_save), "Solo cannot overwrite an existing online save");
+			auto meta = World::peek_save(tcp_save, MatchMode::Online);
+			require(meta.exists && meta.width == 48 && meta.player_count == 2, "Save slot metadata peeks cleanly");
 			c2.stop();
 			c1.stop();
+
+			Server reload_srv;
+			reload_srv.configure_match("", 1, 0, 1, 0, 3, tcp_save);
+			struct ReloadGuard {
+				Server &srv;
+				std::thread st;
+				std::string path;
+				~ReloadGuard() {
+					srv.close();
+					if (st.joinable()) st.join();
+					std::filesystem::remove(path);
+				}
+			} rg{reload_srv, std::thread([&]() { reload_srv.mainloop(39769, 1, true); }), tcp_save};
+			reload_srv.wait_active(true);
+			Client rc("Player");
+			rc.start("127.0.0.1", 39769);
+			for (int w = 0; w < 200 && !rc.is_joined(); ++w)
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			require(rc.is_joined(), "Reload client completes handshake");
+			rc.send_players_resize(2);
+			rc.claim_player(1);
+			rc.send_ready(true);
+			std::this_thread::sleep_for(std::chrono::milliseconds(80));
+			rc.send_start_game();
+			for (int w = 0; w < 200 && !rc.is_running(); ++w)
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			require(rc.is_running(), "Reloaded match starts");
+			GameView rgv;
+			for (int w = 0; w < 100; ++w) {
+				rgv.try_read(rc.g);
+				if (!rgv.entities.empty() && !rgv.fog.empty() && rgv.players.size() == 3) break;
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			}
+			require(!rgv.entities.empty() && !rgv.fog.empty() && rgv.players.size() == 3,
+				"Reloaded match syncs all players, entities and fog");
+			auto rpv = rc.g.try_pv(1);
+			require(rpv.has_value() && rpv->res.food >= 215 && rpv->res.food <= 220,
+			        "Reload client owns Player 1 and keeps the server-side tribute");
+			{
+				std::lock_guard<std::mutex> lk(reload_srv.w.m);
+				require(!reload_srv.w.scn.cheating && reload_srv.w.players[2].type == PlayerType::cpu,
+				        "Resumed room keeps cheats off and releases the disconnected peer's seat to AI");
+			}
+			rc.stop();
 		}
 
 		std::cout << "PASS: resources, host training, construction, population, combat, allies, AI, collision, cheats & TCP multiplayer sync\n";

@@ -832,7 +832,8 @@ bool    ImGui_ImplOpenGL3_CreateDeviceObjects()
     const GLchar* fragment_shader_glsl_300_es =
         "precision mediump float;\n"
         "uniform sampler2D Texture;\n"
-        "in vec2 Frag_UV;\n"
+        // Keep single-texel edges addressable on the 8192-wide terrain atlas.
+        "in highp vec2 Frag_UV;\n"
         "in vec4 Frag_Color;\n"
         "layout (location = 0) out vec4 Out_Color;\n"
         "void main()\n"

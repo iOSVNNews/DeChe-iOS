@@ -110,7 +110,14 @@ static ImFont *try_add_font(ImFontAtlas *a, const char *path, float size) {
 
 	if (blob)
 #ifdef BB_IOS
-		fnt = a->AddFontFromMemoryTTF(blob, fsize, size, &cfg, a->GetGlyphRangesVietnamese());
+		{
+			// All supported menus use Latin scripts. Include extended Latin (e.g. Œ),
+			// Vietnamese tone marks, and typographic punctuation in the same atlas.
+			static const ImWchar ui_ranges[] = {
+				0x0020, 0x024f, 0x1e00, 0x1eff, 0x2000, 0x206f, 0
+			};
+			fnt = a->AddFontFromMemoryTTF(blob, fsize, size, &cfg, ui_ranges);
+		}
 #else
 		fnt = a->AddFontFromMemoryTTF(blob, fsize, size, &cfg);
 #endif

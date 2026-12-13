@@ -28,13 +28,23 @@ void UICache::draw_tile(uint8_t id, uint8_t h, int x, int y, const ImVec2 &size,
 	float y1 = y0 + img.bnds.h;
 
 	if (x1 >= 0 && x0 < size.x && y1 >= 0 && y0 < size.y) {
-		if (col != IM_COL32(0, 0, 0, 255) && terrain!=TileType::grass_desert && terrain!=TileType::deepwater_water)
+		const bool base_tile = !Terrain::tile_hasoverlay(id);
+		if (col != IM_COL32(0, 0, 0, 255) && base_tile)
 			display_area.emplace_back(x, y, SDL_Rect{ (int)x0, (int)y0, (int)img.bnds.w + 1, (int)img.bnds.h + 1 });
 
 		if (col == IM_COL32(0, 0, 0, 255)) {
 			x0 -= 0.75f; y0 -= 0.75f;
 			x1 += 0.75f; y1 += 0.75f;
 		}
+#ifdef BB_IOS
+		else if (base_tile && img.bnds.h == e->th) {
+			// At fractional display scales, nearest sampling can pick transparent
+			// texels on both sides of a shared diamond edge. Overlap only the
+			// artwork, after hit testing, without sampling outside its atlas UVs.
+			x0 -= 0.25f; y0 -= 0.25f;
+			x1 += 0.25f; y1 += 0.25f;
+		}
+#endif
 		bkg->AddImage(e->tex1, ImVec2(x0, y0), ImVec2(x1, y1), ImVec2(img.s0, img.t0), ImVec2(img.s1, img.t1), col);
 	}
 }
@@ -119,7 +129,7 @@ void UICache::show_terrain() {
 }
 
 uint8_t UICache::fog_at(int x, int y) const {
-	if (e->cv.scn.explored) return 2;
+	if (e->cv.scn.full_light || (e->cv.scn.explored && !e->cv.scn.fog_of_war)) return 2;
 	if (x < 0 || y < 0 || x >= int(e->gv.t.w) || y >= int(e->gv.t.h)) return 0;
 	size_t idx = size_t(y) * e->gv.t.w + size_t(x);
 	return idx < ui_fog.size() ? ui_fog[idx] : 0;

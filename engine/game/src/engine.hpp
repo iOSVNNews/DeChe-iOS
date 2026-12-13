@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include "localization.hpp"
 #include "net/net.hpp"
 
 #include "async.hpp"
@@ -35,13 +37,16 @@ class Config final {
 public:
 	std::string path, game_dir, username;
 	bool autostart;
+	UiLanguage language = UiLanguage::Vietnamese;
 	double music_volume, sfx_volume;
 	int pace = 1, map_size = 50, opponents = 1, difficulty = 1, civilization = 0;
-	int map_mode = 0, random_map = 3, random_size = 1, team_mode = 0;
-	bool rich_start = false, reveal_map = false, death_match = false, fog = true;
-	int player_color = 1, brightness = 1;
+	int map_mode = 0, random_map = 3, random_size = 1, team_mode = 0, player_color = 0;
+	int brightness = 1;
 	unsigned last_sector = 0; // 1..8, zero before the first random match
-	int team[8] = {1,2,1,2,1,2,1,2};
+	unsigned match_seed();
+	std::array<unsigned, MAX_PLAYERS> match_teams(unsigned n, unsigned seed) const;
+	int custom_teams[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+	bool rich_start = false, reveal_map = false, fog_of_war = true, full_light = false, death_match = false;
 	unsigned map_tiles() const {
 		static constexpr unsigned sizes[] = {72, 120, 168, 250};
 		return map_mode == 1 ? sizes[unsigned(random_size) % 4] : pc_maps[map_size].size;
@@ -226,20 +231,21 @@ private:
 	void show_general_settings();
 	void show_menubar();
 
-	void start_server(uint16_t port);
+	void start_server(uint16_t port, MatchMode mode = MatchMode::Online, int save_slot = 0);
 	void stop_server();
 	void stop_server_now(IdPoolRef ref=invalid_ref);
 
 	void start_singleplayer_game();
 public:
 	void bb_quick_game();
-	void bb_load_game();
+	void bb_load_game(int slot = 0);
 	void bb_quick_tick();
 private:
 	int bb_quick_stage = 0;
+	int bb_save_slot = 1;
 	unsigned bb_quick_frames = 0;
-	bool bb_loading_save = false;
-	unsigned bb_slot = 1;
+	bool bb_loading_save = false, bb_load_failed = false;
+	uint32_t bb_load_started = 0;
 	std::atomic<bool> bb_loading_data{false};
 	std::string bb_data_error;
 	GLuint bb_menu_texture = 0;

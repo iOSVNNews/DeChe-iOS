@@ -1,3 +1,4 @@
+#include "localization.hpp"
 // NOTE this header must be included before any OpenGL headers
 #include "engine/gfx.hpp"
 #include "engine.hpp"
@@ -38,8 +39,6 @@
 #include <cstdio>
 #include <cstddef>
 #include <cstdint>
-#include <random>
-#include <algorithm>
 
 #include <mutex>
 #include <memory>
@@ -252,12 +251,12 @@ void Engine::verify_game_data(const std::string &path) {
 
 			{
 				std::lock_guard<std::mutex> lk(m_async);
-				bb_data_error = std::string("Không đọc được dữ liệu game: ") + e.what();
+				bb_data_error = std::string(tr("Không đọc được dữ liệu game: ")) + e.what();
 			}
 			fprintf(stderr, "%s: %s (%s)\n", func, e.what(), what);
 		} catch (std::exception &e) {
 			std::lock_guard<std::mutex> lk(m_async);
-			bb_data_error = std::string("Không đọc được dữ liệu game: ") + e.what();
+			bb_data_error = std::string(tr("Không đọc được dữ liệu game: ")) + e.what();
 			fprintf(stderr, "%s: %s\n", func, e.what());
 		}
 		bb_loading_data = false;
@@ -270,37 +269,62 @@ void Engine::verify_game_data(const std::string &path) {
 void Engine::bb_quick_game() {
 	if (bb_quick_stage)
 		return;
+	sp_player_ui_count = cfg.opponents + 1;
+	sp_player_count = sp_player_ui_count + 1;
+	bb_load_failed = false;
+	cv = ClientView();
 	bb_loading_save = false;
 	if (username.find_first_not_of(" \t") == std::string::npos)
 		username = "Player";
 	connection_mode = 0;
+	start_server(connection_port, MatchMode::Offline);
 	bb_quick_stage = 1;
 	bb_quick_frames = 0;
-	start_server(connection_port);
 }
 
-void Engine::bb_load_game() {
-	if (bb_quick_stage || !bb::has_save_game(bb_slot))
+void Engine::bb_load_game(int slot) {
+	if (bb_quick_stage || !bb::has_save_game(slot))
 		return;
+	if (slot >= 1 && slot <= bb::max_save_slots) {
+		bb_save_slot = slot;
+	} else {
+		bb_save_slot = 1;
+		for (int s = 1; s <= bb::max_save_slots; ++s) {
+			if (bb::has_save_game(s)) { bb_save_slot = s; break; }
+		}
+	}
+	bb_load_failed = false;
+	cv = ClientView();
+	bb_load_started = SDL_GetTicks();
 	bb_loading_save = true;
 	if (username.find_first_not_of(" \t") == std::string::npos)
 		username = "Player";
 	connection_mode = 0;
+	start_server(connection_port, MatchMode::Offline, bb_save_slot);
 	bb_quick_stage = 1;
 	bb_quick_frames = 0;
-	start_server(connection_port);
 }
 
 void Engine::bb_quick_tick() {
 	if (!bb_quick_stage)
 		return;
-	if (menu_state == MenuState::multiplayer_game || ++bb_quick_frames > 900) {
+	++bb_quick_frames;
+	if (menu_state == MenuState::multiplayer_game || (!bb_loading_save && bb_quick_frames > 900)) {
 		bb_quick_stage = 0;
 		bb_loading_save = false;
 		return;
 	}
+	// Wait for the worker to publish the new host and client before reading either.
+	if (menu_state != MenuState::multiplayer_host) return;
+	if (bb_loading_save) {
+		auto *host = dynamic_cast<Server *>(server.get());
+		if ((bb_quick_stage == 4 && host && host->match_failed()) || SDL_GetTicks() - bb_load_started > 15000u) {
+			quit_game(MenuState::start);
+			return;
+		}
+	}
 	IClient *c = client.get();
-	if (menu_state != MenuState::multiplayer_host || !c || !c->connected() || !server.get())
+	if (!c || !c->connected() || !server || cv.me == invalid_ref)
 		return;
 	ScenarioSettings &scn = cv.scn;
 	switch (bb_quick_stage) {
@@ -317,31 +341,28 @@ void Engine::bb_quick_tick() {
 		scn.players.resize(n);
 		ScenarioSettings match;
 		match.width = match.height = cfg.map_tiles();
-		match.seed = std::random_device{}() ^ unsigned(SDL_GetPerformanceCounter());
-		if (cfg.map_mode==1) {
-			// Keep the whole layout reproducible from the seed while avoiding
-			// another start on the same island, even after reopening the app.
-			if (1u+match.seed%8u==cfg.last_sector)
-				match.seed ^= 1u+(match.seed/8u)%7u;
-			cfg.last_sector=1u+match.seed%8u;
-			cfg.save("config.ini");
-		}
-		match.explored = cfg.reveal_map && !cfg.fog;
+		match.seed = cfg.match_seed();
+		match.fixed_start = false;
+		match.explored = cfg.reveal_map;
+		match.fog_of_war = cfg.fog_of_war;
+		match.full_light = cfg.full_light;
 		if (cfg.death_match) match.res = Resources(20000, 20000, 10000, 5000);
 		else if (cfg.rich_start) match.res = Resources(800, 800, 300, 300);
 		c->send_scn_vars(match);
-		unsigned teams[MAX_PLAYERS]{};
-		for (unsigned i=1; i<n; ++i) {
-			if (cfg.team_mode==3) teams[i]=unsigned(cfg.team[i-1]);
-			else if (cfg.team_mode==1) teams[i]=1+(i-1)%2;
-			else if (cfg.team_mode==2) teams[i]=1+(i-1)%std::min(3u,n-1);
-			else teams[i]=i;
-		}
-		if (cfg.team_mode==2)
-			std::shuffle(teams+1, teams+n, std::mt19937(match.seed));
+		const auto teams = cfg.match_teams(n, match.seed);
+		unsigned p1_color = (cfg.player_color >= 1 && cfg.player_color <= 8) ? unsigned(cfg.player_color) : 1u;
+		unsigned next_color = 1u;
 		for (unsigned i=1; i<n; ++i) {
 			if (!old_lang.civ_names.empty())
 				c->send_set_player_civ(i,(cfg.civilization+i-1)%old_lang.civ_names.size());
+			unsigned col = (i == 1) ? p1_color : next_color;
+			if (i > 1) {
+				if (col == p1_color) col = ++next_color > 8 ? 1u : next_color;
+				++next_color;
+				if (next_color == p1_color) ++next_color;
+				if (next_color > 8) next_color = 1;
+			}
+			c->send_set_player_color(i, col);
 			c->send_set_player_team(i, teams[i]);
 		}
 		c->claim_player(1);
@@ -368,7 +389,7 @@ void Engine::bb_quick_tick() {
 		break;
 	case 4:
 		// retry once if nothing happened
-		if (bb_quick_frames == 180)
+		if (!bb_loading_save && bb_quick_frames == 180)
 			c->send_start_game();
 		break;
 	}
@@ -629,10 +650,10 @@ void Engine::stop_server() {
 	t.detach();
 }
 
-void Engine::start_server(uint16_t port) {
+void Engine::start_server(uint16_t port, MatchMode mode, int save_slot) {
 	ZoneScoped;
 
-	std::thread t1([this](const char *func, uint16_t port) {
+	std::thread t1([this, mode, save_slot](const char *func, uint16_t port) {
 		ZoneScoped;
 
 		try {
@@ -667,21 +688,22 @@ void Engine::start_server(uint16_t port) {
 				lock lk(m);
 				// there should be either no server or an inactive one
 				assert(!server || !server->active());
-				auto *host = new Server;
+				auto *host = new Server(mode);
 				server.reset(host);
 #ifdef BB_IOS
-				if (bb_quick_stage && !bb_loading_save) {
-					host->set_visibility(cfg.reveal_map, cfg.fog);
+				if (!host->online() && save_slot == 0)
 					host->set_quick_civ(cfg.civilization);
-				}
+				std::string path;
+				if (save_slot > 0)
+					path = host->online() ? bb::online_save_game_path(save_slot) : bb::save_game_path(save_slot, true);
 				host->configure_match(game_dir, cfg.difficulty, cfg.map_size, cfg.pace,
-					(unsigned)cfg.map_mode, (unsigned)cfg.random_map,
-					bb_loading_save ? bb::save_game_path(bb_slot) : "");
+					(unsigned)cfg.map_mode, (unsigned)cfg.random_map, path);
 #endif
 			}
 
 			server_thread = std::thread([this](uint16_t port) {
-				((Server*)server.get())->mainloop(port, 1);
+				try { static_cast<Server *>(server.get())->mainloop(port, 1); }
+				catch (const std::exception &e) { fprintf(stderr, "server stopped: %s\n", e.what()); }
 			}, port);
 
 			server->wait_active(true);
@@ -690,6 +712,7 @@ void Engine::start_server(uint16_t port) {
 			guard.good = true;
 		} catch (std::exception &e) {
 			fprintf(stderr, "%s: cannot start server: %s\n", func, e.what());
+			if (mode == MatchMode::Offline) trigger_multiplayer_stop();
 		}
 	}, __func__, port);
 	t1.detach();
@@ -846,6 +869,7 @@ void Engine::idle() {
 
 #ifdef BB_IOS
 	bb_quick_tick();
+	if (bb_quick_stage && menu_state == MenuState::start) return;
 #endif
 	IClient *c = client.get();
 
@@ -955,7 +979,7 @@ void Engine::idle_async() {
 	if (pending & (unsigned)EngineAsyncTask::server_started) goto_multiplayer_menu();
 	if (pending & (unsigned)EngineAsyncTask::client_connected) goto_multiplayer_menu();
 	if (pending & (unsigned)EngineAsyncTask::game_stopped) quit_game(MenuState::start);
-	if (pending & (unsigned)EngineAsyncTask::multiplayer_started) start_multiplayer_game();
+	else if (pending & (unsigned)EngineAsyncTask::multiplayer_started) start_multiplayer_game();
 	if (pending & (unsigned)EngineAsyncTask::set_username) username = pending_username;
 	if (pending & (unsigned)EngineAsyncTask::new_game_data) {
 		set_game_data();
@@ -995,6 +1019,10 @@ void Engine::add_chat_text(const std::string &s) {
 }
 
 void Engine::quit_game(MenuState next) {
+	if (bb_loading_save) {
+		bb_loading_save = false;
+		bb_load_failed = true;
+	}
 	try {
 		if (client) client->stop();
 		stop_server_now();

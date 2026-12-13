@@ -1,3 +1,4 @@
+#include "../localization.hpp"
 #include "net.hpp"
 
 #include <cstdio>
@@ -23,6 +24,7 @@ static int close(SOCKET sock)
 #include <netdb.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <unistd.h>
 #endif
 
@@ -364,8 +366,19 @@ int TcpSocket::recv(void *dst, int len, unsigned tries) {
 	return in;
 }
 #else
-Net::Net() {}
+Net::Net() {
+	::signal(SIGPIPE, SIG_IGN);
+}
 Net::~Net() {}
+
+static void disable_sigpipe(int sock) {
+#ifdef SO_NOSIGPIPE
+	int yes = 1;
+	::setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof yes);
+#else
+	(void)sock;
+#endif
+}
 
 void set_nonblocking(int fd, bool nonbl) {
 	int flags = fcntl(fd, F_GETFL, 0);
@@ -383,6 +396,7 @@ TcpSocket::TcpSocket() : s(INVALID_SOCKET) {
 	if ((sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) == -1)
 		throw std::runtime_error(std::string("socket failed: ") + strerror(errno));
 
+	disable_sigpipe(sock);
 	s.store(sock);
 
 }
@@ -397,6 +411,7 @@ void TcpSocket::open() {
 	if ((sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) == -1)
 		throw std::runtime_error(std::string("socket failed: ") + strerror(errno));
 
+	disable_sigpipe(sock);
 	::close(s.load());
 	s.store(sock);
 }
@@ -488,7 +503,7 @@ void TcpSocket::connect(const char *address, uint16_t port) {
 		if (res) freeaddrinfo(res);
 		throw SocketError(
 			std::string("tcp: connect failed: cannot resolve \"") + address + "\": " + gai_strerror(gai),
-			std::string("Không tìm thấy máy chủ \"") + address + "\"");
+			std::string(tr("Không tìm thấy máy chủ \"")) + address + "\"");
 	}
 	int flags = fcntl(sock, F_GETFL, 0);
 	bool restore_block = flags >= 0 && !(flags & O_NONBLOCK);
@@ -563,7 +578,11 @@ int TcpSocket::try_send(const void *ptr, int len, unsigned tries) noexcept {
 
 	while (written < len) {
 		int rem = len - written;
+#ifdef MSG_NOSIGNAL
+		int out = ::send(sock, (const char *)ptr + written, rem, MSG_NOSIGNAL);
+#else
 		int out = ::send(sock, (const char *)ptr + written, rem, 0);
+#endif
 
 		if (out <= 0) {
 			if (!written)
@@ -659,11 +678,13 @@ void ServerSocket::stop() {
 
 	std::unique_lock<std::mutex> lk(peer_ev_lock);
 
-	for (const epoll_event &ev : events) {
-		SOCKET s = EPOLL_SOCK(ev);
-		del_fd(s);
-		::close(s);
+	// epoll_wait fills only the ready prefix. Old events can hold descriptors
+	// already reused by a new match. Only the live peer map owns these sockets.
+	for (const auto &entry : peers) {
+		del_fd(entry.first);
+		::close(entry.first);
 	}
+	s.close();
 
 	events.clear();
 	peers.clear();
@@ -686,7 +707,6 @@ void ServerSocket::stop() {
 void ServerSocket::close() {
 	ZoneScoped;
 	stop();
-	s.close();
 }
 
 int ServerSocket::add_fd(SOCKET s) {
@@ -758,6 +778,9 @@ void ServerSocket::incoming() {
 
 		// set up peer
 		printf("%s: descriptor %u: %s:%s\n", __func__, (unsigned)infd, hbuf, sbuf);
+#ifndef _WIN32
+		disable_sigpipe(infd);
+#endif
 		set_nonblocking(infd);
 		if (add_fd(infd))
 			throw std::runtime_error("ssock: add_fd failed");
@@ -901,7 +924,11 @@ bool ServerSocket::send_step(SOCKET s) {
 		// s may be closed after this unlock, but this way, we give a brief moment for other threads to kick in
 		lk.unlock();
 
+#ifdef MSG_NOSIGNAL
+		count = ::send(s, sendbuf.data(), out, MSG_NOSIGNAL);
+#else
 		count = ::send(s, sendbuf.data(), out, 0);
+#endif
 		if (count < 0) {
 #if _WIN32
 			int r = WSAGetLastError();
@@ -1114,7 +1141,7 @@ void ServerSocket::flush_queue() {
 	}
 }
 
-int ServerSocket::mainloop(uint16_t port, int backlog, ServerSocketController &ctl, unsigned recvbuf, unsigned sendbuf) {
+int ServerSocket::mainloop(uint16_t port, int backlog, ServerSocketController &ctl, bool local_only, unsigned recvbuf, unsigned sendbuf) {
 	ZoneScoped;
 	reset(ctl, recvbuf, sendbuf);
 	loop_active = true;
@@ -1123,7 +1150,8 @@ int ServerSocket::mainloop(uint16_t port, int backlog, ServerSocketController &c
 		~Completion() { active = false; }
 	} completion{loop_active};
 
-	s.bind(port);
+	if (local_only) s.bind("127.0.0.1", port, true);
+	else s.bind(port);
 	s.listen(backlog);
 
 	// NOTE: on Windows, epoll(7) will call WSAStartup once

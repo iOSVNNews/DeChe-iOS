@@ -1,3 +1,4 @@
+#include "../../engine/game/src/localization.hpp"
 #include "bb_ios.h"
 
 #if !defined(__APPLE__)
@@ -22,11 +23,11 @@ public:
 		if (eng->cfg.map_tiles() != 250) throw std::runtime_error("Expected a 250x250 map");
 		eng->cfg.civilization = 15;
 		eng->cfg.player_color = 2;
-		eng->cfg.team_mode = 3;
-		eng->cfg.team[2] = 1;
-		eng->cfg.team[3] = 3;
+		eng->cfg.team_mode = 5;
+		eng->cfg.custom_teams[2] = 1;
+		eng->cfg.custom_teams[3] = 3;
 		eng->cfg.reveal_map = true;
-		eng->cfg.fog = false;
+		eng->cfg.fog_of_war = false;
 		eng->cfg.opponents = 7;
 		eng->cfg.difficulty = 2;
 		eng->cfg.rich_start = true;
@@ -51,7 +52,7 @@ public:
 		return hash;
 	}
 	static void checkRestored(unsigned expected) {
-		if (eng->bb_slot!=12 || eng->gv.players.size()!=3 || eng->gv.players.at(1).init.civ!=0 ||
+		if (eng->bb_save_slot!=12 || eng->gv.players.size()!=3 || eng->gv.players.at(1).init.civ!=0 ||
 		    terrainSignature()!=expected)
 			throw std::runtime_error("Slot 12 did not restore the previous terrain, civilization and players");
 		checkHouse();
@@ -98,9 +99,13 @@ public:
 		if (tap && ui.place_type != (int)EntityType::house) throw std::runtime_error("House icon did not arm construction");
 		auto size = ImGui::GetIO().DisplaySize;
 		for (auto &tile : ui.display_area) {
-			float x = (tile.bnds.x + tile.bnds.w * .5f)/size.x;
-			float y = (tile.bnds.y + tile.bnds.h * .5f)/size.y;
-			if (x>.32f && x<.68f && y>.30f && y<.66f && ui.valid_site(EntityType::house,tile.tx,tile.ty))
+			const float px = tile.bnds.x + tile.bnds.w * .5f;
+			const float py = tile.bnds.y + tile.bnds.h * .5f;
+			const float x = px/size.x, y = py/size.y;
+			int tx, ty;
+			// Check the tile the real tap resolver will find, not the iterated sprite bounds.
+			if (x>.32f && x<.68f && y>.30f && y<.66f && ui.tile_at(px,py,tx,ty) &&
+			    ui.valid_site(EntityType::house,tx,ty))
 				return ImVec2(x,y);
 		}
 		throw std::runtime_error("No buildable tile");
@@ -127,11 +132,11 @@ public:
 			throw std::runtime_error("Civilization selection did not reach the match");
 		if (eng->gv.t.w != eng->cfg.map_tiles() || eng->gv.players.size() != eng->cfg.opponents + 2u)
 			throw std::runtime_error("Match configuration did not reach the client");
-		if (eng->cfg.team_mode==3) {
+		if (eng->cfg.team_mode==5) {
 			if (eng->ui.display_color(1)!=2 || eng->ui.display_color(2)!=1)
 				throw std::runtime_error("Color choice did not reach the match");
 			for (unsigned i=1;i<=8;++i)
-				if (eng->gv.players.at(i).init.team!=unsigned(eng->cfg.team[i-1]))
+				if (eng->gv.players.at(i).init.team!=unsigned(eng->cfg.custom_teams[i-1]))
 					throw std::runtime_error("Custom teams did not reach the match");
 		}
 	}
@@ -140,7 +145,7 @@ public:
 		for (unsigned i=1;i<=12;++i)
 			if (bb::has_save_game(i)) return false; // Never overwrite existing saves.
 		for (int i=0;i<12;++i) {
-			ui.bb_action(bb::save_game);
+			if (ui.mobile_panel != bb::save_game) ui.bb_action(bb::save_game);
 			ui.bb_action(bb::save_slot_1+i);
 			if (!bb::has_save_game(i+1) || ui.mobile_panel!=0)
 				throw std::runtime_error("Unable to create a distinct save in slot "+std::to_string(i+1));
@@ -167,7 +172,7 @@ public:
 	static void checkResearch() {
 		auto *host = dynamic_cast<Server *>(eng->server.get());
 		if (!host) throw std::runtime_error("Missing local host");
-		if (!host->development(eng->cv.playerindex).seconds && eng->ui.feedback != "Cần 2 nhà đời 1")
+		if (!host->development(eng->cv.playerindex).seconds && eng->ui.feedback != aoe::tr("Cần 2 nhà đời 1"))
 			throw std::runtime_error("Research button did not start or explain age requirement");
 	}
 	static void checkOverview(bool open) {
@@ -255,10 +260,10 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			click(640,462);
 		}
 		if (home_frames==17 && stage==4) {
-			auto *p=ImGui::FindWindowByName("Cài đặt##home");
+			auto *p=ImGui::FindWindowByName("###deche-home-settings");
 			screenshot("island-settings.png");
 			if (!p || !p->Active || p->ScrollMax.y>2) throw std::runtime_error("Random map team settings overflow");
-			click(640,p->Pos.y+p->Size.y-32);
+			click(p->Pos.x+p->Size.x-112,p->Pos.y+p->Size.y-39);
 		}
 		if (home_frames==26) {
 			if (stage==8 && !saved) return true;
@@ -266,10 +271,10 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			else { click(640,298); ++stage; game_frames=0; }
 		}
 		if (stage==8 && home_frames==34) {
-			auto *p=ImGui::FindWindowByName("Tải trận đã lưu");
+			auto *p=ImGui::FindWindowByName(aoe::tr("Chọn ô lưu trận##home"));
 			if (!p || !p->Active) throw std::runtime_error("Cannot open load menu");
 			screenshot("load-slots.png");
-			click(p->Pos.x+p->Size.x-120,p->Pos.y+p->Size.y-90);
+			click(p->Pos.x+p->Size.x*.5f, p->Pos.y+p->Size.y-82);
 			++stage; game_frames=0;
 		}
 	}
@@ -284,10 +289,11 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		release_after = 2;
 	}
 	if (stage == 0 && home_frames == 15) {
-		auto *popup = ImGui::FindWindowByName("Cài đặt##home");
+		auto *popup = ImGui::FindWindowByName("###deche-home-settings");
 		if (!popup || !popup->Active) throw std::runtime_error("Settings did not open");
 		screenshot("settings.png");
-		cursor = ImVec2(io.DisplaySize.x/2,popup->Pos.y+popup->Size.y-48);
+		const float u = io.DisplaySize.y / 600.f;
+		cursor = ImVec2(popup->Pos.x + popup->Size.x - 112*u, popup->Pos.y + popup->Size.y - 39*u);
 		pending_button = 1;
 		release_after = 2;
 	}
@@ -363,6 +369,8 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			screenshot(wide ? "box.png" : "box-tablet.png");
 			finger(SDL_FINGERUP,.10f,.12f);
 		}
+		// Visual fade-out must not postpone selection until the overlay disappears.
+		if (game_frames == 69) aoe::ui::MobileSmoke::checkWorkers();
 		if (game_frames == 73) {
 			aoe::ui::MobileSmoke::checkWorkers();
 			screenshot(wide ? "workers.png" : "workers-tablet.png");
@@ -481,17 +489,20 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			aoe::ui::MobileSmoke::checkMenu(true);
 			screenshot("menu.png");
 			original=aoe::ui::MobileSmoke::terrainSignature();
-			saved=aoe::ui::MobileSmoke::checkSlots();
-		}
-		if (game_frames == 197) {
-			screenshot("save-slots.png");
-			tap(.89f,.94f);
+			tap(.63f,.94f); // existing Save Match target in the wide pause menu
 		}
 		if (game_frames == 199) {
+			auto *slots = ImGui::FindWindowByName("##SaveSlotsOverlay");
+			if (!slots || !slots->Active) throw std::runtime_error("Save slots did not open through the HUD");
+			screenshot("save-sheet.png");
+			saved = aoe::ui::MobileSmoke::checkSlots();
+			tap(.89f,.94f);
+		}
+		if (game_frames == 204) {
 			aoe::ui::MobileSmoke::checkMenu(false);
 			tap(.91f,.048f);
 		}
-		if (game_frames == 204) {
+		if (game_frames == 209) {
 			tap(.41f,.94f);
 			stage = 2;
 			home_frames = 0;

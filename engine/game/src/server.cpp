@@ -4,6 +4,8 @@
 #include "engine/audio.hpp"
 
 #include <string.hpp>
+#include <chrono>
+#include <stdexcept>
 
 namespace aoe {
 
@@ -24,13 +26,15 @@ void IServer::set_active(bool v) {
 
 void IServer::wait_active(bool exp) {
 	std::unique_lock<std::mutex> lk(lk_active);
-	while (m_active != exp)
-		cv_active.wait(lk);
+	if (!cv_active.wait_for(lk, std::chrono::seconds(5), [&] { return m_active == exp; }))
+		throw std::runtime_error("Local server did not become ready");
 }
 
-Server::Server()
+Server::Server(MatchMode mode)
 	: ServerSocketController(), IServer()
-	, s(), m_running(false), m_peers(), port(0), protocol(0), peers(), refs(), w(), civs() {}
+	, s(), m_running(false), m_peers(), port(0), protocol(0), peers(), refs(), w(mode), civs() {
+	if (online()) w.scn.cheating = false;
+}
 
 Server::~Server() {
 	close();
@@ -44,7 +48,7 @@ struct pkg {
 bool Server::incoming(ServerSocket &s, const Peer &p) {
 	std::lock_guard<std::mutex> lk(m_peers);
 
-	if (peers.size() > max_peers || m_running)
+	if ((!online() && !p.is_host) || peers.size() > max_peers || m_running)
 		return false;
 
 	std::string name(p.host + ":" + p.server);
@@ -78,6 +82,10 @@ bool Server::incoming(ServerSocket &s, const Peer &p) {
 		send(p, pkg);
 		pkg.set_player_team(i, uint16_t(ps.team));
 		send(p, pkg);
+		if (ps.color) {
+			pkg.set_player_color(i, uint16_t(ps.color));
+			send(p, pkg);
+		}
 	}
 	for (auto kv : w.scn.owners) {
 		pkg.set_claim_player(kv.first, kv.second);
@@ -284,7 +292,7 @@ int Server::mainloop(uint16_t port, uint16_t protocol, bool testing) {
 		old_lang.collect_civs(civnames);
 	}
 
-	return s.mainloop(port, 10, *this);
+	return s.mainloop(port, 10, *this, !online());
 }
 
 void Server::started() {

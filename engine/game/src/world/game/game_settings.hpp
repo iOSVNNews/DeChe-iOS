@@ -48,6 +48,8 @@ public:
 	std::map<IdPoolRef, unsigned> owners; // refs to player setting
 	bool fixed_start;
 	bool explored;
+	bool fog_of_war;
+	bool full_light;
 	bool all_technologies;
 	bool cheating;
 	bool square;

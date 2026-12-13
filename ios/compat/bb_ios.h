@@ -23,8 +23,11 @@ void init();
 
 // Folder visible in the Files app ("On My iPhone > Đế Chế").
 const std::string &documents();
-std::string save_game_path(unsigned slot = 1);
-bool has_save_game(unsigned slot = 1);
+static constexpr int max_save_slots = 12;
+std::string save_game_path(int slot = 1, bool for_read = false);
+std::string online_save_game_path(int slot);
+bool has_save_game(int slot = 0);
+bool delete_save_game(int slot);
 
 // First folder under Documents that looks like an AoE / RoR install, or "".
 std::string find_game_dir();

@@ -62,6 +62,7 @@ public:
 	void claim_player_setting(uint16_t); // client to server
 	void set_player_civ(uint16_t, uint16_t);
 	void set_player_team(uint16_t, uint16_t);
+	void set_player_color(uint16_t, uint16_t);
 	void set_player_name(uint16_t, const std::string&);
 	void set_player_died(uint16_t); // server to client
 	void set_player_score(uint16_t, const PlayerAchievements&, uint16_t team=0); // server to client

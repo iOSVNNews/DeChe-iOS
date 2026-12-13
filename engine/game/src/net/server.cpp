@@ -1,3 +1,4 @@
+#include "../localization.hpp"
 #include "../server.hpp"
 
 #include "../legacy/legacy.hpp"
@@ -119,10 +120,10 @@ bool Server::process_match_cmd(const Peer &p, const NetMatchCmd &c) {
 			tribute(*opt_pid, c.a, c.b, int(c.c));
 		return true;
 	case MatchCmdType::cheat:
+		// The offline HUD calls the local world directly. No peer can submit cheats.
 		if (opt_pid.has_value()) {
-			std::string res = w.apply_cheat(*opt_pid, c.text);
 			NetPkg ack;
-			ack.set_chat_text(invalid_ref, res);
+			ack.set_chat_text(invalid_ref, tr("Không thể dùng cheat qua mạng"));
 			send(p, ack);
 		}
 		return true;
@@ -160,10 +161,14 @@ void Server::start_game(const Peer &p) {
 	}
 
 	if (simulation_thread.joinable()) simulation_thread.join();
+	m_match_failed = false;
 	m_running = true;
 	simulation_thread = std::thread([this]() {
 		try { w.eventloop(*this, nullptr); }
-		catch (const std::exception &err) { fprintf(stderr, "simulation stopped: %s\n", err.what()); }
+		catch (const std::exception &err) {
+			fprintf(stderr, "simulation stopped: %s\n", err.what());
+			m_match_failed = true;
+		}
 		m_running = false;
 	});
 }

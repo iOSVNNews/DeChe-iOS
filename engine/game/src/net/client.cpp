@@ -22,10 +22,13 @@ void LocalClient::set_scn_vars(const ScenarioSettings &scn) {
 
 	this->scn.fixed_start = scn.fixed_start;
 	this->scn.explored = scn.explored;
+	this->scn.fog_of_war = scn.fog_of_war;
+	this->scn.full_light = scn.full_light;
 	this->scn.all_technologies = scn.all_technologies;
 	this->scn.cheating = scn.cheating;
 	this->scn.square = scn.square;
 	this->scn.wrap = scn.wrap;
+	this->scn.type = scn.type;
 
 	// scn.restricted is not copied for obvious reasons
 
@@ -113,6 +116,14 @@ void LocalClient::send_set_player_civ(unsigned idx, unsigned civ) {
 
 void LocalClient::send_set_player_team(unsigned idx, unsigned team) {
 	// TODO use this
+}
+
+void LocalClient::send_set_player_color(unsigned idx, unsigned color) {
+	lock lk(m);
+	if (idx < first_player_idx || idx >= sp_player_count || idx >= sp_players.size())
+		return;
+	// World::load_sp_players copies these settings when the local match starts.
+	sp_players[idx].color = color > 8 ? 0u : color;
 }
 
 void LocalClient::send_scn_vars(const ScenarioSettings &scn) {
@@ -330,6 +341,12 @@ void Client::send_set_player_team(unsigned idx, unsigned team) {
 	send(pkg);
 }
 
+void Client::send_set_player_color(unsigned idx, unsigned color) {
+	NetPkg pkg;
+	pkg.set_player_color(idx, color);
+	send(pkg);
+}
+
 void Client::entity_train(IdPoolRef src, EntityType type) {
 	NetPkg pkg;
 	pkg.entity_train(src, type);
@@ -392,6 +409,16 @@ void Client::playermod(const NetPlayerControl &ctl) {
 
 			break;
 		}
+		case NetPlayerControlType::set_color: {
+			auto p = std::get<std::pair<uint16_t, uint16_t>>(ctl.data);
+
+			unsigned pos = p.first;
+
+			if (pos < scn.players.size())
+				scn.players[pos].color = p.second;
+
+			break;
+		}
 		case NetPlayerControlType::set_score: {
 			auto p = std::get<NetPlayerScore>(ctl.data);
 			g.set_player_score(p.playerid, p);
@@ -409,6 +436,7 @@ void Client::start_game() {
 	std::lock_guard<std::mutex> lk(m_eng);
 
 	g.set_players(scn.players);
+	g.running = true;
 
 	puts("start game");
 	if (eng)
@@ -583,10 +611,13 @@ void Client::set_scn_vars(const ScenarioSettings &scn) {
 
 	this->scn.fixed_start = scn.fixed_start;
 	this->scn.explored = scn.explored;
+	this->scn.fog_of_war = scn.fog_of_war;
+	this->scn.full_light = scn.full_light;
 	this->scn.all_technologies = scn.all_technologies;
 	this->scn.cheating = scn.cheating;
 	this->scn.square = scn.square;
 	this->scn.wrap = scn.wrap;
+	this->scn.type = scn.type;
 
 	// scn.restricted is not copied for obvious reasons
 

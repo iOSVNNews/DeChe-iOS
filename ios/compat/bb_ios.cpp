@@ -86,12 +86,37 @@ const char *kReadme =
 } // namespace
 
 const std::string &documents() { return g_docs; }
-std::string save_game_path(unsigned slot) {
-	if (slot < 1 || slot > 12) return {};
-	return (g_docs.empty() ? "." : g_docs) + std::string("/savegame") +
-		(slot==1 ? "" : "-" + std::to_string(slot)) + ".deche";
+std::string save_game_path(int slot, bool for_read) {
+	const std::string dir = g_docs.empty() ? "." : g_docs;
+	if (for_read && slot == 0) {
+		for (int s = 1; s <= max_save_slots; ++s) {
+			auto file = save_game_path(s, true);
+			if (is_file(file)) return file;
+		}
+		return {};
+	}
+	if (slot < 1 || slot > max_save_slots) return {};
+	const auto file = dir + "/savegame_" + std::to_string(slot) + ".deche";
+	if (for_read && !is_file(file)) {
+		// v1.0.80 stored the first slot without a suffix, others with a dash.
+		const auto legacy = dir + "/savegame" + (slot == 1 ? "" : "-" + std::to_string(slot)) + ".deche";
+		if (is_file(legacy)) return legacy;
+	}
+	return file;
 }
-bool has_save_game(unsigned slot) { return is_file(save_game_path(slot)); }
+std::string online_save_game_path(int slot) {
+	if (slot < 1 || slot > max_save_slots) return {};
+	const std::string dir = g_docs.empty() ? "." : g_docs;
+	return dir + "/online_savegame_" + std::to_string(slot) + ".deche";
+}
+bool has_save_game(int slot) {
+	return is_file(save_game_path(slot, true));
+}
+bool delete_save_game(int slot) {
+	if (slot < 1 || slot > max_save_slots) return false;
+	// Remove only the displayed save; do not silently erase an older backup.
+	return std::remove(save_game_path(slot, true).c_str()) == 0;
+}
 
 void init() {
 	const char *home = getenv("HOME");
@@ -257,6 +282,32 @@ Uint32 g_game_start = 0;
 float g_box_x = -1, g_box_y = -1;    // hold indicator
 bool g_select_workers = false, g_selection_pending = false, g_workers_only = false;
 SDL_Rect g_selection{};
+
+// Keep the animation separate from the raw touch coordinates and hit test.
+struct BoxFeedback {
+	Uint32 began = 0, released = 0;
+	ImVec2 anchor, tip;
+	float release_alpha = 0;
+};
+BoxFeedback g_box_feedback;
+
+float smooth_step(float t) {
+	t = std::clamp(t, 0.f, 1.f);
+	return t * t * (3.f - 2.f * t);
+}
+
+float box_opacity(Uint32 now) {
+	// Give immediate feedback, then settle at full strength over 70 ms.
+	return .6f + .4f * smooth_step((now - g_box_feedback.began) / 70.f);
+}
+
+void begin_box() {
+	g_box_x = g_lx = g_x0;
+	g_box_y = g_ly = g_y0;
+	g_box_feedback.began = SDL_GetTicks();
+	g_mode = Mode::box;
+}
+
 struct Button { Rect r; int action; };
 std::vector<Button> g_buttons;       // on-screen buttons of the last frame
 int g_pressed = -1;
@@ -407,6 +458,7 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 		}
 		return false;
 	case SDL_FINGERDOWN: {
+		g_box_feedback.release_alpha = 0; // A new gesture supersedes the previous fade.
 		float x = ev.tfinger.x * g_lw, y = ev.tfinger.y * g_lh;
 		g_fingers[ev.tfinger.fingerId] = Finger{ev.tfinger.x, ev.tfinger.y};
 		if (g_fingers.size() == 1 && in_game() && g_map.has(x, y)) {
@@ -418,8 +470,7 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 			g_mode = Mode::pending; g_x0 = g_lx = x; g_y0 = g_ly = y; g_t0 = SDL_GetTicks();
 			g_on_ui = !in_game() || on_ui(x, y);
 			if (!g_on_ui && g_select_workers) {
-				g_mode = Mode::box;
-				g_box_x = x; g_box_y = y;
+				begin_box();
 				return true;
 			}
 			push_motion(win, x, y);
@@ -508,6 +559,10 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 				(int)std::abs(x - g_box_x) + 1, (int)std::abs(y - g_box_y) + 1};
 			g_workers_only = g_select_workers;
 			g_selection_pending = true;
+			g_box_feedback.anchor = ImVec2(g_box_x, g_box_y);
+			g_box_feedback.tip = ImVec2(x, y);
+			g_box_feedback.released = SDL_GetTicks();
+			g_box_feedback.release_alpha = box_opacity(g_box_feedback.released);
 			g_select_workers = false;
 			g_mode = Mode::none;
 			g_box_x = -1;
@@ -541,9 +596,7 @@ void tick(SDL_Window *win) {
 	if (g_mode == Mode::pending && g_fingers.size() == 1 && SDL_GetTicks() - g_t0 >= kHoldMs) {
 		if (!g_on_ui) {
 			// Long press on the map: start a selection box from here.
-			g_lx = g_x0; g_ly = g_y0;
-			g_box_x = g_x0; g_box_y = g_y0;
-			g_mode = Mode::box;
+			begin_box();
 		} else if (!in_game()) {
 			click(win, SDL_BUTTON_RIGHT, g_x0, g_y0);
 			g_mode = Mode::held;
@@ -566,6 +619,7 @@ void reset_game_controls() {
 	g_mode = Mode::none;
 	g_pressed = -1;
 	g_box_x = g_box_y = -1;
+	g_box_feedback = {};
 	std::lock_guard<std::mutex> lk(g_pan_lock);
 	g_pan_x = g_pan_y = 0;
 }
@@ -654,13 +708,59 @@ bool take_selection(SDL_Rect &area, bool &workers_only) {
 }
 
 void overlay() {
-	if (g_mode != Mode::box || g_box_x < 0) return;
+	const bool dragging = g_mode == Mode::box && g_box_x >= 0;
+	if (!dragging && !g_box_feedback.release_alpha) return;
+
+	const Uint32 now = SDL_GetTicks();
+	float alpha = box_opacity(now);
+	if (!dragging) {
+		alpha = g_box_feedback.release_alpha * (1.f - smooth_step((now - g_box_feedback.released) / 125.f));
+		if (alpha <= 0.f) {
+			g_box_feedback.release_alpha = 0;
+			return;
+		}
+	}
+	const ImVec2 anchor = dragging ? ImVec2(g_box_x, g_box_y) : g_box_feedback.anchor;
+	const ImVec2 tip = dragging ? ImVec2(g_lx, g_ly) : g_box_feedback.tip;
+	const ImVec2 a(std::min(anchor.x, tip.x), std::min(anchor.y, tip.y));
+	const ImVec2 b(std::max(anchor.x, tip.x), std::max(anchor.y, tip.y));
+	const float u = g_lh / 600.f;
+	const float side = std::min(b.x - a.x, b.y - a.y);
+	auto tint = [alpha](int r, int g, int b, int strength) {
+		return IM_COL32(r, g, b, int(strength * alpha + .5f));
+	};
+
 	ImDrawList *dl = ImGui::GetForegroundDrawList();
-	ImVec2 a(std::min(g_box_x,g_lx), std::min(g_box_y,g_ly));
-	ImVec2 b(std::max(g_box_x,g_lx), std::max(g_box_y,g_ly));
-	dl->AddRectFilled(a, b, IM_COL32(71,215,146,48));
-	dl->AddRect(a, b, IM_COL32(170,255,201,255), 2, 0, 2 * g_lh / 600);
-	dl->AddCircle(ImVec2(g_box_x,g_box_y), 6, IM_COL32(255,235,170,250), 16, 2);
+	const ImDrawListFlags flags = dl->Flags;
+	dl->Flags |= ImDrawListFlags_AntiAliasedLines | ImDrawListFlags_AntiAliasedFill;
+	dl->PushClipRect(ImVec2(0, g_hud_top.y + g_hud_top.h), ImVec2(g_lw, g_hud_bottom.y), true);
+	if (side < 3.f * u) {
+		// A long press starts at a point. Avoid an inverted or doubled-up rectangle.
+		dl->AddLine(anchor, tip, tint(151, 239, 199, 197), 1.25f * u);
+		dl->AddCircleFilled(anchor, 7.f * u, tint(35, 111, 87, 90));
+		dl->AddCircle(anchor, 5.f * u, tint(207, 255, 223, 230), 0, 1.4f * u);
+	} else {
+		const float radius = std::min(9.f * u, side * .24f);
+		dl->AddRectFilled(a, b, tint(65, 220, 161, 24), radius);
+		// A narrow dark keyline keeps the mint edge legible on sand and grass.
+		dl->AddRect(a, b, tint(8, 39, 30, 115), radius, 0, 3.f * u);
+		dl->AddRect(a, b, tint(141, 238, 191, 188), radius, 0, 1.35f * u);
+		if (side > 12.f * u) {
+			const float arm = std::min(18.f * u, side * .37f);
+			auto corner = [&](float x, float y, float sx, float sy, int arc, int end) {
+				dl->PathLineTo(ImVec2(x + sx * arm, y));
+				dl->PathArcToFast(ImVec2(x + sx * radius, y + sy * radius), radius, arc, end);
+				dl->PathLineTo(ImVec2(x, y + sy * arm));
+				dl->PathStroke(tint(210, 255, 224, 238), 0, 2.15f * u);
+			};
+			corner(a.x + .5f, a.y + .5f,  1,  1, 9, 6);
+			corner(b.x - .5f, a.y + .5f, -1,  1, 9, 12);
+			corner(b.x - .5f, b.y - .5f, -1, -1, 3, 0);
+			corner(a.x + .5f, b.y - .5f,  1, -1, 3, 6);
+		}
+	}
+	dl->PopClipRect();
+	dl->Flags = flags;
 }
 
 void take_pan(float &dx, float &dy) {
