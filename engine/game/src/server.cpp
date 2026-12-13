@@ -85,7 +85,8 @@ bool Server::incoming(ServerSocket &s, const Peer &p) {
 	}
 	NetMatchCmd cfg;
 	cfg.cmd = MatchCmdType::lobby_cfg;
-	cfg.a = w.map_mode | (w.random_map << 8) | (w.random_size << 16);
+	uint32_t rsz = w.scn.width <= 72 ? 0u : w.scn.width <= 120 ? 1u : w.scn.width <= 168 ? 2u : 3u;
+	cfg.a = w.map_mode | (w.random_map << 8) | (rsz << 16);
 	cfg.b = w.map_index | (w.ai_level << 8) | ((w.logic_gamespeed.load() <= 3 ? 0u : w.logic_gamespeed.load() == 4 ? 1u : 2u) << 16);
 	pkg.set_match_cmd(cfg);
 	send(p, pkg);
