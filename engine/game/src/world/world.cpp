@@ -1870,6 +1870,14 @@ void World::startup(UI_TaskInfo *info) {
 
 	if (loaded) {
 		if (info) info->next("Loading saved game");
+		for (auto kv : scn.owners) {
+			if (kv.second >= first_player_idx && kv.second < players.size())
+				players[kv.second].type = PlayerType::human;
+		}
+		if (player_fog.size() != players.size())
+			player_fog.assign(players.size(), std::vector<uint8_t>(size_t(t.w) * t.h, scn.explored ? 2 : 0));
+		pkg.set_player_resize((uint16_t)scn.players.size());
+		s->broadcast(pkg);
 		for (unsigned i = 0; i < scn.players.size(); ++i)
 			send_initial_player_data(i, scn.players[i]);
 	} else {
@@ -1911,6 +1919,8 @@ void World::startup(UI_TaskInfo *info) {
 
 	send_resources();
 	send_scores();
+	push_hud_sync();
+	push_fog_sync();
 
 	if (info) info->dispose();
 }

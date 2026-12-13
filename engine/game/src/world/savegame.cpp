@@ -235,7 +235,7 @@ bool World::load_game(const std::string &path) {
 	    !read_pod(in, wonder_team) || !read_pod(in, wonder_ticks) ||
 	    !read_pod(in, objective_team) || !read_pod(in, objective_ticks) || !read_str(in, campaign_briefing))
 		return false;
-	logic_gamespeed = speed;
+	logic_gamespeed = std::max(1u, speed);
 
 	auto saved_owners = scn.owners;
 	uint8_t tt = 0;
@@ -299,6 +299,8 @@ bool World::load_game(const std::string &path) {
 		p.type = (PlayerType)pt;
 		player_fog[i].resize(fog_n);
 		if (fog_n && !in.read(reinterpret_cast<char *>(player_fog[i].data()), fog_n)) return false;
+		if (player_fog[i].size() != tile_n)
+			player_fog[i].resize(tile_n, scn.explored ? 2 : 0);
 	}
 
 	uint32_t ecount = 0;
@@ -351,6 +353,8 @@ bool World::load_game(const std::string &path) {
 		e.drop = remap(e.drop);
 		e.boarded_in = remap(e.boarded_in);
 		for (auto &pr : e.passengers) pr = remap(pr);
+		if ((e.state == EntityState::attack || e.state == EntityState::attack_follow) && e.target_ref == invalid_ref)
+			e.state = EntityState::alive;
 	}
 	for (auto &p : players) p.development.lab = remap(p.development.lab);
 

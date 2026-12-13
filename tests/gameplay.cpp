@@ -661,7 +661,11 @@ public:
 				std::this_thread::sleep_for(std::chrono::milliseconds(20));
 			}
 			require(!gv2.entities.empty(), "Remote client receives entities");
-			require(!gv2.fog.empty(), "Remote client receives fog_sync");
+			require(!gv2.fog.empty(),
+				"Remote client receives fog_sync (fog=" + std::to_string(gv2.fog.size()) +
+				", ent=" + std::to_string(gv2.entities.size()) +
+				", running=" + std::to_string(c2.is_running()) +
+				", conn=" + std::to_string(c2.connected()) + ")");
 			require(gv2.hud.ages[1] == 1, "Remote client receives hud_sync");
 			NetMatchCmd cheat;
 			cheat.cmd = MatchCmdType::cheat;
@@ -674,8 +678,49 @@ public:
 				std::this_thread::sleep_for(std::chrono::milliseconds(20));
 			}
 			require(pv2.has_value() && pv2->res.food >= 1200, "Remote client cheat syncs resources");
+
+			std::string tcp_save = (std::filesystem::temp_directory_path() / "deche-test-tcp-reload.deche").string();
+			require(srv.save_game(tcp_save), "Save running multiplayer match");
 			c2.stop();
 			c1.stop();
+
+			Server reload_srv;
+			reload_srv.configure_match("", 1, 0, 1, 0, 3, tcp_save);
+			struct ReloadGuard {
+				Server &srv;
+				std::thread st;
+				std::string path;
+				~ReloadGuard() {
+					srv.close();
+					if (st.joinable()) st.join();
+					std::filesystem::remove(path);
+				}
+			} rg{reload_srv, std::thread([&]() { reload_srv.mainloop(39769, 1, true); }), tcp_save};
+			reload_srv.wait_active(true);
+			Client rc("Player");
+			rc.start("127.0.0.1", 39769);
+			for (int w = 0; w < 200 && !rc.is_joined(); ++w)
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			require(rc.is_joined(), "Reload client completes handshake");
+			rc.send_players_resize(2);
+			rc.claim_player(1);
+			rc.send_ready(true);
+			std::this_thread::sleep_for(std::chrono::milliseconds(80));
+			rc.send_start_game();
+			for (int w = 0; w < 200 && !rc.is_running(); ++w)
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			require(rc.is_running(), "Reloaded match starts");
+			GameView rgv;
+			for (int w = 0; w < 100; ++w) {
+				rgv.try_read(rc.g);
+				if (!rgv.entities.empty() && !rgv.fog.empty() && rgv.players.size() == 3) break;
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			}
+			require(!rgv.entities.empty() && !rgv.fog.empty() && rgv.players.size() == 3,
+				"Reloaded match syncs all players, entities and fog");
+			auto rpv = rc.g.try_pv(1);
+			require(rpv.has_value(), "Reload client owns Player 1");
+			rc.stop();
 		}
 
 		std::cout << "PASS: resources, host training, construction, population, combat, allies, AI, collision, cheats & TCP multiplayer sync\n";

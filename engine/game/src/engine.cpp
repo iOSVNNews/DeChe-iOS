@@ -298,7 +298,7 @@ void Engine::bb_quick_tick() {
 		return;
 	}
 	IClient *c = client.get();
-	if (menu_state != MenuState::multiplayer_host || !c || !c->connected() || !server.get())
+	if (menu_state != MenuState::multiplayer_host || !c || !c->connected() || !server.get() || cv.me == invalid_ref)
 		return;
 	ScenarioSettings &scn = cv.scn;
 	switch (bb_quick_stage) {
