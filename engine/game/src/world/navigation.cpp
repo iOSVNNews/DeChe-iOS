@@ -101,6 +101,11 @@ bool WorldView::route(Entity &u, const Entity *target) {
 	}
 	auto estimate = [&](int x,int y) {
 		int dx=std::max({left-x, x-left-size+1,0}), dy=std::max({top-y,y-top-size+1,0});
+		// A fleeing animal may die between tiles. A rounded perimeter
+		// is not necessarily close enough to collect meat.
+		if (target && is_huntable(target->type))
+			return std::hypot(x-target->x, y-target->y) <= std::max(1.01f,float(reach)) ? 0 :
+				std::max(1,10*std::max(dx,dy)+4*std::min(dx,dy)-10*reach);
 		return dx+dy<=reach ? 0 : std::max(1,10*std::max(dx,dy)+4*std::min(dx,dy)-10*reach);
 	};
 	struct Node {

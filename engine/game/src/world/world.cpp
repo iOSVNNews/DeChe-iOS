@@ -110,7 +110,7 @@ void World::create_terrain() {
 	gate_owners.assign(size_t(t.w) * t.h, 0);
 	campaign_loaded = false;
 	campaign_briefing.clear();
-	if (map_mode == 1 && t.random_map_pc(random_map, (unsigned)std::max(2, non_gaia_players()), pc_tiles)) {
+	if (map_mode == 1 && t.random_map_pc(random_map, (unsigned)std::max(2, int(scn.players.size()) - int(first_player_idx)), pc_tiles)) {
 		printf("[map] PC random map %u (%s) %u x %u\n", random_map, pc_random_maps[random_map].title, t.w, t.h);
 	} else if (map_mode == 2) {
 		campaign_loaded = t.campaign_scenario(game_root, map_index, pc_tiles, campaign_data);
@@ -1091,7 +1091,9 @@ void World::entity_task(WorldEvent &ev) {
 			Entity *target = entities.try_get(task.ref2);
 			if (!target)
 				break;
-			if (target->playerid != ent->playerid && target->playerid != Player::gaia &&
+			if (ent->type == EntityType::trade_boat) {
+				if (target->type != EntityType::dock || !WorldView(*this).is_allied(ent->playerid,target->playerid)) break;
+			} else if (target->playerid != ent->playerid && target->playerid != Player::gaia &&
 			    players.at(ent->playerid).init.team != 0 &&
 			    players.at(ent->playerid).init.team == players.at(target->playerid).init.team)
 				break;
@@ -1714,6 +1716,13 @@ void World::create_entities() {
 	std::vector<std::pair<int,int>> bases;
 	bool changed_coast = false;
 
+	// Random maps shuffle the occupied sectors only, keeping each island populated.
+	std::array<unsigned,8> slots{0,1,2,3,4,5,6,7};
+	if (map_mode == 1) {
+		unsigned count = pc_random_maps[random_map % pc_random_map_count].by_player
+			? std::min(8u, unsigned(non_gaia_players())) : 8u;
+		std::shuffle(slots.begin(), slots.begin()+count, re);
+	}
 	// create player stuff
 	for (unsigned pid = first_player_idx; pid < this->players.size(); ++pid) {
 		double angle = angle_offset + pid * angle_step + unif_ang(re);
@@ -1724,7 +1733,7 @@ void World::create_entities() {
 		// starting areas separate, even on the 48-tile tutorial maps.
 		if (!pc_tiles.empty() || non_gaia_players() > 4) {
 			const int sectors[][2] = {{0,0},{2,2},{2,0},{0,2},{1,0},{1,2},{0,1},{2,1}};
-			const auto &sector = sectors[pid-first_player_idx];
+			const auto &sector = sectors[slots.at(pid-first_player_idx)];
 			int size = t.w/3, best = INT_MAX;
 			// A 15x15 clearing fits even in the smallest sector. Search the
 			// full interior rather than testing only its center on small maps.

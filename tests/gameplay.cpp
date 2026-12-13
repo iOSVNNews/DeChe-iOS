@@ -217,8 +217,10 @@ public:
 		for (unsigned i=0;i<(unsigned)ET::max;++i) {
 			require(entity_info.at(i).type==ET(i),"Entity table ordering");
 			if (is_building(ET(i))) require(entity_bld_info.at(i).type==ET(i),"Building table ordering");
-			if (ET(i)>=ET::bird1 && ET(i)<=ET::transport_boat)
-				require(entity_img_info.at(i-(unsigned)ET::bird1).type==ET(i),"Animation table ordering");
+			if ((ET(i)>=ET::bird1 && ET(i)<=ET::trade_boat) || is_cheat_unit(ET(i))) {
+				Entity unit(invalid_ref,ET(i),1u,0.f,0.f);
+				require(unit.img_info().type==ET(i),"Animation table ordering");
+			}
 		}
 		village.add_building(ET::stable,1,24,15);
 		auto &stable=find(village,ET::stable,1);

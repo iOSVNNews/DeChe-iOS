@@ -156,7 +156,7 @@ public:
 		       !mate.is_building() && !is_resource(mate.type) && !is_boat(mate.type) && mate.stats.hp<mate.stats.maxhp;
 	}
 	IdPoolRef drop = invalid_ref;
-	bool delivering() const { return drop != invalid_ref; }
+	bool delivering() const { return type != EntityType::trade_boat && drop != invalid_ref; }
 	bool gather_tick(EntityType resource);
 	void load_cargo(WorldView&, const Resources &amount, bool exhausted);
 

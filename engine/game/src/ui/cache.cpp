@@ -155,6 +155,12 @@ void UICache::select_at(float mx, float my, bool select_area) {
 			}
 			Entity *he = hit.empty() ? nullptr : e->gv.try_get(hit.front());
 			bool own_unit_hit = he && he->playerid == player_index() && !he->is_constructing() && !is_resource(he->type) && !board_tap && !heal_tap;
+			if (own_unit_hit && he->type==EntityType::dock) {
+				for (auto r : selected) {
+					auto *u=e->gv.try_get(r);
+					if (u && u->type==EntityType::trade_boat) own_unit_hit=false;
+				}
+			}
 			if (own_unit_hit && he->type==EntityType::farm) {
 				for (IdPoolRef r : selected) {
 					auto *u=e->gv.try_get(r);

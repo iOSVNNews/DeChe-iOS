@@ -276,7 +276,7 @@ bool Entity::attack(WorldView &wv) noexcept {
 	// stop attacking if dead or same player (except building/farming/boarding/healing/trading)
 	bool trade_visit = type == EntityType::trade_boat && t->type == EntityType::dock && t->is_alive() && !t->is_constructing() &&
 		wv.is_allied(playerid, t->playerid);
-	if (!t->is_alive() || t->is_garrisoned() || (t->playerid == playerid && !can_build(*t) && !can_farm(*t) && !can_board(*t) && !can_heal(*t) && !trade_visit)) {
+	if ((type == EntityType::trade_boat && !trade_visit) || !t->is_alive() || t->is_garrisoned() || (t->playerid == playerid && !can_build(*t) && !can_farm(*t) && !can_board(*t) && !can_heal(*t) && !trade_visit)) {
 		target_ref = invalid_ref;
 		return set_state(EntityState::alive);
 	}
@@ -389,7 +389,9 @@ void Entity::set_type(EntityType type, bool resethp) {
 	if (this->type == type)
 		return;
 
-	const EntityStats next(entity_info.at((unsigned)type));
+	EntityStats next(entity_info.at((unsigned)type));
+	// Changing jobs must preserve civilization and technology HP bonuses.
+	if (!resethp && is_worker(this->type) && is_worker(type)) next.maxhp = stats.maxhp;
 
 	if (resethp) {
 		this->stats = next;
@@ -415,10 +417,11 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 		const EntityInfo &info = entity_info.at((unsigned)type);
 		unsigned ticks=std::max(1u,info.time*DEFAULT_TICKS_PER_SECOND);
 		if (aggressor.has(Upgrade::architecture)) ticks=ticks*2/3;
+		const unsigned previous = std::min(build_ticks, ticks);
 		if (wv.is_steroids()) build_ticks = ticks;
 		else ++build_ticks;
 		stats.hp=std::min(stats.maxhp,stats.hp + unsigned(uint64_t(build_ticks)*stats.maxhp/ticks -
-			uint64_t(build_ticks-1)*stats.maxhp/ticks));
+			uint64_t(previous)*stats.maxhp/ticks));
 		if (build_ticks >= ticks) {
 			state = EntityState::alive;
 			subimage = 0;
@@ -602,7 +605,7 @@ bool Entity::task_attack(Entity &e) noexcept {
 		return false;
 
 	if (!is_alive() || is_garrisoned() || is_building() || (is_resource(type) && type != EntityType::elephant) ||
-	    !e.is_alive() || e.is_garrisoned() || (playerid == e.playerid && !can_build(e) && !can_farm(e) && !can_board(e) && !can_heal(e)))
+	    !e.is_alive() || e.is_garrisoned() || (playerid == e.playerid && !can_build(e) && !can_farm(e) && !can_board(e) && !can_heal(e) && type != EntityType::trade_boat))
 		return false;
 
 	if ((e.type==EntityType::fish) != (type==EntityType::fishing_boat)) return false;
@@ -682,7 +685,11 @@ const EntityBldInfo &Entity::bld_info() const {
 }
 
 const EntityImgInfo &Entity::img_info() const {
-	return entity_img_info.at((unsigned)type - (unsigned)entity_img_info[0].type);
+	// Object IDs between ships and special units have no unit animation rows.
+	const unsigned index = is_cheat_unit(type)
+		? unsigned(EntityType::trade_boat) + 1 - unsigned(EntityType::bird1) + unsigned(type) - unsigned(EntityType::bigdaddy)
+		: unsigned(type) - unsigned(EntityType::bird1);
+	return entity_img_info.at(index);
 }
 
 std::optional<SfxId> Entity::sfxtick() noexcept {
@@ -746,7 +753,7 @@ bool Entity::imgtick(unsigned n) noexcept {
 	unsigned face = faces[uface];
 	xflip = uface < 3;
 
-	if (type >= entity_img_info[0].type && type <= entity_img_info.back().type) {
+	if ((type >= EntityType::bird1 && type <= EntityType::trade_boat) || is_cheat_unit(type)) {
 		const EntityImgInfo &img = img_info();
 
 		switch (state) {
