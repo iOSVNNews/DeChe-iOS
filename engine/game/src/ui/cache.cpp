@@ -5,6 +5,7 @@
 #ifdef BB_IOS
 #include "bb_ios.h"
 #include "mobile-choices.hpp"
+#include "../world/techtree.hpp"
 #endif
 
 namespace aoe {
@@ -80,6 +81,7 @@ void UICache::select_at(float mx, float my, bool select_area) {
 	if (place_type < 0) mobile_panel = 0;
 	portrait_start = 0;
 	train_page = 0;
+	tech_page = 0;
 	build_menu = -1;
 
 	if (select_area) {
@@ -296,12 +298,14 @@ bool UICache::bb_action(int action) {
 	if (action==bb::build_menu) build_page=0;
 	if (action == bb::more_units) { portrait_start += 5; return true; }
 	if (action == bb::more_recruits) { ++train_page; return true; }
+	if (action == bb::more_techs) { ++tech_page; return true; }
 	portrait_start = 0;
 	if (action == bb::clear) {
 		selected.clear();
 		place_type = build_menu = -1;
 		mobile_panel = 0;
 		train_page = 0;
+		tech_page = 0;
 		feedback.clear();
 		btn_left = multi_select = select_started = false;
 		bb::arm_selection(false);
@@ -353,6 +357,8 @@ bool UICache::bb_action(int action) {
 		auto dev=host->development(player_index());
 		if (dev.seconds) return notify("Đang nghiên cứu");
 		if (dev.learned(u)) return notify("Đã nâng cấp");
+		if (!civ_allows_upgrade(e->gv.players[player_index()].init.civilization(), u))
+			return notify("Văn minh này không hỗ trợ");
 		if (!dev.can_learn(u)) return notify("Chưa đủ đời hoặc thiếu công nghệ trước");
 		if (!res.can_afford(dev.price(u))) return notify("Chưa đủ tài nguyên");
 		host->upgrade(e->cv.me,lab->ref,u);
@@ -383,6 +389,8 @@ bool UICache::bb_action(int action) {
 			return notify(gear ? "Đã yêu cầu nâng trang bị" : "Đã yêu cầu lên đời", true);
 		}
 		if (server && server->development(player_index()).age<unlock_age(train)) return notify("Chưa đủ đời");
+		if (!civ_allows_unit(e->gv.players[player_index()].init.civilization(), train))
+			return notify("Văn minh này không có quân này");
 		if (!res.can_afford(e->gv.players[player_index()].init.cost(train))) return notify("Chưa đủ tài nguyên");
 		if (server && server->production(b->ref).queued >= 5) return notify("Hàng đợi đã đầy");
 		e->client->entity_train(b->ref, train);
@@ -401,7 +409,7 @@ bool UICache::bb_action(int action) {
 		mobile_panel=bb::build_menu;
 		auto *host=dynamic_cast<Server *>(e->server.get());
 		auto dev=host ? host->development(player_index()) : Development{};
-		auto need=build_requirement(type,dev,player_index(),all);
+		auto need=build_requirement(type,dev,player_index(),all,e->gv.players[player_index()].init.civilization());
 		if (!need.empty()) return notify(need.c_str());
 		if (!res.can_afford(e->gv.players[player_index()].init.cost(type))) return notify("Chưa đủ tài nguyên để xây");
 		place_type = (int)type;
@@ -567,7 +575,7 @@ IdPoolRef UICache::nearest_tap_target(float mx, float my, float radius) const {
 		const Entity *ent = e->gv.try_get(v.ref);
 		if (!ent || !ent->is_alive() || ent->is_garrisoned()) continue;
 		if (ent->playerid == player_index() && !ent->is_constructing() &&
-		    ent->type != EntityType::farm && ent->type != EntityType::transport_boat) continue;
+		    ent->type != EntityType::farm && ent->type != EntityType::transport_boat && ent->type != EntityType::dock) continue;
 		float cx = std::clamp(mx, v.x, v.x + v.w);
 		float cy = std::clamp(my, v.y, v.y + v.h);
 		float dx = mx - cx, dy = my - cy;

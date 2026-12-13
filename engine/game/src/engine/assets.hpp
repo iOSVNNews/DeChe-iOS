@@ -51,7 +51,7 @@ public:
 	std::string path;
 	std::map<io::DrsId, IdPoolRef> drs_ids;
 	std::map<io::DrsId, BackgroundColors> bkg_cols;
-	gfx::Tileset ts_ui, ts_world, ts_units;
+	gfx::Tileset ts_ui, ts_world, ts_units, ts_units2;
 	Animation gif_cursors;
 
 	Assets(Engine &e, const std::string &path);

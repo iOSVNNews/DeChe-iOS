@@ -86,9 +86,11 @@ public:
 
 	// Local simulation only. Clients receive positions and deposited balances.
 	Resources cargo;
-	unsigned upgrades=0;
-	void apply_upgrades(unsigned learned);
-	bool has(Upgrade u) const { return (upgrades & (1u<<unsigned(u)))!=0; }
+	TechMask upgrades{};
+	void apply_upgrades(const TechMask &learned);
+	bool has(Upgrade u) const noexcept { return upgrades.has(u); }
+	unsigned melee_armor() const noexcept;
+	unsigned pierce_armor() const noexcept;
 	unsigned attack_range(const Entity *target = nullptr) const;
 	unsigned work_credit = 0, build_ticks = 0, food_left = 0, cooldown = 0;
 	unsigned convert_progress = 0;
@@ -103,7 +105,8 @@ public:
 	}
 	bool can_board(const Entity &ship) const noexcept {
 		return is_alive() && !is_garrisoned() && !is_building() && !is_resource(type) && !is_boat(type) &&
-		       type!=EntityType::bird1 && ship.type==EntityType::transport_boat && ship.playerid==playerid && ship.is_alive();
+		       type!=EntityType::bird1 && !is_objective(type) && ship.type==EntityType::transport_boat &&
+		       ship.playerid==playerid && ship.is_alive();
 	}
 	bool can_heal(const Entity &mate) const noexcept {
 		return type==EntityType::priest && mate.playerid==playerid && mate.is_alive() && !mate.is_garrisoned() &&

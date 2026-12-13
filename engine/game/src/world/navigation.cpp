@@ -5,9 +5,18 @@
 
 namespace aoe {
 
-bool WorldView::walkable(int x, int y, bool boat) {
+bool WorldView::walkable(int x, int y, bool boat, unsigned playerid) {
 	auto &t = w.t;
 	if (x<0 || y<0 || x>=int(t.w) || y>=int(t.h) || t.is_obstructed(x,y)) return false;
+	if (!boat) {
+		for (const auto &kv : w.entities) {
+			const Entity &e = kv.second;
+			if (e.type == EntityType::gate && e.is_alive() && !e.is_constructing() &&
+			    int(std::round(e.x)) == x && int(std::round(e.y)) == y) {
+				if (playerid != 0 && !is_allied(playerid, e.playerid)) return false;
+			}
+		}
+	}
 	if (boat) return is_water(Terrain::tile_type(t.tile_at(x,y)));
 	if (!w.pc_tiles.empty()) {
 		auto id=w.pc_tiles[y*t.w+x];
@@ -76,7 +85,7 @@ bool WorldView::route(Entity &u, const Entity *target) {
 	const int y0=std::clamp(int(std::round(u.y)),0,height-1);
 	int gx=int(std::round(u.target_x)), gy=int(std::round(u.target_y));
 	if (gx<0 || gx>=width || gy<0 || gy>=height) return false;
-	auto pass = [&](int x,int y){ return walkable(x,y,is_boat(u.type)); };
+	auto pass = [&](int x,int y){ return walkable(x,y,is_boat(u.type),u.playerid); };
 	auto step = [&](int x,int y,int xx,int yy) {
 		return pass(xx,yy) && (x==xx || y==yy || (pass(x,yy) && pass(xx,y)));
 	};

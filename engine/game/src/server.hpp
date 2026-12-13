@@ -76,9 +76,12 @@ public:
 	void collect(unsigned player, const Resources &res);
 	Entity *drop_site(const Entity &worker);
 	void building_done(Entity &bld);
-	bool walkable(int x, int y, bool boat=false);
+	bool walkable(int x, int y, bool boat=false, unsigned playerid=0);
 	bool route(Entity &unit, const Entity *target);
 	bool reachable(float x, float y, const Entity &target);
+	bool is_allied(unsigned pid_a, unsigned pid_b) const;
+	const Development *player_dev(unsigned pid) const;
+	Entity *find_trade_partner(const Entity &ship, IdPoolRef avoid = invalid_ref);
 };
 
 /** Units waiting to be trained at one building. */

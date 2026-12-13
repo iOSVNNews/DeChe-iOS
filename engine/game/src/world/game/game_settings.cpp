@@ -39,7 +39,7 @@ Resources PlayerSetting::cost(EntityType type) const {
 		result.food = result.food * 75 / 100;
 		result.gold = result.gold * 75 / 100;
 	}
-	if (civ == "Phoenician" && type == EntityType::war_elephant) {
+	if (civ == "Phoenician" && (type == EntityType::war_elephant || type == EntityType::elephant_archer)) {
 		result.food = result.food * 75 / 100;
 		result.gold = result.gold * 75 / 100;
 	}
@@ -47,6 +47,8 @@ Resources PlayerSetting::cost(EntityType type) const {
 		result.wood = result.wood * 75 / 100;
 		result.gold = result.gold * 75 / 100;
 	}
+	if (civ == "Minoan" && is_boat(type))
+		result.wood = result.wood * 70 / 100;
 	return result;
 }
 

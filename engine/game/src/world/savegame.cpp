@@ -72,7 +72,7 @@ bool World::save_game(const std::string &path) {
 	if (!out) return false;
 
 	const char magic[4] = {'D', 'C', 'H', '1'};
-	const uint32_t version = 1;
+	const uint32_t version = 2;
 	out.write(magic, 4);
 	write_pod(out, version);
 
@@ -218,7 +218,7 @@ bool World::load_game(const std::string &path) {
 	char magic[4]{};
 	uint32_t version = 0;
 	if (!in.read(magic, 4) || std::memcmp(magic, "DCH1", 4) != 0) return false;
-	if (!read_pod(in, version) || version != 1) return false;
+	if (!read_pod(in, version) || version != 2) return false;
 
 	uint32_t speed = 4;
 	if (!read_pod(in, map_index) || !read_pod(in, map_mode) || !read_pod(in, random_map) ||

@@ -63,26 +63,116 @@ public:
 class PlayerView;
 
 enum class Upgrade : unsigned {
-	wall,tower,domestication,plow,irrigation,wood,gold,stone,wheel,nobility,engineering,architecture,count
+	wall,tower,domestication,plow,irrigation,wood,gold,stone,wheel,nobility,engineering,architecture,
+	med_wall,fortified_wall,sentry_tower,guard_tower,ballista_tower,
+	artisanship,craftsmanship,coinage,siege_craft,
+	writing,logistics,aristocracy,ballistics,alchemy,
+	axeman,broad_sword,long_sword,legion,
+	improved_bow,composite_bow,heavy_horse_archer,
+	scythe_chariot,heavy_cavalry,cataphract,armored_elephant,
+	phalanx,centurion,
+	heavy_catapult,helepolis,
+	fishing_ship,war_galley,trireme,juggernaught,heavy_transport,merchant_ship,
+	tool_working,metal_working,metallurgy,
+	inf_armor1,inf_armor2,inf_armor3,
+	arch_armor1,arch_armor2,arch_armor3,
+	cav_armor1,cav_armor2,cav_armor3,
+	bronze_shield,iron_shield,tower_shield,
+	astrology,mysticism,polytheism,afterlife,monotheism,fanaticism,medicine,jihad,
+	count
 };
+static_assert(unsigned(Upgrade::count) <= 128);
 static_assert(sizeof(pc::techs)/sizeof(pc::Tech)==unsigned(Upgrade::count));
 
+struct TechMask {
+	uint64_t lo = 0, hi = 0;
+	constexpr bool has(Upgrade u) const noexcept {
+		unsigned k = unsigned(u);
+		return k < 64 ? ((lo >> k) & 1ULL) != 0 : ((hi >> (k - 64)) & 1ULL) != 0;
+	}
+	constexpr void set(Upgrade u) noexcept {
+		unsigned k = unsigned(u);
+		if (k < 64) lo |= 1ULL << k;
+		else if (k < 128) hi |= 1ULL << (k - 64);
+	}
+	constexpr bool operator==(const TechMask &b) const noexcept { return lo == b.lo && hi == b.hi; }
+	constexpr bool operator!=(const TechMask &b) const noexcept { return lo != b.lo || hi != b.hi; }
+};
+
 constexpr EntityType lab_for(Upgrade u) {
-	return u<=Upgrade::tower ? EntityType::granary : u<=Upgrade::wheel ? EntityType::market : EntityType::government;
+	using U = Upgrade; using E = EntityType;
+	if (u <= U::tower || (u >= U::med_wall && u <= U::ballista_tower)) return E::granary;
+	if (u <= U::wheel || (u >= U::artisanship && u <= U::siege_craft)) return E::market;
+	if (u <= U::architecture || (u >= U::writing && u <= U::alchemy)) return E::government;
+	if (u >= U::axeman && u <= U::legion) return E::barracks;
+	if (u >= U::improved_bow && u <= U::heavy_horse_archer) return E::range;
+	if (u >= U::scythe_chariot && u <= U::armored_elephant) return E::stable;
+	if (u >= U::phalanx && u <= U::centurion) return E::academy;
+	if (u >= U::heavy_catapult && u <= U::helepolis) return E::siege;
+	if (u >= U::fishing_ship && u <= U::merchant_ship) return E::dock;
+	if (u >= U::tool_working && u <= U::tower_shield) return E::storage_pit;
+	return E::temple;
+}
+
+constexpr Upgrade prerequisite_upgrade(Upgrade u) {
+	using U = Upgrade;
+	switch (u) {
+	case U::plow: return U::domestication;
+	case U::irrigation: return U::plow;
+	case U::med_wall: return U::wall;
+	case U::fortified_wall: return U::med_wall;
+	case U::sentry_tower: return U::tower;
+	case U::guard_tower: return U::sentry_tower;
+	case U::ballista_tower: return U::guard_tower;
+	case U::artisanship: return U::wood;
+	case U::craftsmanship: return U::artisanship;
+	case U::coinage: return U::gold;
+	case U::siege_craft: return U::stone;
+	case U::long_sword: return U::broad_sword;
+	case U::legion: return U::long_sword;
+	case U::composite_bow: return U::improved_bow;
+	case U::cataphract: return U::heavy_cavalry;
+	case U::armored_elephant: return U::iron_shield;
+	case U::centurion: return U::phalanx;
+	case U::trireme: return U::war_galley;
+	case U::juggernaught: return U::trireme;
+	case U::metal_working: return U::tool_working;
+	case U::metallurgy: return U::metal_working;
+	case U::inf_armor2: return U::inf_armor1;
+	case U::inf_armor3: return U::inf_armor2;
+	case U::arch_armor2: return U::arch_armor1;
+	case U::arch_armor3: return U::arch_armor2;
+	case U::cav_armor2: return U::cav_armor1;
+	case U::cav_armor3: return U::cav_armor2;
+	case U::iron_shield: return U::bronze_shield;
+	case U::tower_shield: return U::iron_shield;
+	default: return U::count;
+	}
 }
 
 struct Development {
-	unsigned completed=0;
+	TechMask completed{};
 	Upgrade project=Upgrade::count;
 	IdPoolRef lab=invalid_ref;
-	bool learned(Upgrade u) const { return (completed & (1u<<unsigned(u)))!=0; }
+	bool learned(Upgrade u) const { return completed.has(u); }
 	bool permits(EntityType t) const {
-		return t==EntityType::tower ? learned(Upgrade::tower) : t!=EntityType::wall || learned(Upgrade::wall);
+		if (t == EntityType::tower) return learned(Upgrade::tower);
+		if (t == EntityType::wall || t == EntityType::gate) return learned(Upgrade::wall);
+		return true;
 	}
 	bool can_learn(Upgrade u) const {
 		if (u>=Upgrade::count || learned(u) || age<pc::techs[unsigned(u)].age || seconds) return false;
-		if (u==Upgrade::plow) return learned(Upgrade::domestication);
-		if (u==Upgrade::irrigation) return learned(Upgrade::plow);
+		Upgrade pre = prerequisite_upgrade(u);
+		if (pre != Upgrade::count && !learned(pre)) return false;
+		if (u == Upgrade::ballista_tower && !learned(Upgrade::ballistics)) return false;
+		if (u == Upgrade::heavy_horse_archer && !learned(Upgrade::composite_bow)) return false;
+		if (u == Upgrade::heavy_catapult && !learned(Upgrade::siege_craft)) return false;
+		if (u == Upgrade::helepolis && !learned(Upgrade::craftsmanship)) return false;
+		if (u == Upgrade::juggernaught && !learned(Upgrade::engineering)) return false;
+		if (u == Upgrade::centurion && !learned(Upgrade::aristocracy)) return false;
+		if (u == Upgrade::legion && !learned(Upgrade::fanaticism)) return false;
+		if (u == Upgrade::cataphract && !learned(Upgrade::metallurgy)) return false;
+		if (u == Upgrade::scythe_chariot && !learned(Upgrade::nobility)) return false;
 		return true;
 	}
 	Resources price(Upgrade u) const {

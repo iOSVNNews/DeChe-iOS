@@ -23,6 +23,7 @@ const std::vector<EntityBldInfo> entity_bld_info {
 	{EntityType::tower, (DrsId)pc::buildings[0][0][14].base, (DrsId)pc::buildings[0][0][14].color, DrsId::bld_debris},
 	{EntityType::wall, (DrsId)pc::buildings[0][0][15].base, (DrsId)pc::buildings[0][0][15].color, DrsId::bld_debris},
 	{EntityType::wonder, (DrsId)pc::buildings[0][0][16].base, (DrsId)pc::buildings[0][0][16].color, DrsId::bld_debris},
+	{EntityType::gate, (DrsId)pc::buildings[0][0][15].base, (DrsId)pc::buildings[0][0][15].color, DrsId::bld_debris},
 };
 
 const std::vector<EntityImgInfo> entity_img_info {
@@ -50,9 +51,16 @@ const std::vector<EntityImgInfo> entity_img_info {
 	{EntityType::camel, 12, 15, 14, 5, 12, 10, 17, 17, (DrsId)769, (DrsId)774, (DrsId)761, (DrsId)790, (DrsId)790, (DrsId)777},
 	{EntityType::war_elephant, 10, 15, 14, 6, 10, 8, 8, 8, (DrsId)325, (DrsId)387, (DrsId)216, (DrsId)669, (DrsId)669, (DrsId)429},
 	{EntityType::ballista, 1, 4, 3, 3, 25, 18, 4, 4, (DrsId)313, (DrsId)372, (DrsId)207, (DrsId)656, (DrsId)656, (DrsId)417},
+	{EntityType::slinger, 10, 15, 14, 15, 15, 14, 15, 15, (DrsId)773, (DrsId)374, (DrsId)766, (DrsId)796, (DrsId)796, (DrsId)783},
+	{EntityType::swordsman, 8, 10, 9, 10, 15, 14, 10, 10, (DrsId)312, (DrsId)396, (DrsId)206, (DrsId)655, (DrsId)655, (DrsId)416},
+	{EntityType::chariot_archer, 13, 14, 13, 10, 13, 12, 10, 10, (DrsId)310, (DrsId)369, (DrsId)202, (DrsId)650, (DrsId)650, (DrsId)412},
+	{EntityType::elephant_archer, 10, 15, 14, 6, 10, 8, 8, 8, (DrsId)323, (DrsId)387, (DrsId)214, (DrsId)666, (DrsId)666, (DrsId)427},
+	{EntityType::chariot, 13, 15, 14, 10, 14, 13, 10, 10, (DrsId)322, (DrsId)381, (DrsId)213, (DrsId)665, (DrsId)665, (DrsId)426},
 	{EntityType::fishing_boat, 1, 5, 4, 1, 1, 0, 1, 1, (DrsId)262, (DrsId)262, (DrsId)473, (DrsId)473, (DrsId)473, (DrsId)473},
 	{EntityType::warship, 1, 5, 4, 1, 1, 0, 1, 1, (DrsId)262, (DrsId)262, (DrsId)692, (DrsId)692, (DrsId)692, (DrsId)692},
 	{EntityType::transport_boat, 1, 5, 4, 1, 1, 0, 1, 1, (DrsId)262, (DrsId)262, (DrsId)647, (DrsId)647, (DrsId)647, (DrsId)647},
+	{EntityType::fire_galley, 9, 5, 4, 1, 20, 15, 9, 9, (DrsId)262, (DrsId)262, (DrsId)763, (DrsId)779, (DrsId)779, (DrsId)792},
+	{EntityType::trade_boat, 1, 5, 4, 1, 1, 0, 1, 1, (DrsId)262, (DrsId)262, (DrsId)639, (DrsId)639, (DrsId)639, (DrsId)639},
 };
 
 static EntityInfo from_pc(EntityType type, const pc::Rule &rule, const char *name) {
@@ -78,6 +86,7 @@ const std::vector<EntityInfo> entity_info {
 	from_pc(EntityType::tower, pc::tower, "Chòi canh"),
 	from_pc(EntityType::wall, pc::wall, "Tường"),
 	from_pc(EntityType::wonder, pc::wonder, "Kỳ quan"),
+	from_pc(EntityType::gate, pc::gate, "Cổng thành"),
 	{EntityType::bird1, 5, 1, 0, 0, (unsigned)UnitIcon::villager, "Bird", Resources(0, 0, 0, 0)},
 	from_pc(EntityType::villager, pc::villager, "Villager"),
 	{EntityType::worker_wood1, 5, 25, 3, 1, (unsigned)UnitIcon::villager, "Lumberjack", Resources(0, 50, 0, 0)}, // attacking tree
@@ -99,9 +108,16 @@ const std::vector<EntityInfo> entity_info {
 	from_pc(EntityType::camel, pc::camel, "Lạc đà"),
 	from_pc(EntityType::war_elephant, pc::war_elephant, "Voi chiến"),
 	from_pc(EntityType::ballista, pc::ballista, "Pháo bẹt"),
+	from_pc(EntityType::slinger, pc::slinger, "Ném đá"),
+	from_pc(EntityType::swordsman, pc::swordsman, "Kiếm sĩ"),
+	from_pc(EntityType::chariot_archer, pc::chariot_archer, "Cung R"),
+	from_pc(EntityType::elephant_archer, pc::elephant_archer, "Voi cung"),
+	from_pc(EntityType::chariot, pc::chariot, "Ngựa R"),
 	from_pc(EntityType::fishing_boat, pc::fishing_boat, "Thuyền cá"),
 	from_pc(EntityType::warship, pc::warship, "Thuyền chiến"),
 	from_pc(EntityType::transport_boat, pc::transport_boat, "Thuyền chở"),
+	from_pc(EntityType::fire_galley, pc::fire_galley, "Thuyền lửa"),
+	from_pc(EntityType::trade_boat, pc::trade_boat, "Thuyền buôn"),
 	{EntityType::gazelle, 6, 8, 0, 0, (unsigned)UnitIcon::deer, "Hươu", Resources(), 0, 1.10f, 0, 1000},
 	{EntityType::dead_gazelle, 6, 150, 0, 0, (unsigned)UnitIcon::food, "Thịt hươu", Resources()},
 	{EntityType::elephant, 6, 45, 10, 4, (unsigned)UnitIcon::elephant, "Voi", Resources(), 0, 1.00f, 0, 1000},
@@ -122,6 +138,8 @@ const std::vector<EntityInfo> entity_info {
 	// hp for tree refers to amount of wood
 	{EntityType::dead_tree1, 5, 40, 0, 0, (unsigned)UnitIcon::wood, "Tree", Resources(0, 0, 0, 0)},
 	{EntityType::dead_tree2, 5, 40, 0, 0, (unsigned)UnitIcon::wood, "Tree", Resources(0, 0, 0, 0)},
+	{EntityType::artifact, 4, 1, 0, 0, (unsigned)UnitIcon::artefact1, "Di vật", Resources(0, 0, 0, 0), 0, 0.9f},
+	{EntityType::ruins, 4, 1, 0, 0, (unsigned)UnitIcon::artefact2, "Phế tích", Resources(0, 0, 0, 0)},
 };
 
 }
