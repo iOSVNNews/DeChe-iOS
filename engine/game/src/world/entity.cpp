@@ -415,10 +415,11 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 		const EntityInfo &info = entity_info.at((unsigned)type);
 		unsigned ticks=std::max(1u,info.time*DEFAULT_TICKS_PER_SECOND);
 		if (aggressor.has(Upgrade::architecture)) ticks=ticks*2/3;
+		unsigned prev_ticks = build_ticks;
 		if (wv.is_steroids()) build_ticks = ticks;
-		else ++build_ticks;
+		else build_ticks = std::min(ticks, build_ticks + 3u);
 		stats.hp=std::min(stats.maxhp,stats.hp + unsigned(uint64_t(build_ticks)*stats.maxhp/ticks -
-			uint64_t(build_ticks-1)*stats.maxhp/ticks));
+			uint64_t(prev_ticks)*stats.maxhp/ticks));
 		if (build_ticks >= ticks) {
 			state = EntityState::alive;
 			subimage = 0;
@@ -768,10 +769,10 @@ bool Entity::imgtick(unsigned n) noexcept {
 			break;
 		case EntityState::attack: {
 			mult = img.attack;
-			unsigned ms = type==EntityType::builder ? 95 : type==EntityType::worker_wood2 ? 115 :
-				type==EntityType::villager || type==EntityType::archer ? 95 :
+			unsigned ms = type==EntityType::builder ? 90 : type==EntityType::worker_wood2 ? pc::chop_ms :
+				type==EntityType::villager || type==EntityType::archer ? 80 :
 				type==EntityType::photon_man ? 50 : is_cheat_unit(type) ? 80 :
-				type==EntityType::priest ? 150 : type==EntityType::hunter ? 110 : is_worker(type) ? 125 : 105;
+				type==EntityType::priest ? 150 : type==EntityType::hunter ? 100 : is_worker(type) ? 120 : 100;
 			float step = n * 1000.f / (DEFAULT_TICKS_PER_SECOND * ms);
 			float frame = fmodf(subimage, mult);
 			// Crossing the impact frame once, even for fractional frame advances.
