@@ -680,12 +680,13 @@ public:
 			ch.scn.cheating = true;
 			ch.add_unit(EntityType::villager, 1, 10, 10);
 			ch.add_unit(EntityType::villager, 2, 20, 20);
+			const auto start=ch.players[1].res;
 			ch.apply_cheat(1, "pepperoni pizza");
 			ch.apply_cheat(1, "woodstock");
 			ch.apply_cheat(1, "coinage");
 			ch.apply_cheat(1, "quarry");
-			require(ch.players[1].res.food == 1000 && ch.players[1].res.wood == 1000 &&
-			        ch.players[1].res.gold == 1000 && ch.players[1].res.stone == 1000, "Resource cheats");
+			require(ch.players[1].res.food == start.food + 1000 && ch.players[1].res.wood == start.wood + 1000 &&
+			        ch.players[1].res.gold == start.gold + 1000 && ch.players[1].res.stone == start.stone + 1000, "Resource cheats");
 			ch.apply_cheat(1, "full tech");
 			require(ch.development(1).age == 4 && ch.development(1).learned(Upgrade::legion) &&
 			        ch.development(1).learned(Upgrade::helepolis), "Full tech cheat");

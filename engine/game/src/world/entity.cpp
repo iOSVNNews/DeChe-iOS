@@ -426,7 +426,7 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 		if (aggressor.has(Upgrade::architecture)) ticks=ticks*2/3;
 		const unsigned previous = std::min(build_ticks, ticks);
 		if (wv.is_steroids()) build_ticks = ticks;
-		else build_ticks = std::min(ticks, build_ticks + 3u);
+		else build_ticks = std::min(ticks, previous + 1u); // One update per simulation tick, independent of animation.
 		stats.hp=std::min(stats.maxhp,stats.hp + unsigned(uint64_t(build_ticks)*stats.maxhp/ticks -
 			uint64_t(previous)*stats.maxhp/ticks));
 		if (build_ticks >= ticks) {
@@ -800,11 +800,8 @@ bool Entity::imgtick(unsigned n) noexcept {
 		case EntityState::moving: {
 			mult = state == EntityState::moving ? img.moving : img.attack_follow;
 			unsigned ms = type == EntityType::villager ? 95 : 100;
-			if (state == EntityState::moving || state == EntityState::attack_follow) {
-			// trade_boat skips combat branch
-		}
-		bool is_ranged_spd = type==EntityType::archer || type==EntityType::horse_archer || type==EntityType::chariot_archer;
-		if (!is_worker(type)) ms=type==EntityType::catapult ? 120 : is_ranged_spd || type==EntityType::hoplite ? 90 : 100;
+			bool is_ranged_spd = type==EntityType::archer || type==EntityType::horse_archer || type==EntityType::chariot_archer;
+			if (!is_worker(type)) ms=type==EntityType::catapult ? 120 : is_ranged_spd || type==EntityType::hoplite ? 90 : 100;
 			float step = n * 1000.f / (DEFAULT_TICKS_PER_SECOND * ms);
 			subimage = fmodf(subimage + step, mult) + face * mult;
 			break;
