@@ -395,6 +395,7 @@ void UICache::show_mobile_hud() {
 				case U::fanaticism: return "Cuồng tín";
 				case U::medicine: return "Y thuật";
 				case U::jihad: return "Dân chiến";
+				case U::martyrdom: return "Tuẫn đạo";
 				default: return "";
 				}
 			};
@@ -425,7 +426,7 @@ void UICache::show_mobile_hud() {
 				break;
 			case ET::temple:
 				techs = {Upgrade::astrology,Upgrade::mysticism,Upgrade::polytheism,Upgrade::afterlife,
-				         Upgrade::monotheism,Upgrade::fanaticism,Upgrade::medicine,Upgrade::jihad};
+				         Upgrade::monotheism,Upgrade::fanaticism,Upgrade::medicine,Upgrade::jihad,Upgrade::martyrdom};
 				break;
 			case ET::storage_pit:
 				techs = {chain_next({Upgrade::tool_working,Upgrade::metal_working,Upgrade::metallurgy}),

@@ -131,6 +131,7 @@ inline constexpr Tech techs[] = {
     {20,  4,  60,   8,    0,    0,  150,   0}, // 67 Fanaticism
     {119, 4,  50,  97,    0,    0,  150,   0}, // 68 Medicine
     {23,  4,  60,  13,    0,    0,  120,   0}, // 69 Jihad
+    {120, 4, 100,  95,    0,    0,  600,   0}, // 70 Martyrdom
 };
 
 inline unsigned architecture(const std::string &name) {

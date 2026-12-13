@@ -84,7 +84,7 @@ enum class Upgrade : unsigned {
 	arch_armor1,arch_armor2,arch_armor3,
 	cav_armor1,cav_armor2,cav_armor3,
 	bronze_shield,iron_shield,tower_shield,
-	astrology,mysticism,polytheism,afterlife,monotheism,fanaticism,medicine,jihad,
+	astrology,mysticism,polytheism,afterlife,monotheism,fanaticism,medicine,jihad,martyrdom,
 	count
 };
 static_assert(unsigned(Upgrade::count) <= 128);

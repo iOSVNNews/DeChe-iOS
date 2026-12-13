@@ -128,6 +128,7 @@ bool WorldView::try_convert(Entity &e, Entity &aggressor) {
 	if (e.stats.hp * 2 < e.stats.maxhp) need = std::max(1u, need - 1);
 	if (++e.convert_progress < need) {
 		if (aggressor.has(Upgrade::astrology) && e.convert_progress < need) ++e.convert_progress;
+		if (aggressor.has(Upgrade::martyrdom) && e.convert_progress < need) ++e.convert_progress;
 		if (e.convert_progress < need) return false;
 	}
 	e.convert_progress = 0;
