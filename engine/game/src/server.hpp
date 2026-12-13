@@ -565,12 +565,6 @@ public:
 
 	/** Try to destroy entity. */
 	void entity_kill(IdPoolRef) override;
-	void entity_advance(IdPoolRef) override;
-	void entity_equip(IdPoolRef) override;
-	void entity_upgrade(IdPoolRef, Upgrade) override;
-	void send_match_cmd(const NetMatchCmd&) override;
-	std::map<IdPoolRef, ClientInfo> peers_snapshot() { std::lock_guard<std::mutex> lk(m); return peers; }
-	unsigned ready_count() { std::lock_guard<std::mutex> lk(m); unsigned n = 0; for (auto &kv : peers) if (kv.second.flags & (unsigned)ClientInfoFlags::ready) ++n; return n; }
 private:
 	void set_scn_vars(const ScenarioSettings &scn);
 };
