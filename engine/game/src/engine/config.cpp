@@ -36,8 +36,8 @@ Config::~Config() {
 
 void Config::reset() {
 	pace = 1;
-	english = false;
-	set_english(false);
+	language = UiLanguage::Vietnamese;
+	set_ui_language(language);
 	path.clear();
 	game_dir.clear();
 	autostart = false;
@@ -46,8 +46,8 @@ void Config::reset() {
 
 ipStatus Config::load(const std::string &path) {
 	ZoneScoped;
-	english = false;
-	set_english(false);
+	language = UiLanguage::Vietnamese;
+	set_ui_language(language);
 	IniParser ini(path.c_str());
 	if (!ini.exists()) {
 		perror(path.c_str());
@@ -63,8 +63,12 @@ ipStatus Config::load(const std::string &path) {
 #endif
 
 	autostart = ini.get_or_default("", "autostart", false);
-	english = ini.get_or_default("", "english_ui", false);
-	set_english(english);
+	std::string language_code;
+	if (ini.try_get("", "ui_language", language_code) == ipStatus::ok)
+		language = parse_ui_language(language_code);
+	else if (ini.get_or_default("", "english_ui", false))
+		language = UiLanguage::English;
+	set_ui_language(language);
 	ini.try_get("", "username", username);
 	double choice = 0;
 	if (ini.try_clamp("match", "pace", choice, 0, 2) == ipStatus::ok) pace = (int)choice;
@@ -117,7 +121,7 @@ void Config::save(const std::string &path) {
 
 	ini.add_cache("legacy", "game_directory", game_dir);
 	ini.add_cache("", "autostart", autostart);
-	ini.add_cache("", "english_ui", english);
+	ini.add_cache("", "ui_language", std::string(ui_language_code(language)));
 	ini.add_cache("", "username", username);
 	ini.add_cache("match", "pace", (double)pace);
 	ini.add_cache("match", "civ", (double)civilization);

@@ -68,9 +68,13 @@ public:
 		if (tap && ui.place_type != (int)EntityType::house) throw std::runtime_error("House icon did not arm construction");
 		auto size = ImGui::GetIO().DisplaySize;
 		for (auto &tile : ui.display_area) {
-			float x = (tile.bnds.x + tile.bnds.w * .5f)/size.x;
-			float y = (tile.bnds.y + tile.bnds.h * .5f)/size.y;
-			if (x>.32f && x<.68f && y>.30f && y<.66f && ui.valid_site(EntityType::house,tile.tx,tile.ty))
+			const float px = tile.bnds.x + tile.bnds.w * .5f;
+			const float py = tile.bnds.y + tile.bnds.h * .5f;
+			const float x = px/size.x, y = py/size.y;
+			int tx, ty;
+			// Check the tile the real tap resolver will find, not the iterated sprite bounds.
+			if (x>.32f && x<.68f && y>.30f && y<.66f && ui.tile_at(px,py,tx,ty) &&
+			    ui.valid_site(EntityType::house,tx,ty))
 				return ImVec2(x,y);
 		}
 		throw std::runtime_error("No buildable tile");
@@ -199,10 +203,11 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		release_after = 2;
 	}
 	if (stage == 0 && home_frames == 15) {
-		auto *popup = ImGui::FindWindowByName(aoe::tr("Cài đặt##home"));
+		auto *popup = ImGui::FindWindowByName("###deche-home-settings");
 		if (!popup || !popup->Active) throw std::runtime_error("Settings did not open");
 		screenshot("settings.png");
-		cursor = ImVec2(io.DisplaySize.x/2,popup->Pos.y+popup->Size.y-48);
+		const float u = io.DisplaySize.y / 600.f;
+		cursor = ImVec2(popup->Pos.x + popup->Size.x - 112*u, popup->Pos.y + popup->Size.y - 39*u);
 		pending_button = 1;
 		release_after = 2;
 	}
@@ -253,6 +258,8 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			screenshot(wide ? "box.png" : "box-tablet.png");
 			finger(SDL_FINGERUP,.10f,.12f);
 		}
+		// Visual fade-out must not postpone selection until the overlay disappears.
+		if (game_frames == 69) aoe::ui::MobileSmoke::checkWorkers();
 		if (game_frames == 73) {
 			aoe::ui::MobileSmoke::checkWorkers();
 			screenshot(wide ? "workers.png" : "workers-tablet.png");

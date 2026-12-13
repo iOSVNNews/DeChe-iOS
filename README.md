@@ -1,84 +1,40 @@
-<p align="center">
-  <img src="icon.png" width="128" height="128" alt="Đế Chế Rebuild">
-</p>
+# Đế Chế Rebuild cho iPhone
 
-<h1 align="center">Đế Chế Rebuild</h1>
+Một bản Đế Chế cho iPhone và iPad, có điều khiển cảm ứng và chơi với tối đa 7 đối thủ máy. Bạn cũng có thể rủ bạn bè tạo phòng LAN. Đây là dự án của người hâm mộ, không phải bản phát hành chính thức của Microsoft.
 
-<p align="center">
-  Chơi Đế Chế trên iPhone và iPad cùng 1–7 đối thủ máy.<br>
-  <a href="https://github.com/iOSVNNews/DeChe-iOS/releases/latest/download/DeChe.ipa"><b>Tải IPA</b></a> ·
-  <a href="https://github.com/iOSVNNews/DeChe-iOS/releases/latest">Bản mới nhất</a> ·
-  <a href="#ghi-công">Ghi công</a>
-</p>
+**[Tải DeChe.ipa](https://github.com/iOSVNNews/DeChe-iOS/releases/latest/download/DeChe.ipa)** · [Xem các bản phát hành](https://github.com/iOSVNNews/DeChe-iOS/releases) · [Báo lỗi](https://github.com/iOSVNNews/DeChe-iOS/issues)
 
 ![Căn cứ Yamato bên bờ sông trên bản đồ Birth of Rome](docs/screenshots/rome-wide.png)
 
-## English
+## Cài game
 
-Open **Cài đặt** (Settings), select **English**, then reopen Settings if needed. The game remembers your choice. Select **Tiếng Việt** in Settings to switch back. Campaign briefings, original map names and players' chat are shown as supplied by the game data or by the players.
+Game chạy ngang trên iPhone và iPad từ iOS 15. Tải `DeChe.ipa` trong mục **Assets** của bản phát hành mới nhất. Ký IPA bằng chứng chỉ cá nhân của riêng bạn trước khi cài; lần đầu mở, đợi game giải nén dữ liệu.
+
+- **Miễn phí:** Dùng [Sideloadly](https://sideloadly.io/) trên Windows hoặc macOS, kết nối iPhone rồi chọn file IPA và ký bằng Apple ID cá nhân. Nếu thích quản lý app ngay trên iPhone, dùng AltStore Classic: cài AltServer trên [Windows](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) hoặc [macOS](https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos), sau đó nhập IPA từ **My Apps → +**.
+- **Ký theo tài khoản developer cá nhân trả phí:** Đăng ký [Apple Developer Program](https://developer.apple.com/help/account/membership/program-enrollment). Để ký kiểu Ad Hoc, cần chứng chỉ phân phối và [hồ sơ ký có UDID của thiết bị](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/). Đây là lựa chọn trả phí, không bắt buộc nếu chỉ muốn chơi thử. Không gửi mật khẩu Apple ID hoặc khóa ký cho người bán chứng chỉ.
+- Nếu iPhone yêu cầu, bật [Chế độ nhà phát triển](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) trong **Cài đặt → Quyền riêng tư & Bảo mật**.
+
+Nếu đang dùng bản cũ, **sao lưu file trận trước khi cập nhật**. Đặc biệt, bản lưu từ v1.0.80 chưa được bảo đảm đọc đúng trong bản thử này. Đừng xóa app cũ trước khi giữ một bản sao.
 
 ## Vào trận
 
-Cài IPA bằng công cụ ký phù hợp với máy của bạn. Game chạy ngang trên iOS 15 trở lên. Dữ liệu đã có sẵn trong IPA, lần đầu mở game cần chờ giải nén.
+- **Chơi một mình:** Mở **Cài đặt → Trận đấu** để chọn bản đồ, quân, số đối thủ và độ khó, rồi bấm **Chơi ngay**. Muốn thử trận 8 bên như trong ảnh, chọn **Birth of Rome** và đặt **7 đối thủ**.
+- **Chọn ngôn ngữ:** Mở **Cài đặt → Ngôn ngữ**. Giao diện đổi ngay và nhớ lựa chọn. Một số câu ở tiếng Bồ Đào Nha và Indonesia còn dùng tiếng Anh. Tên bản đồ, lời dẫn chiến dịch và tin nhắn người chơi vẫn giữ nguyên nội dung gốc.
+- **Chơi cùng bạn:** Một máy tạo phòng, các máy khác vào cùng Wi-Fi rồi chọn phòng. Nếu không thấy phòng, nhập IP nội bộ và cổng do chủ phòng cung cấp. Có thể nhập địa chỉ máy chủ từ xa nếu máy chủ đó đã được cấu hình; repo không vận hành máy chủ chung.
+- **Lưu trận:** Trong trận, chọn **Menu → Lưu trận**. Bản lưu online chỉ nằm trên máy chủ phòng và mở lại từ màn tạo phòng. Bản lưu offline nằm riêng. Cheat chỉ có trong chế độ offline.
 
-Vào **Cài đặt** để chọn bản đồ, quân, số đối thủ và độ khó. Game mặc định ở **Chuẩn 1×**. Có thể đổi sang **Chậm 0,75×** hoặc **Nhanh 1,5×**. Bấm **Đóng**, rồi **Chơi ngay**.
+[Hướng dẫn điều khiển, xây nhà và làm ruộng](docs/GAMEPLAY.md)
 
-Muốn đánh 8 bên như trong ảnh? Chạm tên bản đồ, sang trang 2, chọn **Birth of Rome** rồi đặt **7 đối thủ**. Đây là bản đồ lớn nhất, rộng 250 × 250 ô.
+**English:** Download `DeChe.ipa` from [Releases](https://github.com/iOSVNNews/DeChe-iOS/releases). On first launch, open **Cài đặt → Ngôn ngữ → English**. The interface switches immediately.
 
-## Lưu trận và chơi online
+## Nếu gặp lỗi
 
-- **Chơi ngay / Tiếp tục trận:** 12 ô riêng trên máy (`Documents/savegame_<số>.deche`; vẫn đọc `savegame.deche` cho ô 1). Chỉ chế độ này có bảng cheat. Máy chủ nội bộ chỉ lắng nghe trên chính thiết bị.
-- **Online / LAN:** máy chủ phòng chạy trận và quản lý 12 ô riêng (`Documents/online_savegame_<số>.deche` trên máy chủ). Chủ phòng chọn **Menu → Lưu trận**. Để chơi tiếp, chọn **Tạo phòng từ trận online đã lưu** trên cùng máy chủ rồi nhận lại các ô người chơi. Máy sẽ điều khiển ô trống. Khách nhận trạng thái từ máy chủ, không tải lên hay ghi bản lưu của họ.
-- Máy chủ từ chối lệnh cheat của cả chủ phòng và khách, kể cả khi chỉ còn một người. Hai chế độ có dấu nhận dạng tệp khác nhau; đổi tên tệp không chuyển được trận giữa chúng. Không tự chuyển các bản lưu cũ sang online. Hình ảnh và âm thanh vẫn dùng chung từ bộ dữ liệu cài đặt.
+Mở một [GitHub issue](https://github.com/iOSVNNews/DeChe-iOS/issues) và ghi phiên bản game, đời máy, bản iOS, các bước làm lỗi xuất hiện và bạn đang chơi offline hay online. Với lỗi lưu/tải, ghi thêm bản đồ, số người và bản lưu được tạo từ phiên bản nào. Ảnh hoặc video ngắn rất hữu ích.
 
-## Cách chơi
+Game đã có 64 địa hình từ bản PC, nhưng điều kiện thắng của một số màn chiến dịch và các luật công nghệ chưa giống bản gốc hoàn toàn.
 
-**Đầu trận**, chạm một dân rồi chạm bãi quả để lấy thực. Cho dân khác chặt gỗ. Chạm nhà chính để xin thêm dân. Khi góc trên hiện **4/4**, xây nhà ở để có thêm 4 chỗ.
+## Mã nguồn và ghi công
 
-| Muốn làm gì? | Thao tác |
-|---|---|
-| Chọn dân | Chạm vào dân. Muốn chọn nhiều dân, bấm **Khoanh dân** rồi kéo một khung quanh nhóm. |
-| Tìm dân đang nghỉ | Bấm **Dân rảnh** để chọn tất cả dân chưa có việc. |
-| Xây nhà | Chọn dân → **Xây nhà**. Bấm **Nhà khác** để lật trang. Kéo hình nhà ra đất, thả khi viền xanh. Viền đỏ là chỗ bị chặn. Kéo về thanh dưới để hủy. Cũng có thể chạm hình nhà rồi chạm đất. |
-| Xin dân hoặc lên đời | Chạm **Nhà chính** rồi chọn **Xin dân** hoặc **Lên đời**. |
-| Xin lính và nâng cấp | Chạm nhà huấn luyện, chọn hình quân ở dưới màn hình. Hàng đợi chứa tối đa 5 quân. |
-| Điều quân | Giữ một chút rồi kéo khung để chọn nhóm. Chạm đất để đi, chạm địch để đánh. Chạm một chân dung bên dưới để chọn riêng. |
-| Xem bản đồ | Vuốt một ngón để di chuyển, dùng hai ngón để thu phóng. Chạm bản đồ nhỏ để đi nhanh tới một vị trí. |
-| Bật hoặc tắt nhạc | Vào **Menu** trong trận, chọn **Tắt nhạc** hoặc **Bật nhạc**. |
-| Thoát trận | Bấm **Menu → Kết thúc trận và về menu**. Muốn chơi tiếp, hãy lưu trước khi thoát. |
+Mã nguồn bản iOS dùng [GPLv3 hoặc mới hơn](LICENSE). Engine [aoe](https://github.com/folkertvanverseveld/aoe) của Folkert van Verseveld giữ giấy phép Apache 2.0; bộ đọc dữ liệu PC dựa trên [decheonline](https://github.com/ericsnguyen9941/decheonline). Nhạc được chuyển bằng [FluidSynth](https://www.fluidsynth.org/) và bộ tiếng FluidR3 GM. Age of Empires, Rise of Rome và tài nguyên gốc thuộc Microsoft và Ensemble Studios; giấy phép mã nguồn không áp dụng cho các tài nguyên đó.
 
-## Xây nhà và làm ruộng
-
-Bấm **Nhà khác** ở góc phải thanh xây dựng. Dòng đỏ dưới hình cho biết bạn còn thiếu đời, nhà hay công nghệ nào.
-
-| Trang | Nhà | Cách dùng |
-|---|---|---|
-| 1 | Nhà ở, nhà lính, kho lương, kho chứa | Kho lương nhận quả và lúa. Kho chứa nhận gỗ, thịt hươu, vàng và đá. Chọn kho chứa để nâng trang bị. |
-| 2 | Chợ, ruộng, nhà cung, nhà ngựa | Lên đời II, xây kho lương rồi xây chợ để mở ruộng. Nhà cung xin cung trần. Nhà ngựa xin ngựa dò, từ đời III có ngựa chém. |
-| 3 | Đền phù thủy, học viện, nhà pháo, nhà chính phủ | Từ đời III, xây chợ để mở đền và nhà chính phủ, nhà ngựa để mở học viện, nhà cung để mở nhà pháo. |
-| 4 | Bến thuyền, chòi canh, tường, nhà chính | Đặt bến ở bờ có cả đất và nước. Đời II, vào kho lương để mở chòi và tường. Muốn xây thêm nhà chính cần nhà chính phủ. |
-| 5 | Kỳ quan | Đời IV, cần 1.000 gỗ, 1.000 đá và 1.000 vàng. |
-
-**Làm ruộng** gần kho lương hoặc nhà chính. Dân xây xong sẽ làm ruộng luôn. Muốn đổi người, chọn dân rồi chạm ruộng. Mỗi ruộng ban đầu có 250 thực. Ở chợ, nâng Thuần hóa, Cày ruộng và Thủy lợi để tăng thêm 75 thực mỗi cấp cho ruộng mới.
-
-**Săn và câu cá** bằng cách chọn dân rồi chạm hươu, hoặc xin thuyền cá ở bến rồi chạm bãi cá. Dân mang 10 tài nguyên mỗi chuyến khi chưa nâng cấp. Số trên thanh tài nguyên tăng khi giao hàng.
-
-Để lên đời II cần 500 thực, đời III cần 800 thực, đời IV cần 1.000 thực và 800 vàng. Ở tốc độ 1×, mỗi lần lên đời mất lần lượt 2 phút, 2 phút 20 giây và 2 phút 40 giây.
-
-Bấm **Bản đồ** để xem vị trí các bên. Khung trắng là vùng bạn đang nhìn. Chạm nơi muốn tới rồi bấm **Trở lại trận**.
-
-![Toàn cảnh Birth of Rome và vị trí tám bên](docs/screenshots/rome-map.png)
-
-Bản này có 64 địa hình lấy từ các màn chiến dịch PC và 16 nền văn minh để chọn. Căn cứ và tài nguyên được bố trí lại để đánh với máy. Bản đồ đang mở sẵn. Game chưa hỗ trợ lưu trận, nhiệm vụ chiến dịch, sinh bản đồ ngẫu nhiên theo bộ luật PC hoặc chơi mạng. Các loại quân, công nghệ, đặc tính từng nước, giao tranh trên biển và điều kiện thắng vẫn chưa đủ như PC.
-
-## Ghi công
-
-- **iOSVN** phát triển bản iOS, giao diện tiếng Việt và điều khiển cảm ứng.
-- **Microsoft và Ensemble Studios** sở hữu Age of Empires, Rise of Rome và tài nguyên game gốc.
-- Nhạc nền lấy từ MIDI trong bản PC. Bản iOS dùng [FluidSynth](https://www.fluidsynth.org/) và bộ tiếng FluidR3 GM để chuyển thành âm thanh nghe được trên điện thoại.
-- **Folkert van Verseveld** là tác giả [engine aoe](https://github.com/folkertvanverseveld/aoe) mà dự án sử dụng.
-- Dự án [decheonline](https://github.com/ericsnguyen9941/decheonline) cung cấp bộ đọc dữ liệu dùng để chuyển thông số từ bản PC.
-
-Đây là dự án của người hâm mộ. Mã nguồn bản iOS phát hành theo [GPLv3 hoặc mới hơn](LICENSE). Engine gốc giữ giấy phép Apache 2.0. Tài nguyên game có bản quyền riêng.
-
-[Thư viện và giấy phép](NOTICE.md) · [Dữ liệu PC](docs/DATA-SOURCES.md) · [Tự biên dịch và kiểm thử](docs/BUILD.md)
+[Cách build và kiểm thử](docs/BUILD.md) · [Đối chiếu dữ liệu PC](docs/DATA-SOURCES.md) · [Giấy phép các thành phần](NOTICE.md)

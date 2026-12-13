@@ -128,6 +128,20 @@ public:
 		snprintf(slot_text, sizeof slot_text, tr("Ô #%d  ·  %ux%u  ·  %u người"), 3, 72u, 72u, 2u);
 		require(std::string(slot_text) == "Slot #3  ·  72x72  ·  2 players", "English save formats preserve all parameters");
 		require(std::string(tr("Birth of Rome")) == "Birth of Rome", "Original scenario names are preserved");
+		set_ui_language(UiLanguage::Spanish);
+		require(std::string(tr("CHƠI NGAY")) == "JUGAR AHORA", "Spanish applies immediately");
+		set_ui_language(UiLanguage::French);
+		require(std::string(tr("CHƠI NGAY")) == "JOUER", "French applies immediately");
+		set_ui_language(UiLanguage::Portuguese);
+		require(std::string(tr("CHƠI NGAY")) == "JOGAR AGORA", "Portuguese applies immediately");
+		require(std::string(tr("Cheat OK: Tiêu diệt Người chơi #")) == "Cheat OK: Defeated player #",
+		        "Missing translations fall back to English");
+		set_ui_language(UiLanguage::Indonesian);
+		require(std::string(tr("CHƠI NGAY")) == "MAIN SEKARANG", "Indonesian applies immediately");
+		for (const auto lang : {UiLanguage::Vietnamese, UiLanguage::English, UiLanguage::Spanish,
+		                        UiLanguage::French, UiLanguage::Portuguese, UiLanguage::Indonesian})
+			require(parse_ui_language(ui_language_code(lang)) == lang, "Language settings round-trip");
+		require(parse_ui_language("unknown") == UiLanguage::Vietnamese, "Unknown saved language uses Vietnamese");
 		set_english(false);
 		{
 			LocalClient local;

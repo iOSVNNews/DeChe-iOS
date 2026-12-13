@@ -1,5 +1,6 @@
 #pragma once
 
+#include "localization.hpp"
 #include "net/net.hpp"
 
 #include "async.hpp"
@@ -35,7 +36,7 @@ class Config final {
 public:
 	std::string path, game_dir, username;
 	bool autostart;
-	bool english = false;
+	UiLanguage language = UiLanguage::Vietnamese;
 	double music_volume, sfx_volume;
 	int pace = 1, map_size = 50, opponents = 1, difficulty = 1, civilization = 0;
 	int map_mode = 0, random_map = 3, random_size = 1, team_mode = 0, player_color = 0;
