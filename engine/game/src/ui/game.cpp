@@ -25,7 +25,8 @@ void UICache::draw_tile(uint8_t id, uint8_t h, int x, int y, const ImVec2 &size,
 	float y1 = y0 + img.bnds.h;
 
 	if (x1 >= 0 && x0 < size.x && y1 >= 0 && y0 < size.y) {
-		display_area.emplace_back(x, y, SDL_Rect{ (int)x0, (int)y0, (int)img.bnds.w + 1, (int)img.bnds.h + 1 });
+		if (terrain!=TileType::grass_desert && terrain!=TileType::deepwater_water)
+			display_area.emplace_back(x, y, SDL_Rect{ (int)x0, (int)y0, (int)img.bnds.w + 1, (int)img.bnds.h + 1 });
 
 		bkg->AddImage(e->tex1, ImVec2(x0, y0), ImVec2(x1, y1), ImVec2(img.s0, img.t0), ImVec2(img.s1, img.t1), col);
 	}
@@ -46,6 +47,8 @@ void UICache::show_terrain() {
 	const int hw = std::max(1, e->tw / 2), hh = std::max(1, e->th / 2);
 	const int minSum = (int)floor(-left / hw) - 3, maxSum = (int)ceil((io.DisplaySize.x - left) / hw) + 3;
 	const int minDiff = (int)floor(-top / hh) - 3, maxDiff = (int)ceil((io.DisplaySize.y - top) / hh) + 10;
+	// Overlay artwork can be a small fragment of a tile. Only the
+	// underlying diamond should participate in touch hit testing.
 	// Draw the ground underneath raised diamonds first. The PC height map
 	// can change at coastlines where there is no matching slope sprite.
 	for (int y=0; y<(int)gv.t.h; ++y) {

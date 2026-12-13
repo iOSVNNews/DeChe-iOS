@@ -176,6 +176,8 @@ void UICache::show_mobile_hud() {
 		}
 		info = std::string(name) + "   " + std::to_string(ent->stats.hp) + "/" + std::to_string(ent->stats.maxhp);
 		if (host && ent->playerid == player_index() && is_building(ent->type)) {
+			if (ent->type==EntityType::farm && !ent->is_constructing())
+				info+="   ·   Còn "+std::to_string(host->farm_supply(ent->ref))+" thực";
 			auto q = host->production(ent->ref);
 			if (q.queued) info += "   ·   Hàng đợi " + std::to_string(q.queued) +
 				(q.seconds ? "   " + std::to_string(q.seconds) + "s" : "   Cần nhà ở");
@@ -365,9 +367,8 @@ void UICache::show_mobile_hud() {
 				if (gear) centered(start+cell,row,3*cell,110*u,"Lính được thêm 5 máu và 1 công mỗi cấp",18,ivory);
 			} else {
 				if (recruits.size()<2) portrait(ent->type,start+cell,row+10*u,cell-7*u,82*u,player_index());
-				if (!producer) centered(start+2*cell,row,2*cell,110*u,ent->type==ET::house ? "+4 chỗ ở" : ent->type==ET::granary ? "Nhận quả và lúa" :
-					ent->type==ET::farm ? "Chọn dân rồi chạm ruộng" : ent->type==ET::market ? "Đã mở ruộng" :
-					ent->type==ET::government ? "Đã mở nhà chính" : entity_info.at((unsigned)ent->type).name,19,gold);
+				if (!producer) centered(start+2*cell,row,2*cell,110*u,ent->type==ET::house ? "+4 chỗ ở" :
+					ent->type==ET::farm ? "Chọn dân rồi chạm ruộng" : entity_info.at((unsigned)ent->type).name,19,gold);
 			}
 			break;
 		}

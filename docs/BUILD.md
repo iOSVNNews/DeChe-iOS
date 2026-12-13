@@ -14,6 +14,10 @@ Bản mới tự nâng cấp dữ liệu đã giải nén khi gói nhúng thay �
 
 Chữ trong game dùng font Open Sans (đi kèm app, đủ dấu tiếng Việt).
 
+## Nhạc trong IPA
+
+GitHub Actions chạy `bash tools/render-music.sh DeChe-data.zip music` trên Ubuntu với FluidSynth, fluid-soundfont-gm và FFmpeg. Bước này tạo 12 tệp MP3, kiểm tra mức tín hiệu rồi chuyển chúng cho bước đóng gói iOS. Khi tự build, truyền `-DBB_MUSIC_DIR=/path/to/music` cho CMake. Khi chạy thử giao diện trên Linux, đặt thư mục `music` cạnh chương trình DeChe.
+
 ## Cách hoạt động
 
 - `engine/` chứa engine gốc cùng các thay đổi gameplay; `ios/compat/` nối OpenGL ES 3, poll thay epoll, thư mục Documents, giải nén dữ liệu và điều khiển cảm ứng.

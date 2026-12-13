@@ -264,7 +264,7 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 				buildings[id].load(drs_graphics,pal.get(),id);
 			}
 		}
-		for (unsigned key : {479u,458u})
+		for (unsigned key : {479u,392u,458u})
 			buildings[(DrsId)key].load(drs_graphics,pal.get(),(DrsId)key);
 		bld_construct2.load(drs_graphics, pal.get(), DrsId::bld_construct2);
 		bld_construct3.load(drs_graphics, pal.get(), DrsId::bld_construct3);

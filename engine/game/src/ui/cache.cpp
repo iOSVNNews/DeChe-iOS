@@ -355,7 +355,7 @@ bool UICache::bb_action(int action) {
 		if (server && server->production(b->ref).queued >= 5) return notify("Hàng đợi đã đầy");
 		e->client->entity_train(b->ref, train);
 		selected = {b->ref};
-		return notify((soldier || extra) ? "Đã gửi lệnh luyện lính" : "Đã gửi lệnh xin dân", true);
+		return notify(train!=EntityType::villager ? "Đã gửi lệnh luyện lính" : "Đã gửi lệnh xin dân", true);
 	}
 	std::vector<IdPoolRef> workers;
 	for (IdPoolRef ref : selected) {
@@ -379,6 +379,12 @@ bool UICache::bb_action(int action) {
 		action == bb::gold ? EntityType::gold : EntityType::stone;
 	for (IdPoolRef ref : workers) {
 		const Entity &worker = e->gv.get(ref);
+		if (auto *host=dynamic_cast<Server *>(e->server.get())) {
+			auto site=host->gather_site(worker.x,worker.y,resource);
+			if (site==invalid_ref) return notify("Không có bãi tài nguyên nào đi tới được");
+			e->client->entity_infer(ref,site);
+			continue;
+		}
 		const Entity *nearest = nullptr;
 		float best = 1e20f;
 		for (const Entity &u : all) {

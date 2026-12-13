@@ -261,6 +261,16 @@ public:
 		w.ai_level = std::min(2u, level);
 	}
 	double match_speed() const { return w.logic_gamespeed.load() * World::gamespeed_step; }
+	IdPoolRef gather_site(float x,float y,EntityType type) {
+		std::lock_guard<std::mutex> guard(w.m);
+		auto *site=WorldView(w).try_get_alive(x,y,type);
+		return site ? site->ref : invalid_ref;
+	}
+	unsigned farm_supply(IdPoolRef ref) {
+		std::lock_guard<std::mutex> guard(w.m);
+		auto *farm=w.entities.try_get(ref);
+		return farm ? farm->food_left : 0;
+	}
 	bool valid_site(EntityType type, int x, int y) {
 		std::lock_guard<std::mutex> guard(w.m);
 		return w.can_place(type,x,y);

@@ -197,10 +197,17 @@ void UICache::load_entities() {
 				case EntityType::fish:
 				case EntityType::gold:
 				case EntityType::stone: {
-					io::DrsId gif = ent.type==EntityType::gazelle ? (io::DrsId)479 :
+					io::DrsId gif = ent.type==EntityType::gazelle ? (io::DrsId)(ent.stats.hp<150 ? 392 : 479) :
 						ent.type==EntityType::fish ? (io::DrsId)458 : ent.type == EntityType::gold ? io::DrsId::gif_gold : io::DrsId::gif_stone;
 					const ImageSet &s_tc = a.anim_at(gif);
-					IdPoolRef imgref = s_tc.try_at(ent.subimage);
+					unsigned frame=ent.subimage;
+					if (ent.type==EntityType::fish)
+						frame=3+(SDL_GetTicks()/135+unsigned(ent.x)*3+unsigned(ent.y)*5)%23;
+					if (ent.type==EntityType::gazelle) {
+						unsigned direction=1+unsigned(ent.x)%3;
+						frame=ent.stats.hp<150 ? direction*4 : direction*12+(SDL_GetTicks()/160+unsigned(ent.y))%12;
+					}
+					IdPoolRef imgref = s_tc.try_at(frame);
 					const gfx::ImageRef &tc = a.at(imgref);
 
 					float x0 = tpos.x - tc.hotspot_x;

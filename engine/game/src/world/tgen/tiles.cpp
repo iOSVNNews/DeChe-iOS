@@ -69,6 +69,7 @@ void Terrain::refresh_shores() {
 	for (size_t i = 0; i < tiles.size(); ++i) {
 		auto type = tile_type(tiles[i]);
 		if (type == TileType::water_desert) tiles[i] = tile_id(TileType::desert, i % 9);
+		if (type == TileType::deepwater_water) tiles[i] = tile_id(TileType::deepwater,0);
 		if (type == TileType::grass_desert) tiles[i] = tile_id(TileType::grass, tile_img(tiles[i]) & 511);
 	}
 	fix_tile_transitions();
@@ -182,13 +183,21 @@ void Terrain::smooth_water() {
 }
 
 void Terrain::fix_grass_desert() {
-	// TODO add water deep water transitions
 	for (size_t y = 0; y < h; ++y) {
 		for (size_t x = 0; x < w; ++x) {
 			size_t idx = y * w + x;
 			TileType type = tile_type(tiles[idx]);
 
-			if (type == TileType::grass) {
+			if (type==TileType::deepwater) {
+				auto nn=fhvn(tiles,w,h,x,y,TileType::deepwater);
+				unsigned bits=0;
+				const int edge[]={1,0,3,2};
+				for (int i=0;i<4;++i) {
+					auto neighbor=nn[edge[i]];
+					if (neighbor==TileType::water || neighbor==TileType::water_desert) bits|=1u<<i;
+				}
+				if (bits) tiles[idx]=tile_id(TileType::deepwater_water,bits<<9);
+			} else if (type == TileType::grass) {
 				auto nn = fhvn(tiles, w, h, x, y, TileType::grass);
 				unsigned bits = 0;
 
