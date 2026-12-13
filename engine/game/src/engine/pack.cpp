@@ -29,7 +29,7 @@ ImageRef::ImageRef(IdPoolRef ref, const SDL_Rect &bnds, SDL_Surface *surf, const
 	: ref(ref), bnds(bnds)
 	, hotspot_x(hotspot_x), hotspot_y(hotspot_y), mask(mask), s0(s0), t0(t0), s1(s1), t1(t1), surf(surf) {}
 
-ImagePacker::ImagePacker() : images() {}
+ImagePacker::ImagePacker(unsigned sheet) : sheet(sheet), images() {}
 
 IdPoolRef ImagePacker::add_img(int hotspot_x, int hotspot_y, SDL_Surface *surf) {
 	std::vector<std::pair<int, int>> m;
@@ -49,7 +49,9 @@ IdPoolRef ImagePacker::add_img(int hotspot_x, int hotspot_y, SDL_Surface *surf, 
 	if (!ins.second)
 		throw std::runtime_error("cannot add image");
 
-	return ins.first->first;
+	IdPoolRef id=ins.first->first;
+	id.first|=sheet;
+	return id;
 }
 
 Tileset ImagePacker::collect(int w, int h) {
@@ -142,11 +144,13 @@ Tileset ImagePacker::collect(int w, int h) {
 			GLfloat s1 = (GLfloat)(r.x + r.w) / w, t1 = (GLfloat)(r.y + r.h) / h;
 
 			const ImageRef &ref = images.at(id_to_ref[i]);
+			IdPoolRef key=id_to_ref[i];
+			key.first|=sheet;
 
 			#ifdef BB_IOS
-			ts.imgs.emplace(id_to_ref[i], SDL_Rect{ r.x, r.y, ref.surf->w, ref.surf->h }, nullptr,
+			ts.imgs.emplace(key, SDL_Rect{ r.x, r.y, ref.surf->w, ref.surf->h }, nullptr,
 #else
-			ts.imgs.emplace(id_to_ref[i], SDL_Rect{ r.x, r.y, r.w, r.h }, nullptr,
+			ts.imgs.emplace(key, SDL_Rect{ r.x, r.y, r.w, r.h }, nullptr,
 #endif
 				 ref.mask, ref.hotspot_x, ref.hotspot_y, s0, t0, s1, t1);
 		}
@@ -160,7 +164,9 @@ Tileset ImagePacker::collect(int w, int h) {
 
 		// traverse again to copy data to big surface
 		for (const ImageRef &r : ts.imgs) {
-			SDL_Surface *surf = images.at(r.ref).surf;
+			IdPoolRef key=r.ref;
+			key.first&=~sheet;
+			SDL_Surface *surf = images.at(key).surf;
 #ifdef BB_IOS
 			auto bb_it = bb_scaled.find(surf);
 			if (bb_it != bb_scaled.end())

@@ -257,7 +257,7 @@ void UICache::show_mobile_hud() {
 						if (!e->assets->has_animation(id)) continue;
 						const auto &sprite = e->assets->at(e->assets->anim_at(id).try_at(player_index(),data.frame));
 						ImVec2 origin(at.x-sprite.hotspot_x,at.y-sprite.hotspot_y);
-						dl->AddImage(e->tex1, origin, ImVec2(origin.x+sprite.bnds.w,origin.y+sprite.bnds.h),
+						dl->AddImage(e->image_texture(sprite.ref), origin, ImVec2(origin.x+sprite.bnds.w,origin.y+sprite.bnds.h),
 							ImVec2(sprite.s0,sprite.t0),ImVec2(sprite.s1,sprite.t1),
 							ok ? IM_COL32(240,255,241,195) : IM_COL32(255,105,95,190));
 					}

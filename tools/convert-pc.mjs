@@ -90,7 +90,7 @@ for (let style=0;style<5;style++) {
       const unit=civ.units[id], gfx=dat.graphics[unit.standingGraphic];
       const layers=gfx.deltas.filter(e=>e.graphicId>=0).map(e=>dat.graphics[e.graphicId]);
       // House graphics are composites. The parent contains smoke, not the walls.
-      const [base,color]=id===72 ? layers.slice(1) : gfx.slp<0 ? layers :
+      const [base,color]=id===72 ? layers.slice(1) : buildings[i]===70 || gfx.slp<0 ? layers :
         [gfx,layers.find(f=>f.name.endsWith('c'))??layers[0]??gfx];
       assert(base.slp>=0 && color.slp>=0 && frames[i]<base.angleCount, [id,style,tech,base.name,frames[i],base.angleCount].join(" "));
       return '{'+[base.slp,color.slp,frames[i],unit.iconId+frames[i]].join(', ')+'}';

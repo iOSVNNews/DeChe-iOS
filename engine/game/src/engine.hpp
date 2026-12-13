@@ -156,7 +156,10 @@ private:
 	friend ui::UICache;
 	friend class ui::MobileSmoke;
 public:
-	GLuint texture1;
+	GLuint texture1, texture_world=0;
+	ImTextureID image_texture(IdPoolRef id) const {
+		return (id.first & gfx::world_sheet) ? (ImTextureID)texture_world : tex1;
+	}
 	ImTextureID tex1;
 
 	Engine();

@@ -165,6 +165,52 @@ public:
 		WorldView deliveries(harvest);
 		require(deliveries.drop_site(logger)->type==EntityType::storage_pit, "Prefer nearer drop site");
 
+		// Test the construction orders a player sends from all five pages.
+		using ET=EntityType;
+		World village;
+		TestServer villageServer;
+		setup(village,villageServer);
+		village.add_building(ET::town_center,1,10,10);
+		village.add_building(ET::granary,1,14,10);
+		village.add_unit(ET::villager,1,14,12);
+		auto &farmer=find(village,ET::villager,1);
+		auto &owner=village.players[1];
+		owner.res=Resources(5000,5000,5000,5000);
+		village.task_build(farmer,invalid_ref,ET::market,20,10);
+		require(owner.res.wood==5000,"Age one must not unlock the market");
+		owner.development.age=2;
+		village.task_build(farmer,invalid_ref,ET::farm,14,15);
+		require(owner.res.wood==5000,"A farm needs a market");
+		village.task_build(farmer,invalid_ref,ET::market,20,10);
+		for (int i=0;i<60*DEFAULT_TICKS_PER_SECOND;++i) village.tick_entities();
+		require(find(village,ET::market,1).state==EntityState::alive,"Build the market");
+		village.task_build(farmer,invalid_ref,ET::farm,14,15);
+		for (int i=0;i<75*DEFAULT_TICKS_PER_SECOND;++i) village.tick_entities();
+		require(owner.res.wood==4775 && owner.res.food>=5010 && farmer.type==ET::farmer,
+		        "After construction, harvest food and return it to the granary");
+		auto &farm=find(village,ET::farm,1);
+		require(farm.food_left>0 && farm.food_left<pc::farm_food,"Farm supply must be finite");
+		require(!village.can_place(ET::dock,30,30),"Docks need water");
+		village.t.set({Terrain::tile_id(TileType::water,0)},{0},31,30,1,1);
+		require(village.can_place(ET::dock,30,30),"Build a dock on the coast");
+		for (unsigned i=0;i<(unsigned)ET::max;++i) {
+			require(entity_info.at(i).type==ET(i),"Entity table ordering");
+			if (is_building(ET(i))) require(entity_bld_info.at(i).type==ET(i),"Building table ordering");
+			if (ET(i)>=ET::bird1 && ET(i)<=ET::warship)
+				require(entity_img_info.at(i-(unsigned)ET::bird1).type==ET(i),"Animation table ordering");
+		}
+		village.add_building(ET::stable,1,24,15);
+		auto &stable=find(village,ET::stable,1);
+		require(!village.queue_unit(stable,ET::archer),"Cannot train archers at a stable");
+		require(village.queue_unit(stable,ET::scout) && !village.queue_unit(stable,ET::cavalry),"Age two stable roster");
+		owner.development.age=3;
+		require(village.queue_unit(stable,ET::cavalry) && owner.res.gold==4920,"Cavalry costs gold");
+		require(village.production(stable.ref).units.back()==ET::cavalry,"Mixed queue portraits");
+		village.add_building(ET::tower,1,24,24);
+		village.add_unit(ET::melee1,2,28,24);
+		village.tick_entities();
+		require(find(village,ET::melee1,2).stats.hp==pc::melee1.hp-pc::tower.attack,"Tower protects the base");
+
 		World tech;
 		TestServer techServer;
 		setup(tech, techServer);

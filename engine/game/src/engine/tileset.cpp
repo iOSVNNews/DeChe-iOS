@@ -1,7 +1,7 @@
 #include "gfx.hpp"
 
 #include <cassert>
-#include <cstring>
+#include <stdexcept>
 #include <tracy/Tracy.hpp>
 
 namespace aoe {
@@ -31,30 +31,10 @@ void Tileset::write(GLuint tex) {
 #endif
 	}
 
-	GLenum mode = GL_RGBA;
-
-	//surf->w = std::min(4096 * 2, surf->w);
-
-	std::vector<uint32_t> data;
-	{
-		ZoneScopedN("resize");
-		data.resize(surf->w * surf->h);
-	}
-	{
-		ZoneScopedN("copy");
-		uint32_t *pixels = (uint32_t*)surf->pixels;
-		size_t pos = 0;
-
-		for (int y = 0, h = surf->h, p = surf->pitch >> 2; y < h; ++y) {
-			memcpy(&data[pos], &pixels[y * p], 4 * surf->w);
-			pos += surf->w;
-		}
-	}
-	{
-		ZoneScopedN("flush");
-		glTexImage2D(GL_TEXTURE_2D, 0, mode, surf->w, surf->h, 0, mode, GL_UNSIGNED_BYTE, data.data());
-	}
-
+	// The atlas is already RGBA32. Upload its storage directly so the
+	// phone does not need a second full-size copy during startup.
+	if (surf->pitch!=surf->w*4) throw std::runtime_error("Unexpected atlas pitch");
+	glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,surf->pixels);
 	surf.reset();
 }
 

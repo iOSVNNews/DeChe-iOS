@@ -358,7 +358,8 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 		add_gifs(p, trn_water, DrsId::trn_water);
 		add_gifs(p, trn_deepwater, DrsId::trn_deepwater);
 
-		for (auto &kv : buildings) add_gifs(p, kv.second, kv.first);
+		gfx::ImagePacker world(gfx::world_sheet);
+		for (auto &kv : buildings) add_gifs(world, kv.second, kv.first);
 		add_gifs(p, bld_construct2, DrsId::bld_construct2);
 		add_gifs(p, bld_construct3, DrsId::bld_construct3);
 
@@ -438,6 +439,8 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 #else
 		GLint size = std::min(5120, eng.gl().max_texture_size);
 #endif
+		ts_world=world.collect(size,size);
+		buildings.clear();
 		ts_ui = p.collect(size, size);
 	}
 
@@ -586,9 +589,9 @@ const ImageRef &Assets::at(DrsId id) const {
 const ImageRef &Assets::at(IdPoolRef ref) const {
 	ImageRef r(ref, SDL_Rect{ 0, 0, 0, 0 }, NULL, 0, 0);
 
-	auto it = ts_ui.imgs.find(r);
-
-	if (it == ts_ui.imgs.end())
+	const auto &sheet=(ref.first & gfx::world_sheet) ? ts_world : ts_ui;
+	auto it = sheet.imgs.find(r);
+	if (it == sheet.imgs.end())
 		throw std::runtime_error("bad ref");
 
 	return *it;

@@ -78,10 +78,12 @@ public:
 };
 
 /** Helper to pack images onto a single big texture image. */
+inline constexpr unsigned world_sheet=1u<<31;
 class ImagePacker final {
+	unsigned sheet;
 	IdPool<ImageRef> images;
 public:
-	ImagePacker();
+	explicit ImagePacker(unsigned sheet=0);
 
 	IdPoolRef add_img(int hotspot_x, int hotspot_y, SDL_Surface *surf);
 	IdPoolRef add_img(int hotspot_x, int hotspot_y, SDL_Surface *surf, const std::vector<std::pair<int,int>> &mask);

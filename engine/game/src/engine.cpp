@@ -700,8 +700,9 @@ void Engine::set_game_data() {
 	Assets &a = *assets.get();
 	game_dir = a.path;
 
-	GLuint tex = 1;
-	a.ts_ui.write(tex);
+	if (!texture_world) glGenTextures(1,&texture_world);
+	a.ts_world.write(texture_world);
+	a.ts_ui.write(texture1);
 
 	GLCHK;
 	set_background(io::DrsId::bkg_main_menu);
@@ -1161,6 +1162,7 @@ int Engine::mainloop() {
 		verify_game_data(cfg.game_dir);
 
 		eventloop(sdl, prog, vao);
+		if (texture_world) glDeleteTextures(1,&texture_world);
 		if (bb_menu_texture) { glDeleteTextures(1, &bb_menu_texture); bb_menu_texture = 0; }
 	}
 
