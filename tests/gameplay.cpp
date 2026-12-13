@@ -367,6 +367,21 @@ public:
 		for (int i = 0; i < 15 * DEFAULT_TICKS_PER_SECOND && passenger.is_garrisoned(); ++i) navy.tick_entities();
 		require(!passenger.is_garrisoned() && passenger.x >= 20.f, "Transport ship unloads passenger onto distant island");
 
+		// A boat must finish a round trip, not just accept a target.
+		navy.add_resource(ET::fish,20,7,0);
+		navy.add_unit(ET::fishing_boat,1,17,7);
+		auto food_before=navy.players[1].res.food;
+		require(find(navy,ET::fishing_boat,1).task_attack(find(navy,ET::fish,0)), "Fish order");
+		for (int i=0;i<90*DEFAULT_TICKS_PER_SECOND && navy.players[1].res.food==food_before;++i) navy.tick_entities();
+		require(navy.players[1].res.food>food_before,"Fishing boat returns food to a coastal dock");
+		navy.players[2].init.team=navy.players[1].init.team;
+		navy.add_building(ET::dock,2,22,13);
+		navy.add_unit(ET::trade_boat,1,17,8);
+		auto gold_before=navy.players[1].res.gold;
+		require(find(navy,ET::trade_boat,1).task_attack(find(navy,ET::dock,1)), "Trade order");
+		for (int i=0;i<60*DEFAULT_TICKS_PER_SECOND && navy.players[1].res.gold==gold_before;++i) navy.tick_entities();
+		require(navy.players[1].res.gold>=gold_before+24,"Trade boat earns gold between allied docks");
+
 		// Camel bonus, priest heal & gradual conversion, and catapult splash.
 		World combat;
 		TestServer combatServer;

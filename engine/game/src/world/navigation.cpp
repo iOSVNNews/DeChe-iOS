@@ -72,6 +72,16 @@ bool WorldView::reachable(float x, float y, const Entity &target) {
 	return false;
 }
 
+// A nearer dock may be across a land bridge. Test the water route without
+// changing the ship's active order or the resource it is returning to.
+bool WorldView::can_dock(const Entity &ship, const Entity &dock) {
+	if (ship.in_range(dock)) return true;
+	Entity probe(ship.ref,ship.type,ship.playerid,ship.x,ship.y);
+	probe.target_x=dock.x;
+	probe.target_y=dock.y;
+	return route(probe,&dock);
+}
+
 // A* on the simulation grid. Stop on the perimeter of a work site. Never
 // enter a blocked diagonal via two touching corners. Store steps in reverse.
 bool WorldView::route(Entity &u, const Entity *target) {

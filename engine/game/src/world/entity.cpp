@@ -276,7 +276,7 @@ bool Entity::attack(WorldView &wv) noexcept {
 	// stop attacking if dead or same player (except building/farming/boarding/healing/trading)
 	bool trade_visit = type == EntityType::trade_boat && t->type == EntityType::dock && t->is_alive() && !t->is_constructing() &&
 		wv.is_allied(playerid, t->playerid);
-	if (!t->is_alive() || t->is_garrisoned() || (t->playerid == playerid && !can_build(*t) && !can_farm(*t) && !can_board(*t) && !can_heal(*t) && !trade_visit)) {
+	if ((type == EntityType::trade_boat && !trade_visit) || !t->is_alive() || t->is_garrisoned() || (t->playerid == playerid && !can_build(*t) && !can_farm(*t) && !can_board(*t) && !can_heal(*t) && !trade_visit)) {
 		target_ref = invalid_ref;
 		return set_state(EntityState::alive);
 	}

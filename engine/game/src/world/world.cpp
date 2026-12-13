@@ -219,7 +219,7 @@ Entity *WorldView::find_trade_partner(const Entity &ship, IdPoolRef avoid) {
 		if (d.ref == avoid || d.type != EntityType::dock || !d.is_alive() || d.is_constructing()) continue;
 		if (!is_allied(ship.playerid, d.playerid)) continue;
 		float dist = std::hypot(d.x - ship.x, d.y - ship.y);
-		if (dist > best_d) { best_d = dist; best = &d; }
+		if (dist > best_d && can_dock(ship,d)) { best_d = dist; best = &d; }
 	}
 	return best;
 }
@@ -247,7 +247,7 @@ Entity *WorldView::drop_site(const Entity &worker) {
 		if (!accepts) continue;
 		float dx=b.x-worker.x, dy=b.y-worker.y;
 		float dist=dx*dx+dy*dy;
-		if (dist < best && (is_boat(worker.type) || reachable(worker.x,worker.y,b))) { nearest=&b; best=dist; }
+		if (dist < best && (is_boat(worker.type) ? can_dock(worker,b) : reachable(worker.x,worker.y,b))) { nearest=&b; best=dist; }
 	}
 	return nearest;
 }

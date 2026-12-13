@@ -80,6 +80,7 @@ public:
 	bool inside(float x,float y) const;
 	bool walkable(int x, int y, bool boat=false, unsigned playerid=0);
 	bool route(Entity &unit, const Entity *target);
+	bool can_dock(const Entity &ship, const Entity &dock);
 	bool reachable(float x, float y, const Entity &target);
 	bool is_allied(unsigned pid_a, unsigned pid_b) const;
 	bool is_steroids() const;

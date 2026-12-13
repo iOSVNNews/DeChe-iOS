@@ -19,7 +19,11 @@ Cài IPA bằng công cụ ký phù hợp với máy của bạn. Game chạy ng
 
 Vào **Cài đặt** để chọn bản đồ, quân, số đối thủ và độ khó. Game mặc định ở **Chuẩn 1×**. Có thể đổi sang **Chậm 0,75×** hoặc **Nhanh 1,5×**. Bấm **Đóng**, rồi **Chơi ngay**.
 
-Muốn đánh 8 bên như trong ảnh? Chạm tên bản đồ, sang trang 2, chọn **Birth of Rome** rồi đặt **7 đối thủ**. Đây là bản đồ lớn nhất, rộng 250 × 250 ô.
+- Muốn đánh 8 bên như trong ảnh, chọn **Địa hình → Birth of Rome** ở trang 2, đặt **7 đối thủ** và chọn **Mở toàn bản đồ**, **Sương mù → Tắt**.
+- Để đổi địa hình và vị trí xuất phát mỗi trận, chọn **Random**, chạm tên bản đồ rồi chọn một trong 10 kiểu và kích thước từ 72 đến 250 ô mỗi cạnh. Thử **Quần đảo lớn** nếu thích đánh biển.
+- Chạm **Văn minh** để chọn quân, **Màu quân** để đổi màu hiển thị trên máy. Một số nền văn minh dùng chung kiểu nhà.
+- Trong **Chia đội → Tự chia**, đặt cùng số cho đồng minh. Muốn đánh 2 đấu 2, chọn 3 máy rồi xếp lần lượt **1, 1, 2, 2**. Có thể đặt tối đa 8 đội.
+- Trong **Bản đồ & ánh sáng**, chọn mở sẵn địa hình hoặc tự đi khám phá. Bật sương mù để ẩn địch khi quân mình đi khỏi. Có ba mức sáng **Dịu**, **Chuẩn** và **Sáng**.
 
 ## Cách chơi
 
@@ -35,7 +39,8 @@ Muốn đánh 8 bên như trong ảnh? Chạm tên bản đồ, sang trang 2, ch
 | Điều quân | Giữ một chút rồi kéo khung để chọn nhóm. Chạm đất để đi, chạm địch để đánh. Chạm một chân dung bên dưới để chọn riêng. |
 | Xem bản đồ | Vuốt một ngón để di chuyển, dùng hai ngón để thu phóng. Chạm bản đồ nhỏ để đi nhanh tới một vị trí. |
 | Bật hoặc tắt nhạc | Vào **Menu** trong trận, chọn **Tắt nhạc** hoặc **Bật nhạc**. |
-| Thoát trận | Bấm **Menu → Kết thúc trận và về menu**. Game chưa lưu được trận đang chơi. |
+| Lưu và chơi tiếp | Vào **Menu → Lưu trận** rồi chọn một trong 12 ô. Chạm lại để xác nhận ghi đè. Khi mở game, bấm **Tiếp tục trận** và chọn ô đã lưu. |
+| Thoát trận | Bấm **Menu → Về menu chính**. Nhớ lưu trước khi thoát. |
 
 ## Xây nhà và làm ruộng
 
@@ -55,11 +60,17 @@ Bấm **Nhà khác** ở góc phải thanh xây dựng. Dòng đỏ dưới hìn
 
 Để lên đời II cần 500 thực, đời III cần 800 thực, đời IV cần 1.000 thực và 800 vàng. Ở tốc độ 1×, mỗi lần lên đời mất lần lượt 2 phút, 2 phút 20 giây và 2 phút 40 giây.
 
-Bấm **Bản đồ** để xem vị trí các bên. Khung trắng là vùng bạn đang nhìn. Chạm nơi muốn tới rồi bấm **Trở lại trận**.
+**Đánh biển** bằng cách xây bến trên đường bờ. Chọn bến để xin thuyền cá, thuyền buôn, tàu vận chuyển hoặc tàu chiến. Các lựa chọn phụ thuộc vào đời và nền văn minh.
+
+**Kỳ quan** cần được bảo vệ đủ 200 giây trong game để thắng. Nếu đội khác cũng có kỳ quan, đồng hồ sẽ dừng và đặt lại.
+
+**Cheat** mở danh sách mã lệnh. Thử `bigdaddy` hoặc `big momma` để gọi xe, `photon man` và `e=mc2 trooper` để gọi quân đặc biệt. Khi chơi nhiều người, chủ phòng có thể tắt mã lệnh.
+
+Bấm **Bản đồ** để xem vùng đã khám phá. Khung trắng là vùng bạn đang nhìn. Chạm nơi muốn tới rồi bấm **Trở lại trận**.
 
 ![Toàn cảnh Birth of Rome và vị trí tám bên](docs/screenshots/rome-map.png)
 
-Bản này có 64 địa hình lấy từ các màn chiến dịch PC và 16 nền văn minh để chọn. Căn cứ và tài nguyên được bố trí lại để đánh với máy. Bản đồ đang mở sẵn. Game chưa hỗ trợ lưu trận, nhiệm vụ chiến dịch, sinh bản đồ ngẫu nhiên theo bộ luật PC hoặc chơi mạng. Các loại quân, công nghệ, đặc tính từng nước, giao tranh trên biển và điều kiện thắng vẫn chưa đủ như PC.
+Có 64 địa hình PC và 16 nền văn minh. Chế độ Địa hình bố trí lại căn cứ và tài nguyên. Chế độ Chiến dịch đọc dữ liệu màn chơi nhưng mới kiểm tra mục tiêu riêng ở một số màn. Luật sinh bản đồ, cây công nghệ, hải chiến và mã lệnh vẫn còn khác bản PC.
 
 ## Ghi công
 
