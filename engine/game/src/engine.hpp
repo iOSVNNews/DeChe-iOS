@@ -36,7 +36,7 @@ public:
 	std::string path, game_dir, username;
 	bool autostart;
 	double music_volume, sfx_volume;
-	int pace = 0, map_size = 50, opponents = 1, difficulty = 1, civilization = 0;
+	int pace = 1, map_size = 50, opponents = 1, difficulty = 1, civilization = 0;
 	bool rich_start = false;
 	unsigned map_tiles() const { return pc_maps[map_size].size; }
 

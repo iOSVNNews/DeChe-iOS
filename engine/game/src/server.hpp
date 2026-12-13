@@ -255,6 +255,7 @@ public:
 		w.game_root = root;
 		w.ai_level = std::min(2u, level);
 	}
+	double match_speed() const { return w.logic_gamespeed.load() * World::gamespeed_step; }
 	bool valid_site(EntityType type, int x, int y) {
 		std::lock_guard<std::mutex> guard(w.m);
 		return w.can_place(type,x,y);

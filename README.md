@@ -17,7 +17,7 @@
 
 Cài IPA bằng công cụ ký phù hợp với máy của bạn. Game chạy ngang trên iOS 15 trở lên. Dữ liệu đã có sẵn trong IPA, lần đầu mở game cần chờ giải nén.
 
-Vào **Cài đặt** để chọn bản đồ, quân, số đối thủ và độ khó. Tốc độ mặc định là **Chậm 0,75×**. Chọn **Chuẩn 1×** nếu muốn một giây trong game bằng một giây thực. Bấm **Đóng**, rồi **Chơi ngay**.
+Vào **Cài đặt** để chọn bản đồ, quân, số đối thủ và độ khó. Game mặc định ở **Chuẩn 1×**. Có thể đổi sang **Chậm 0,75×** hoặc **Nhanh 1,5×**. Bấm **Đóng**, rồi **Chơi ngay**.
 
 Muốn đánh 8 bên như trong ảnh? Chạm tên bản đồ, sang trang 2, chọn **Birth of Rome** rồi đặt **7 đối thủ**. Đây là bản đồ lớn nhất, rộng 250 × 250 ô.
 

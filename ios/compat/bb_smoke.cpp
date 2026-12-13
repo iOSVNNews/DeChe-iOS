@@ -80,6 +80,10 @@ public:
 		throw std::runtime_error("Touch placement never created a house");
 	}
 	static void checkMatch() {
+		auto *server = dynamic_cast<Server *>(eng->server.get());
+		if (eng->cfg.pace != 1 || !server || server->match_speed() != 1.0)
+			throw std::runtime_error("Match must default to 1x");
+		printf("[smoke] Default speed %.2fx, %u simulation ticks/second\n", server->match_speed(),DEFAULT_TICKS_PER_SECOND);
 		for (const auto &style : pc::buildings)
 			for (const auto &era : style)
 				for (const auto &model : era) {

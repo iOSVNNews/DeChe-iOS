@@ -34,6 +34,7 @@ Config::~Config() {
 }
 
 void Config::reset() {
+	pace = 1;
 	path.clear();
 	game_dir.clear();
 	autostart = false;
