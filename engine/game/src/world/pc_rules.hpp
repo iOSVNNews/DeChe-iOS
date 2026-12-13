@@ -32,6 +32,11 @@ inline constexpr Rule hoplite{120, 0, 60, 40, 0, 36, 16, 5, 17, 0, 1500, 0.90f};
 inline constexpr Rule catapult{75, 180, 0, 80, 0, 60, 14, 5, 50, 10, 5000, 0.80f};
 inline constexpr Rule fishing_boat{45, 50, 0, 0, 0, 40, 18, 5, 0, 0, 0, 1.40f};
 inline constexpr Rule warship{120, 135, 0, 0, 0, 60, 22, 5, 5, 5, 1500, 1.75f};
+inline constexpr Rule horse_archer{60, 0, 50, 70, 0, 40, 29, 5, 7, 7, 1500, 2.20f};
+inline constexpr Rule camel{125, 0, 70, 60, 0, 30, 57, 5, 6, 0, 1500, 2.00f};
+inline constexpr Rule war_elephant{600, 0, 170, 40, 0, 50, 12, 5, 15, 0, 1500, 0.90f};
+inline constexpr Rule ballista{55, 100, 0, 80, 0, 40, 9, 5, 40, 9, 3000, 0.80f};
+inline constexpr Rule transport_boat{150, 150, 0, 0, 0, 75, 21, 5, 0, 0, 0, 1.40f};
 inline constexpr unsigned farm_food = 250;
 
 inline constexpr float worker_speed = 1.10f;
@@ -39,7 +44,7 @@ inline constexpr unsigned walk_ms = 70, working_walk_ms = 80;
 inline constexpr unsigned chop_ms = 100;
 inline constexpr unsigned carry = 10;
 // Hundredths of a unit per game second.
-inline constexpr unsigned cut_wood = 55, forage = 45, mine_gold = 45, mine_stone = 45;
+inline constexpr unsigned cut_wood = 55, forage = 45, hunt = 75, mine_gold = 45, mine_stone = 45;
 struct Age { int food, gold; unsigned seconds; };
 inline constexpr Age ages[] = {
     {500, 0, 120},

@@ -43,9 +43,17 @@ enum class EntityType {
 	cavalry,
 	hoplite,
 	catapult,
+	horse_archer,
+	camel,
+	war_elephant,
+	ballista,
 	fishing_boat,
 	warship,
+	transport_boat,
 	gazelle,
+	dead_gazelle,
+	elephant,
+	dead_elephant,
 	fish,
 	berries,
 	gold,
@@ -87,12 +95,28 @@ static bool constexpr is_tree(EntityType t) {
 	return t >= EntityType::desert_tree1 && t <= EntityType::dead_tree2;
 }
 
+constexpr bool is_live_animal(EntityType t) {
+	return t==EntityType::gazelle || t==EntityType::elephant;
+}
+
+constexpr bool is_carcass(EntityType t) {
+	return t==EntityType::dead_gazelle || t==EntityType::dead_elephant;
+}
+
+constexpr bool is_huntable(EntityType t) {
+	return is_live_animal(t) || is_carcass(t);
+}
+
 constexpr bool is_boat(EntityType t) {
-	return t==EntityType::warship || t==EntityType::fishing_boat;
+	return t==EntityType::warship || t==EntityType::fishing_boat || t==EntityType::transport_boat;
+}
+
+constexpr bool is_mounted(EntityType t) {
+	return t==EntityType::scout || t==EntityType::cavalry || t==EntityType::camel || t==EntityType::horse_archer;
 }
 
 constexpr bool is_soldier(EntityType t) {
-	return (t>=EntityType::melee1 && t<=EntityType::catapult) || t==EntityType::warship;
+	return (t>=EntityType::melee1 && t<=EntityType::ballista) || t==EntityType::warship;
 }
 
 constexpr EntityType producer_for(EntityType t) {
@@ -100,12 +124,12 @@ constexpr EntityType producer_for(EntityType t) {
 	switch (t) {
 	case E::villager: return E::town_center;
 	case E::melee1: return E::barracks;
-	case E::archer: return E::range;
-	case E::scout: case E::cavalry: return E::stable;
+	case E::archer: case E::horse_archer: return E::range;
+	case E::scout: case E::cavalry: case E::camel: case E::war_elephant: return E::stable;
 	case E::priest: return E::temple;
 	case E::hoplite: return E::academy;
-	case E::catapult: return E::siege;
-	case E::warship: case E::fishing_boat: return E::dock;
+	case E::catapult: case E::ballista: return E::siege;
+	case E::warship: case E::fishing_boat: case E::transport_boat: return E::dock;
 	default: return E::max;
 	}
 }
@@ -114,10 +138,10 @@ constexpr unsigned unlock_age(EntityType type) {
 	using E=EntityType;
 	switch (type) {
 	case E::market: case E::farm: case E::tower: case E::wall:
-	case E::range: case E::stable: case E::scout: case E::archer: case E::warship: return 2;
+	case E::range: case E::stable: case E::scout: case E::archer: case E::warship: case E::transport_boat: return 2;
 	case E::temple: case E::academy: case E::siege: case E::government:
-	case E::town_center: case E::cavalry: case E::priest: case E::hoplite: case E::catapult: return 3;
-	case E::wonder: return 4;
+	case E::town_center: case E::cavalry: case E::horse_archer: case E::camel: case E::priest: case E::hoplite: case E::catapult: return 3;
+	case E::wonder: case E::war_elephant: case E::ballista: return 4;
 	default: return 1;
 	}
 }

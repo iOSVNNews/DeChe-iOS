@@ -76,7 +76,7 @@ void UICache::load_entities() {
 	}
 
 	for (const Entity &ent : e->gv.entities) {
-		if (ent.state == EntityState::decaying)
+		if (ent.state == EntityState::decaying || ent.is_garrisoned())
 			continue;
 		ImVec2 origin = e->tilepos(ent.x+1, ent.y, left, top);
 		if (origin.x < -240 || origin.y < -240 || origin.x > vp->WorkSize.x+240 ||
@@ -194,19 +194,28 @@ void UICache::load_entities() {
 					img = ent.state == EntityState::decaying ? io::DrsId::ent_decay_tree : io::DrsId::ent_dead_tree2;
 					break;
 				case EntityType::gazelle:
+				case EntityType::dead_gazelle:
+				case EntityType::elephant:
+				case EntityType::dead_elephant:
 				case EntityType::fish:
 				case EntityType::gold:
 				case EntityType::stone: {
-					io::DrsId gif = ent.type==EntityType::gazelle ? (io::DrsId)(ent.stats.hp<150 ? 392 : 479) :
-						ent.type==EntityType::fish ? (io::DrsId)458 : ent.type == EntityType::gold ? io::DrsId::gif_gold : io::DrsId::gif_stone;
-					const ImageSet &s_tc = a.anim_at(gif);
-					unsigned frame=ent.subimage;
-					if (ent.type==EntityType::fish)
-						frame=3+(SDL_GetTicks()/135+unsigned(ent.x)*3+unsigned(ent.y)*5)%23;
-					if (ent.type==EntityType::gazelle) {
-						unsigned direction=1+unsigned(ent.x)%3;
-						frame=ent.stats.hp<150 ? direction*4 : direction*12+(SDL_GetTicks()/160+unsigned(ent.y))%12;
+					io::DrsId gif = ent.type == EntityType::gold ? io::DrsId::gif_gold : io::DrsId::gif_stone;
+					unsigned frame = ent.subimage;
+					if (ent.type == EntityType::fish) {
+						gif = (io::DrsId)458;
+						frame = 3 + (SDL_GetTicks() / 135 + unsigned(ent.x) * 3 + unsigned(ent.y) * 5) % 23;
+					} else if (ent.type == EntityType::dead_gazelle || ent.type == EntityType::dead_elephant) {
+						gif = (io::DrsId)(ent.type == EntityType::dead_gazelle ? 392 : 386);
+						unsigned direction = 1 + unsigned(ent.x) % 3;
+						frame = direction * 4;
+					} else if (ent.type == EntityType::gazelle) {
+						gif = (io::DrsId)(ent.state == EntityState::moving || ent.state == EntityState::attack_follow ? 478 : 479);
+					} else if (ent.type == EntityType::elephant) {
+						gif = (io::DrsId)(ent.state == EntityState::attack ? 215 :
+							(ent.state == EntityState::moving || ent.state == EntityState::attack_follow) ? 667 : 428);
 					}
+					const ImageSet &s_tc = a.anim_at(gif);
 					IdPoolRef imgref = s_tc.try_at(frame);
 					const gfx::ImageRef &tc = a.at(imgref);
 
@@ -243,7 +252,18 @@ void UICache::load_entities() {
 			switch (ent.state) {
 			case EntityState::dying:         gif = info.slp_die;           break;
 			case EntityState::decaying:      gif = info.slp_decay;         break;
-			case EntityState::attack:        gif = info.slp_attack;        break;
+			case EntityState::attack:
+				gif = info.slp_attack;
+				if (ent.type == EntityType::hunter) {
+					for (const Entity &other : e->gv.entities) {
+						if (other.is_alive() && is_carcass(other.type) &&
+						    std::hypot(other.x - ent.x, other.y - ent.y) <= 1.7f) {
+							gif = (io::DrsId)626;
+							break;
+						}
+					}
+				}
+				break;
 			case EntityState::attack_follow: gif = info.slp_attack_follow; break;
 			case EntityState::moving:        gif = info.slp_moving;        break;
 			default:                         gif = info.slp_alive;         break;

@@ -203,7 +203,7 @@ public:
 		for (unsigned i=0;i<(unsigned)ET::max;++i) {
 			require(entity_info.at(i).type==ET(i),"Entity table ordering");
 			if (is_building(ET(i))) require(entity_bld_info.at(i).type==ET(i),"Building table ordering");
-			if (ET(i)>=ET::bird1 && ET(i)<=ET::warship)
+			if (ET(i)>=ET::bird1 && ET(i)<=ET::transport_boat)
 				require(entity_img_info.at(i-(unsigned)ET::bird1).type==ET(i),"Animation table ordering");
 		}
 		village.add_building(ET::stable,1,24,15);
@@ -246,6 +246,10 @@ public:
 		require(!tech.research(1, true), "Equipment requires age two");
 		WorldEvent advance(invalid_ref, WorldEventType::entity_task, EntityTask(EntityTaskType::advance, town.ref, invalid_ref));
 		tech.entity_task(advance);
+		require(!tech.development(1).seconds, "Advancing to age two requires two qualifying buildings");
+		tech.add_building(EntityType::barracks, 1, 18, 12);
+		tech.add_building(EntityType::granary, 1, 22, 12);
+		tech.entity_task(advance);
 		tech.entity_task(advance);
 		require(stock.food == 100 && stock.wood == 200 && tech.development(1).seconds==120, "Repeated orders pay only once");
 		auto complete = [&]() {
@@ -267,12 +271,99 @@ public:
 		for (auto &kv : tech.entities) if (kv.second.type == EntityType::melee1)
 			require(kv.second.stats.attack == 4, "New recruits get gear too");
 		require(!tech.research(1,true), "Gear level is capped by age");
-		for (unsigned seconds : {140u,160u}) {
-			require(tech.research(1,false) && tech.development(1).seconds==seconds, "PC age duration");
-			complete();
-		}
+		require(!tech.research(1,false), "Advancing to age three requires two age-two buildings");
+		tech.add_building(EntityType::market, 1, 26, 12);
+		tech.add_building(EntityType::range, 1, 30, 12);
+		require(tech.research(1,false) && tech.development(1).seconds==140, "PC Bronze age duration");
+		complete();
+		require(!tech.research(1,false), "Advancing to age four requires two age-three buildings");
+		tech.add_building(EntityType::temple, 1, 26, 18);
+		tech.add_building(EntityType::siege, 1, 30, 18);
+		require(tech.research(1,false) && tech.development(1).seconds==160, "PC Iron age duration");
+		complete();
 		require(stock.food==0 && stock.gold==165,"PC Bronze and Iron age costs");
 		require(tech.development(1).age == 4 && !tech.research(1,false), "Age limit");
+
+		// Hunting deer & elephants, camel counter, priest heal & conversion, and transport boarding/unloading.
+		World hunt;
+		TestServer huntServer;
+		setup(hunt, huntServer);
+		hunt.add_building(ET::town_center, 1, 10, 10);
+		hunt.add_unit(ET::villager, 1, 12, 10);
+		hunt.add_resource(ET::gazelle, 15, 10, 0);
+		auto &hunter = find(hunt, ET::villager, 1);
+		auto &deer = find(hunt, ET::gazelle, 0);
+		require(hunter.task_attack(deer) && hunter.type == ET::hunter, "Villager becomes a hunter");
+		for (int i = 0; i < 5 * DEFAULT_TICKS_PER_SECOND; ++i) hunt.tick_entities();
+		require(find(hunt, ET::dead_gazelle, 0).is_alive(), "Hunter kills live gazelle into carcass");
+		int before_hunt = hunt.players[1].res.food;
+		for (int i = 0; i < 25 * DEFAULT_TICKS_PER_SECOND; ++i) hunt.tick_entities();
+		require(hunt.players[1].res.food >= before_hunt + 10, "Hunter delivers meat from carcass");
+
+		hunt.add_resource(ET::elephant, 22, 10, 0);
+		auto &jumbo = find(hunt, ET::elephant, 0);
+		hunter.stats.hp = 25;
+		require(hunter.task_attack(jumbo), "Hunter targets live elephant");
+		for (int i = 0; i < 16 * DEFAULT_TICKS_PER_SECOND && hunter.stats.hp == 25; ++i) hunt.tick_entities();
+		require(jumbo.target_ref == hunter.ref && hunter.stats.hp < 25, "Wounded elephant fights back");
+
+		// Transport boat boarding & coastal unloading.
+		World navy;
+		TestServer navyServer;
+		setup(navy, navyServer);
+		for (unsigned x = 15; x < navy.t.w; ++x)
+			for (unsigned y = 0; y < navy.t.h; ++y)
+				navy.t.set({Terrain::tile_id(TileType::water, 0)}, {0}, x, y, 1, 1);
+		for (unsigned x = 22; x < 30; ++x)
+			for (unsigned y = 10; y < 18; ++y)
+				navy.t.set({Terrain::tile_id(TileType::grass, 0)}, {0}, x, y, 1, 1);
+		navy.add_building(ET::town_center, 1, 6, 10);
+		navy.add_building(ET::dock, 1, 14, 8);
+		navy.add_unit(ET::melee1, 1, 12, 16);
+		navy.add_unit(ET::transport_boat, 1, 15, 16);
+		auto &passenger = find(navy, ET::melee1, 1);
+		auto &ship = find(navy, ET::transport_boat, 1);
+		require(passenger.task_attack(ship), "Soldier targets transport ship to board");
+		for (int i = 0; i < 10 * DEFAULT_TICKS_PER_SECOND && !passenger.is_garrisoned(); ++i) navy.tick_entities();
+		require(passenger.is_garrisoned() && ship.passengers.size() == 1, "Soldier boards transport ship");
+		WorldEvent sail(invalid_ref, WorldEventType::entity_task, EntityTask(ship.ref, 25u, 14u));
+		navy.entity_task(sail);
+		for (int i = 0; i < 15 * DEFAULT_TICKS_PER_SECOND && passenger.is_garrisoned(); ++i) navy.tick_entities();
+		require(!passenger.is_garrisoned() && passenger.x >= 20.f, "Transport ship unloads passenger onto distant island");
+
+		// Camel bonus, priest heal & gradual conversion, and catapult splash.
+		World combat;
+		TestServer combatServer;
+		setup(combat, combatServer);
+		combat.add_unit(ET::camel, 1, 10, 10);
+		combat.add_unit(ET::cavalry, 2, 10.5f, 10);
+		auto &camel = find(combat, ET::camel, 1);
+		auto &cav = find(combat, ET::cavalry, 2);
+		require(camel.task_attack(cav), "Camel attacks cavalry");
+		combat.tick_entities();
+		require(cav.stats.hp == pc::cavalry.hp - (pc::camel.attack + 6), "Camel deals bonus damage vs cavalry");
+
+		combat.add_unit(ET::priest, 1, 20, 10);
+		combat.add_unit(ET::melee1, 1, 21, 10);
+		auto &priest = find(combat, ET::priest, 1);
+		auto &wounded = find(combat, ET::melee1, 1);
+		wounded.stats.hp = 10;
+		require(priest.task_attack(wounded), "Priest targets wounded friendly unit");
+		combat.tick_entities();
+		require(wounded.stats.hp > 10, "Priest heals friendly unit");
+
+		combat.add_unit(ET::catapult, 1, 30, 10);
+		combat.add_unit(ET::archer, 2, 35, 10);
+		combat.add_unit(ET::archer, 2, 36, 10);
+		auto &cata = find(combat, ET::catapult, 1);
+		auto &a1 = find(combat, ET::archer, 2);
+		require(cata.task_attack(a1), "Catapult fires at archer");
+		combat.tick_entities();
+		unsigned damaged_archers = 0;
+		for (auto &kv : combat.entities)
+			if (kv.second.playerid == 2 && kv.second.type == ET::archer && (!kv.second.is_alive() || kv.second.stats.hp < pc::archer.hp))
+				++damaged_archers;
+		require(damaged_archers == 2, "Catapult deals splash damage to nearby enemies");
 
 		World large;
 		TestServer largeServer;

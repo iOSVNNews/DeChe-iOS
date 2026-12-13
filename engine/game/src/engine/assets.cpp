@@ -225,7 +225,7 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 		trn_deepwater.load(drs_terrain, pal.get(), DrsId::trn_deepwater);
 	}
 
-	std::map<DrsId, Animation> buildings;
+	std::map<DrsId, Animation> buildings, extra_units;
 	Animation bld_construct2, bld_construct3;
 	Animation gif_bld_fire1, gif_bld_fire2, gif_bld_fire3;
 	Animation gif_bird1, gif_bird1_shadow, gif_bird1_glide, gif_bird1_glide_shadow;
@@ -256,16 +256,19 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 						if (!buildings.count(id) && drs_graphics.contains(id, DrsKind::slp))
 							buildings[id].load(drs_graphics, pal.get(), id);
 					}
-		// Extra PC animation sheets share the asset cache with buildings.
+		// Extra PC animation sheets share the asset cache with buildings and a second unit atlas.
 		for (const auto &unit : entity_img_info) {
 			if (unit.type < EntityType::builder || unit.type==EntityType::melee1 || unit.type==EntityType::priest) continue;
+			bool in_extra = unit.type >= EntityType::horse_archer && unit.type <= EntityType::ballista;
+			auto &target = in_extra ? extra_units : buildings;
 			for (auto id : {unit.slp_die,unit.slp_decay,unit.slp_attack,unit.slp_moving,unit.slp_alive}) {
-				if (id==DrsId::gif_villager_move || buildings.count(id)) continue;
-				buildings[id].load(drs_graphics,pal.get(),id);
+				if (id==DrsId::gif_villager_move || buildings.count(id) || extra_units.count(id)) continue;
+				target[id].load(drs_graphics,pal.get(),id);
 			}
 		}
-		for (unsigned key : {479u,392u,458u})
-			buildings[(DrsId)key].load(drs_graphics,pal.get(),(DrsId)key);
+		for (unsigned key : {626u,479u,478u,331u,392u,428u,667u,324u,386u,215u,458u})
+			if (!buildings.count((DrsId)key) && !extra_units.count((DrsId)key))
+				buildings[(DrsId)key].load(drs_graphics,pal.get(),(DrsId)key);
 		bld_construct2.load(drs_graphics, pal.get(), DrsId::bld_construct2);
 		bld_construct3.load(drs_graphics, pal.get(), DrsId::bld_construct3);
 
@@ -376,8 +379,9 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 		add_gifs(p, trn_water, DrsId::trn_water);
 		add_gifs(p, trn_deepwater, DrsId::trn_deepwater);
 
-		gfx::ImagePacker world(gfx::world_sheet);
+		gfx::ImagePacker world(gfx::world_sheet), units_pack(gfx::units_sheet);
 		for (auto &kv : buildings) add_gifs(world, kv.second, kv.first);
+		for (auto &kv : extra_units) add_gifs(units_pack, kv.second, kv.first);
 		add_gifs(p, bld_construct2, DrsId::bld_construct2);
 		add_gifs(p, bld_construct3, DrsId::bld_construct3);
 
@@ -459,6 +463,8 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 #endif
 		ts_world=world.collect(size,size);
 		buildings.clear();
+		ts_units=units_pack.collect(size,size);
+		extra_units.clear();
 		ts_ui = p.collect(size, size);
 	}
 
@@ -607,7 +613,8 @@ const ImageRef &Assets::at(DrsId id) const {
 const ImageRef &Assets::at(IdPoolRef ref) const {
 	ImageRef r(ref, SDL_Rect{ 0, 0, 0, 0 }, NULL, 0, 0);
 
-	const auto &sheet=(ref.first & gfx::world_sheet) ? ts_world : ts_ui;
+	const auto &sheet=(ref.first & gfx::units_sheet) ? ts_units :
+		(ref.first & gfx::world_sheet) ? ts_world : ts_ui;
 	auto it = sheet.imgs.find(r);
 	if (it == sheet.imgs.end())
 		throw std::runtime_error("bad ref");
