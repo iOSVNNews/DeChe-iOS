@@ -20,7 +20,8 @@ Cài IPA bằng công cụ ký phù hợp với máy của bạn. Game chạy ng
 Vào **Cài đặt** để chọn bản đồ, quân, số đối thủ và độ khó. Game mặc định ở **Chuẩn 1×**. Có thể đổi sang **Chậm 0,75×** hoặc **Nhanh 1,5×**. Bấm **Đóng**, rồi **Chơi ngay**.
 
 - Muốn đánh 8 bên như trong ảnh, chọn **Địa hình → Birth of Rome** ở trang 2, đặt **7 đối thủ** và chọn **Mở toàn bản đồ**, **Sương mù → Tắt**.
-- Để đổi địa hình và vị trí xuất phát mỗi trận, chọn **Random**, chạm tên bản đồ rồi chọn một trong 10 kiểu và kích thước từ 72 đến 250 ô mỗi cạnh. Thử **Quần đảo lớn** nếu thích đánh biển.
+- Để đổi địa hình và vị trí xuất phát mỗi trận, chọn **Random**, chạm tên bản đồ rồi chọn một trong 10 kiểu và kích thước từ 72 đến 250 ô mỗi cạnh. Chạm tên bản đồ để đổi kích thước trước khi chọn kiểu. Thử **Quần đảo lớn** nếu thích đánh biển.
+- Khi đánh với máy hoặc chơi LAN, cả người chơi và máy đều bốc vị trí ngẫu nhiên. Hai trận có thể trùng khu vực. Chiến dịch và trận đã lưu giữ vị trí theo màn chơi.
 - Chạm **Văn minh** để chọn quân, **Màu quân** để đổi màu hiển thị trên máy. Một số nền văn minh dùng chung kiểu nhà.
 - Trong **Chia đội → Tự chia**, đặt cùng số cho đồng minh. Muốn đánh 2 đấu 2, chọn 3 máy rồi xếp lần lượt **1, 1, 2, 2**. Có thể đặt tối đa 8 đội.
 - Trong **Bản đồ & ánh sáng**, chọn mở sẵn địa hình hoặc tự đi khám phá. Bật sương mù để ẩn địch khi quân mình đi khỏi. Có ba mức sáng **Dịu**, **Chuẩn** và **Sáng**.

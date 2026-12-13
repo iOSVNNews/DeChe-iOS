@@ -429,7 +429,16 @@ public:
 			require(find(w,ET::dead_alligator,0).is_alive(),"Crocodile yields food");
 		}
 		{
-			std::set<std::pair<int,int>> starts;
+			std::array<std::set<unsigned>,8> seen;
+			bool adjacent=false;
+			for (unsigned seed=1;seed<=512;++seed) {
+				auto slots=starting_sectors(seed);
+				require(std::set<unsigned>(slots.begin(),slots.end()).size()==9,"Start regions do not overlap");
+				for (unsigned i=0;i<8;++i) seen[i].insert(slots[i]);
+				adjacent |= (slots[0]^1u)!=slots[1];
+			}
+			for (auto &positions:seen) require(positions.size()==9,"Every player can draw every region");
+			require(adjacent,"Two players are not forced to opposite corners");
 			TestServer ts;
 			for (unsigned seed=41;seed<47;++seed) {
 				World w;
@@ -440,18 +449,24 @@ public:
 				w.known_map=true;
 				for (unsigned pid=1;pid<=8;++pid) w.scn.players.emplace_back("P",0,(pid%3)+1,Resources());
 				w.create_terrain();
-				for (int y=20;y<120;y+=40) for (int x=20;x<120;x+=40)
-					if (x!=60 || y!=60) require(w.pc_tiles[y*120+x]!=1 && w.pc_tiles[y*120+x]!=22, "Eight island centers before placement");
+				auto order=starting_sectors(seed);
+				for (unsigned i=0;i<8;++i) {
+					const auto &cell=map_sectors[order[i]];
+					auto tile=w.pc_tiles[(cell[1]*40+20)*120+cell[0]*40+20];
+					require(tile!=1 && tile!=22,"All assigned islands exist before placement");
+				}
 				w.create_players();
 				w.create_entities();
-				auto &base=find(w,ET::town_center,1);
-				starts.emplace(int(base.x)/40,int(base.y)/40);
+				for (unsigned i=0;i<8;++i) {
+					const auto &cell=map_sectors[order[i]];
+					auto &base=find(w,ET::town_center,i+1);
+					require(int(base.x)/40==cell[0] && int(base.y)/40==cell[1],"Players start on their own random islands");
+				}
 				require(w.player_fog[1][0]==1 && WorldView(w).is_allied(1,4) && !WorldView(w).is_allied(1,2), "Known terrain with fog and custom alliances");
 				w.permanent_vision=true;
 				w.update_fog();
 				require(w.player_fog[1][0]==2,"Full map without fog");
 			}
-			require(starts.size()==6,"New random seeds rotate starting sectors");
 		}
 		// Fog of war, 10 PC random maps, and binary Save/Load round-trip.
 		World fow;

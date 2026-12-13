@@ -1765,23 +1765,59 @@ void World::create_entities() {
 	std::vector<std::pair<int,int>> bases;
 	bool changed_coast = false;
 
-	std::array<unsigned,8> slots{0,1,2,3,4,5,6,7};
-	if (map_mode == 1) slots=starting_sectors(scn.seed,unsigned(non_gaia_players()));
+	const auto slots=starting_sectors(scn.seed);
+	const bool islands=map_mode==1 && pc_random_maps[random_map%pc_random_map_count].by_player;
+	std::mt19937 placement(scn.seed ^ 0x471bf72du);
+	std::vector<std::pair<int,int>> starts;
+	// Sample the whole map, including its center. Keep a dry 15x15 area for
+	// each town, workers and resources. Assign the chosen sites independently
+	// of player order so the human has no priority over the AI.
+	if (!pc_tiles.empty() && !islands) {
+		const unsigned count=unsigned(non_gaia_players());
+		std::vector<std::pair<int,int>> candidates;
+		for (int y=7;y+8<int(t.h);++y)
+			for (int x=7;x+8<int(t.w);++x)
+				if (is_dry_land(Terrain::tile_type(t.tile_at(x,y)))) candidates.emplace_back(x,y);
+		std::shuffle(candidates.begin(),candidates.end(),placement);
+		const int gap=std::max(16,int(std::min(t.w,t.h)/(2*std::sqrt(std::max(1u,count)))));
+		for (auto site:candidates) {
+			const int x=site.first, y=site.second;
+			if (std::any_of(starts.begin(),starts.end(),[&](auto b) {
+				return std::abs(b.first-x)<gap && std::abs(b.second-y)<gap;
+			})) continue;
+			bool clear=true;
+			for (int yy=y-6;clear && yy<=y+8;++yy) for (int xx=x-6;xx<=x+8;++xx) {
+				auto id=pc_tiles[yy*t.w+xx];
+				if (id==14 || id==16 || !is_dry_land(Terrain::tile_type(t.tile_at(xx,yy)))) {
+					clear=false;
+					break;
+				}
+			}
+			if (clear) starts.push_back(site);
+			if (starts.size()==count) break;
+		}
+		if (starts.size()!=count) starts.clear();
+		else std::shuffle(starts.begin(),starts.end(),placement);
+	}
 	// create player stuff
 	for (unsigned pid = first_player_idx; pid < this->players.size(); ++pid) {
 		double angle = angle_offset + pid * angle_step + unif_ang(re);
 
 		int t_x = (int)(eps_x + eps_hw * cos(angle) + unif_jx(re));
 		int t_y = (int)(eps_y + eps_hh * sin(angle) + unif_jy(re));
-		// Search each sector for a flat clearing. Fixed sectors keep all eight
-		// starting areas separate, even on the 48-tile tutorial maps.
-		if (!pc_tiles.empty() || non_gaia_players() > 4) {
+		if (!starts.empty()) {
+			t_x=starts.at(pid-first_player_idx).first;
+			t_y=starts.at(pid-first_player_idx).second;
+		} else if (!pc_tiles.empty() || non_gaia_players() > 4) {
+			// Islands need one player per island. Crowded maps use the same
+			// shuffled regions as a fallback when there are too few clearings.
 			const auto &sector = map_sectors[slots.at(pid-first_player_idx)];
 			int size = t.w/3, best = INT_MAX;
 			// A 15x15 clearing fits even in the smallest sector. Search the
 			// full interior rather than testing only its center on small maps.
 			const int margin = std::clamp((size-2)/3,7,14);
-			const int target_x = t_x, target_y = t_y;
+			std::uniform_int_distribution<int> offset(margin,size-margin-2);
+			const int target_x=sector[0]*size+offset(placement), target_y=sector[1]*size+offset(placement);
 			for (int y=sector[1]*size+margin; y<(sector[1]+1)*size-margin-1; y+=2)
 				for (int x=sector[0]*size+margin; x<(sector[0]+1)*size-margin-1; x+=2) {
 					int score = std::abs(x-target_x) + std::abs(y-target_y);

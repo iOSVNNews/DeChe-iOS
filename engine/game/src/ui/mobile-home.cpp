@@ -4,6 +4,7 @@
 #include "bb_ios.h"
 #include <algorithm>
 #include <cstdint>
+#include <random>
 
 namespace aoe {
 
@@ -438,6 +439,8 @@ void Engine::show_mobile_home() {
 							multiplayer_ready = true;
 							client->send_ready(true);
 						}
+						scn.seed = std::random_device{}() ^ unsigned(SDL_GetPerformanceCounter());
+						client->send_scn_vars(scn);
 						client->send_start_game();
 					}
 					ImGui::PopStyleColor();

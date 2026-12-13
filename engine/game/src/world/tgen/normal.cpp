@@ -37,13 +37,12 @@ bool Terrain::random_map_pc(unsigned script_index, unsigned player_count, std::v
 	const auto &cfg = pc_random_maps[script_index];
 	const siv::PerlinNoise perlin{ seed };
 	const siv::PerlinNoise detail{ seed ^ 0x9e3779b9u };
-	std::mt19937 rng(seed);
 	raw.assign(size_t(w) * h, 0);
 
 	const float cx = w * 0.5f, cy = h * 0.5f;
 	const float max_r = std::min(w, h) * 0.48f;
 	const unsigned players_n = std::max(2u, player_count);
-	const auto slots=starting_sectors(seed,players_n);
+	const auto slots=starting_sectors(seed);
 
 	for (unsigned y = 0; y < h; ++y) {
 		for (unsigned x = 0; x < w; ++x) {

@@ -7,14 +7,10 @@ namespace aoe {
 
 // Both terrain generation and town placement must use the same sectors,
 // including when there are fewer than eight islands.
-inline constexpr int map_sectors[8][2]={{0,0},{2,2},{2,0},{0,2},{1,0},{1,2},{0,1},{2,1}};
-inline std::array<unsigned,8> starting_sectors(unsigned seed, unsigned count) {
-	std::array<unsigned,8> order{0,1,2,3,4,5,6,7};
-	std::swap(order[0],order[seed%8]);
-	std::mt19937 rng(seed);
-	std::shuffle(order.begin()+1,order.end(),rng);
-	if (count==2)
-		std::iter_swap(order.begin()+1,std::find(order.begin()+1,order.end(),order[0]^1u));
+inline constexpr int map_sectors[9][2]={{0,0},{2,2},{2,0},{0,2},{1,0},{1,2},{0,1},{2,1},{1,1}};
+inline std::array<unsigned,9> starting_sectors(unsigned seed) {
+	std::array<unsigned,9> order{0,1,2,3,4,5,6,7,8};
+	std::shuffle(order.begin(), order.end(), std::mt19937(seed));
 	return order;
 }
 
