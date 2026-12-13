@@ -55,7 +55,14 @@ bool WorldView::reachable(float x, float y, const Entity &target) {
 	auto same=[&](int xx,int yy) {
 		return xx>=0 && yy>=0 && xx<width && yy<height && regions[yy*width+xx]==home;
 	};
+	if (target.type == EntityType::transport_boat) {
+		for (int dy = -2; dy <= 2; ++dy)
+			for (int dx = -2; dx <= 2; ++dx)
+				if (same(left + dx, top + dy)) return true;
+		return false;
+	}
 	if (!target.is_building() && !is_resource(target.type)) return same(left,top);
+	if (is_live_animal(target.type) && same(left, top)) return true;
 	for (int i=0;i<size;++i)
 		if (same(left+i,top-1) || same(left+i,top+size) || same(left-1,top+i) || same(left+size,top+i)) return true;
 	return false;
@@ -84,7 +91,10 @@ bool WorldView::route(Entity &u, const Entity *target) {
 	int left=gx-size/2, top=gy-size/2;
 	int reach=target && (target->is_building() || is_resource(target->type)) ? 1 : 0;
 	if (!target && !pass(gx,gy)) reach=1;
-	if (target && !u.delivering()) reach=std::max(reach,int(u.attack_range()));
+	if (target && !u.delivering()) {
+		reach = std::max(reach, int(u.attack_range(target)));
+		if (u.can_board(*target)) reach = std::max(reach, 2);
+	}
 	auto estimate = [&](int x,int y) {
 		int dx=std::max({left-x, x-left-size+1,0}), dy=std::max({top-y,y-top-size+1,0});
 		return dx+dy<=reach ? 0 : std::max(1,10*std::max(dx,dy)+4*std::min(dx,dy)-10*reach);

@@ -79,6 +79,7 @@ public:
 
 /** Helper to pack images onto a single big texture image. */
 inline constexpr unsigned world_sheet=1u<<31;
+inline constexpr unsigned units_sheet=1u<<30;
 class ImagePacker final {
 	unsigned sheet;
 	IdPool<ImageRef> images;

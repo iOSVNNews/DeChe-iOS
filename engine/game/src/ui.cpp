@@ -666,7 +666,7 @@ void UICache::game_mouse_process() {
 #ifdef BB_IOS
 	selected.erase(std::remove_if(selected.begin(), selected.end(), [&](IdPoolRef r) {
 		const Entity *unit = e->gv.try_get(r);
-		return !unit || !unit->is_alive();
+		return !unit || !unit->is_alive() || unit->is_garrisoned();
 	}), selected.end());
 	float tap_x, tap_y;
 	if (int action = bb::take_build_drop(tap_x,tap_y)) {
@@ -695,7 +695,7 @@ void UICache::game_mouse_process() {
 		selected.clear();
 		for (IdPoolRef r : hits) {
 			const Entity *unit = e->gv.try_get(r);
-			if (!unit || !unit->is_alive() || unit->playerid != player_index() ||
+			if (!unit || !unit->is_alive() || unit->is_garrisoned() || unit->playerid != player_index() ||
 				is_building(unit->type) || is_resource(unit->type) || unit->type == EntityType::bird1) continue;
 			if (!workers_only || is_worker(unit->type)) selected.push_back(r);
 		}
@@ -759,7 +759,7 @@ void UICache::collect(std::vector<IdPoolRef> &dst, const SDL_Rect &area, bool fi
 
 		if (filter) {
 			Entity *ent = e->gv.try_get(v.ref);
-			if (ent && ent->is_alive())
+			if (ent && ent->is_alive() && !ent->is_garrisoned())
 				dst.emplace_back(v.ref);
 		} else {
 			dst.emplace_back(v.ref);
@@ -832,7 +832,7 @@ void UICache::collect(std::vector<IdPoolRef> &dst, float off_x, float off_y, boo
 
 		if (filter) {
 			Entity *ent = e->gv.try_get(v.ref);
-			if (ent  && ent->is_alive())
+			if (ent  && ent->is_alive() && !ent->is_garrisoned())
 				dst.emplace_back(v.ref);
 		} else {
 			dst.emplace_back(v.ref);
@@ -856,7 +856,7 @@ void UICache::show_selections() {
 
 	for (IdPoolRef ref : selected) {
 		Entity *ent = e->gv.try_get(ref);
-		if (!ent)
+		if (!ent || ent->is_garrisoned())
 			continue;
 
 		// determine entity (i.e. unit or building) size

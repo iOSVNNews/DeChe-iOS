@@ -79,6 +79,7 @@ void UICache::mouse_left_process() {
 void UICache::select_at(float mx, float my, bool select_area) {
 	if (place_type < 0) mobile_panel = 0;
 	portrait_start = 0;
+	train_page = 0;
 	build_menu = -1;
 
 	if (select_area) {
@@ -100,20 +101,45 @@ void UICache::select_at(float mx, float my, bool select_area) {
 			std::vector<IdPoolRef> hit;
 			collect(hit, mx, my);
 			// Use a finger-sized target around the nearest friendly unit.
-			// Keep direct resource/enemy taps intact while issuing orders.
+			// Keep direct and nearby resource/enemy/transport taps intact while issuing orders.
 			const Entity *direct = hit.empty() ? nullptr : e->gv.try_get(hit.front());
 			float radius = 29.f * ImGui::GetIO().DisplaySize.y / 600.f;
+			float tap_tol = 24.f * ImGui::GetIO().DisplaySize.y / 600.f;
 			float best = radius * radius;
 			const Entity *nearest = nullptr;
-			if (direct && direct->playerid == player_index() && (is_worker(direct->type) || is_soldier(direct->type) || is_boat(direct->type))) {
+			bool own_units_selected = false, only_priests = !selected.empty(), has_land_unit = false;
+			for (IdPoolRef r : this->selected) {
+				Entity *se = e->gv.try_get(r);
+				if (se && se->playerid == player_index() && se->is_alive() && !se->is_garrisoned() && !is_building(se->type) && !is_resource(se->type)) {
+					own_units_selected = true;
+					if (se->type != EntityType::priest) only_priests = false;
+					if (!is_boat(se->type)) has_land_unit = true;
+				}
+			}
+			if (!own_units_selected) only_priests = false;
+			bool board_tap = direct && own_units_selected && has_land_unit && direct->playerid == player_index() && direct->type == EntityType::transport_boat;
+			bool heal_tap = direct && own_units_selected && only_priests && direct->playerid == player_index() &&
+				!is_building(direct->type) && !is_boat(direct->type) && direct->stats.hp < direct->stats.maxhp;
+			if (direct && !board_tap && !heal_tap && direct->playerid == player_index() && (is_worker(direct->type) || is_soldier(direct->type) || is_boat(direct->type))) {
 				nearest = direct;
-			} else if (!direct || (selected.empty() && direct->playerid != player_index())) {
+			} else if (!direct) {
+				if (own_units_selected) {
+					IdPoolRef near_target = nearest_tap_target(mx, my, tap_tol);
+					if (near_target != invalid_ref && e->client && e->client->is_running()) {
+						for (IdPoolRef r : selected) {
+							Entity *ent = e->gv.try_get(r);
+							if (ent && ent->playerid == player_index() && ent->is_alive() && !ent->is_garrisoned() && !is_building(ent->type))
+								e->client->entity_infer(ent->ref, near_target);
+						}
+						return;
+					}
+				}
 				for (const auto &v : entities) {
 					float dx = mx - (v.x + v.w*.5f), dy = my - (v.y + v.h*.5f);
 					float d = dx*dx + dy*dy;
 					if (d >= best) continue;
 					const Entity *unit = e->gv.try_get(v.ref);
-					if (!unit || !unit->is_alive() || unit->playerid != player_index() ||
+					if (!unit || !unit->is_alive() || unit->is_garrisoned() || unit->playerid != player_index() ||
 					    (!is_worker(unit->type) && !is_soldier(unit->type) && !is_boat(unit->type))) continue;
 					best = d;
 					nearest = unit;
@@ -126,12 +152,7 @@ void UICache::select_at(float mx, float my, bool select_area) {
 				return;
 			}
 			Entity *he = hit.empty() ? nullptr : e->gv.try_get(hit.front());
-			bool own_unit_hit = he && he->playerid == player_index() && !he->is_constructing() && !is_resource(he->type);
-			bool own_units_selected = false;
-			for (IdPoolRef r : this->selected) {
-				Entity *se = e->gv.try_get(r);
-				if (se && se->playerid == player_index() && !is_building(se->type) && !is_resource(se->type)) { own_units_selected = true; break; }
-			}
+			bool own_unit_hit = he && he->playerid == player_index() && !he->is_constructing() && !is_resource(he->type) && !board_tap && !heal_tap;
 			if (own_unit_hit && he->type==EntityType::farm) {
 				for (IdPoolRef r : selected) {
 					auto *u=e->gv.try_get(r);
@@ -269,11 +290,13 @@ bool UICache::bb_action(int action) {
 	}
 	if (action==bb::build_menu) build_page=0;
 	if (action == bb::more_units) { portrait_start += 5; return true; }
+	if (action == bb::more_recruits) { ++train_page; return true; }
 	portrait_start = 0;
 	if (action == bb::clear) {
 		selected.clear();
 		place_type = build_menu = -1;
 		mobile_panel = 0;
+		train_page = 0;
 		feedback.clear();
 		btn_left = multi_select = select_started = false;
 		bb::arm_selection(false);
@@ -346,6 +369,10 @@ bool UICache::bb_action(int action) {
 			Development dev = server->development(player_index());
 			if (dev.seconds) return notify("Đang nghiên cứu");
 			if (!dev.available(gear)) return notify(gear ? "Đã đạt giới hạn trang bị của đời này" : "Đã lên đời cao nhất");
+			if (!gear && server->age_buildings(player_index()) < 2) {
+				std::string msg = "Cần 2 nhà đời " + std::to_string(dev.age);
+				return notify(msg.c_str());
+			}
 			if (!res.can_afford(dev.cost(gear))) return notify("Chưa đủ tài nguyên để nghiên cứu");
 			server->research(e->cv.me, b->ref, gear);
 			return notify(gear ? "Đã yêu cầu nâng trang bị" : "Đã yêu cầu lên đời", true);
@@ -374,6 +401,27 @@ bool UICache::bb_action(int action) {
 		if (!res.can_afford(e->gv.players[player_index()].init.cost(type))) return notify("Chưa đủ tài nguyên để xây");
 		place_type = (int)type;
 		return true;
+	}
+	if (action == bb::hunt) {
+		for (IdPoolRef ref : workers) {
+			const Entity &worker = e->gv.get(ref);
+			if (auto *host = dynamic_cast<Server *>(e->server.get())) {
+				auto site = host->hunt_site(worker.x, worker.y);
+				if (site == invalid_ref) return notify("Không có thú săn nào đi tới được");
+				e->client->entity_infer(ref, site);
+				continue;
+			}
+			const Entity *nearest = nullptr;
+			float best = 1e20f;
+			for (const Entity &u : all) {
+				if (!u.is_alive() || !is_huntable(u.type)) continue;
+				float dx = u.x - worker.x, dy = u.y - worker.y;
+				if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; nearest = &u; }
+			}
+			if (!nearest) return notify("Không còn thú săn trên bản đồ");
+			e->client->entity_infer(ref, nearest->ref);
+		}
+		return notify("Đã cử dân đi săn thú", true);
 	}
 	EntityType resource = action == bb::wood ? EntityType::grass_tree1 : action == bb::food ? EntityType::berries :
 		action == bb::gold ? EntityType::gold : EntityType::stone;
@@ -507,6 +555,28 @@ void UICache::mouse_right_process() {
 	command_at(io.MousePos.x, io.MousePos.y);
 }
 
+IdPoolRef UICache::nearest_tap_target(float mx, float my, float radius) const {
+	IdPoolRef best_ref = invalid_ref;
+	float best_score = radius * radius + 100.f;
+	for (const VisualEntity &v : entities) {
+		const Entity *ent = e->gv.try_get(v.ref);
+		if (!ent || !ent->is_alive() || ent->is_garrisoned()) continue;
+		if (ent->playerid == player_index() && !ent->is_constructing() &&
+		    ent->type != EntityType::farm && ent->type != EntityType::transport_boat) continue;
+		float cx = std::clamp(mx, v.x, v.x + v.w);
+		float cy = std::clamp(my, v.y, v.y + v.h);
+		float dx = mx - cx, dy = my - cy;
+		float d2 = dx * dx + dy * dy;
+		if (d2 > radius * radius) continue;
+		float score = d2 + (is_tree(ent->type) ? 40.f : 0.f);
+		if (score < best_score) {
+			best_score = score;
+			best_ref = v.ref;
+		}
+	}
+	return best_ref;
+}
+
 void UICache::command_at(float mx, float my) {
 	if (selected.empty())
 		return;
@@ -518,13 +588,13 @@ void UICache::command_at(float mx, float my) {
 	{
 		std::vector<IdPoolRef> targets;
 		collect(targets, mx, my);
+		IdPoolRef t = !targets.empty() ? targets.front() :
+			nearest_tap_target(mx, my, 24.f * ImGui::GetIO().DisplaySize.y / 600.f);
 
-		if (!targets.empty()) {
-			IdPoolRef t = targets.front();
-
+		if (t != invalid_ref) {
 			for (IdPoolRef r : selected) {
 				Entity *ent = e->gv.try_get(r);
-				if (ent && ent->playerid == player_index() && ent->is_alive() && !is_building(ent->type))
+				if (ent && ent->playerid == player_index() && ent->is_alive() && !ent->is_garrisoned() && !is_building(ent->type))
 					e->client->entity_infer(ent->ref, t);
 			}
 
@@ -537,7 +607,7 @@ void UICache::command_at(float mx, float my) {
 	if (!tile_at(mx, my, x, y)) return;
 	for (IdPoolRef ref : selected) {
 		const Entity *unit = e->gv.try_get(ref);
-		if (unit && unit->is_alive() && unit->playerid == player_index() && !unit->is_building())
+		if (unit && unit->is_alive() && !unit->is_garrisoned() && unit->playerid == player_index() && !unit->is_building())
 			e->client->entity_move(ref, x, y);
 	}
 }

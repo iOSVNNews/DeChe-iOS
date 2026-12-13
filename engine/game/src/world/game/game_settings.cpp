@@ -22,12 +22,31 @@ const std::string &PlayerSetting::civilization() const {
 
 Resources PlayerSetting::cost(EntityType type) const {
 	Resources result = entity_info.at((unsigned)type).cost;
+	const auto &civ = civilization();
 	if (type == EntityType::villager) {
-		if (civilization() == "Shang") result.food = 35;
-		else if (civilization() == "Palmyran") result.food = 75;
+		if (civ == "Shang") result.food = 35;
+		else if (civ == "Palmyran") result.food = 75;
 	}
-	if (type == EntityType::barracks && civilization() == "Roman")
+	if (civ == "Roman" && is_building(type) && type != EntityType::farm && type != EntityType::wonder) {
 		result.wood = result.wood * 85 / 100;
+		result.stone = result.stone * 85 / 100;
+	}
+	if (civ == "Minoan" && type == EntityType::farm)
+		result.wood = result.wood * 75 / 100;
+	if (civ == "Choson" && type == EntityType::tower)
+		result.stone = result.stone * 80 / 100;
+	if (civ == "Yamato" && (type == EntityType::scout || type == EntityType::cavalry || type == EntityType::horse_archer)) {
+		result.food = result.food * 75 / 100;
+		result.gold = result.gold * 75 / 100;
+	}
+	if (civ == "Phoenician" && type == EntityType::war_elephant) {
+		result.food = result.food * 75 / 100;
+		result.gold = result.gold * 75 / 100;
+	}
+	if (civ == "Macedonian" && (type == EntityType::catapult || type == EntityType::ballista)) {
+		result.wood = result.wood * 75 / 100;
+		result.gold = result.gold * 75 / 100;
+	}
 	return result;
 }
 

@@ -112,8 +112,9 @@ public:
 	}
 	static void checkResearch() {
 		auto *host = dynamic_cast<Server *>(eng->server.get());
-		if (!host || !host->development(eng->cv.playerindex).seconds)
-			throw std::runtime_error("Research button did not start a project");
+		if (!host) throw std::runtime_error("Missing local host");
+		if (!host->development(eng->cv.playerindex).seconds && eng->ui.feedback != "Cần 2 nhà đời 1")
+			throw std::runtime_error("Research button did not start or explain age requirement");
 	}
 	static void checkOverview(bool open) {
 		if ((eng->ui.mobile_panel == bb::overview) != open) throw std::runtime_error("Overview state mismatch");

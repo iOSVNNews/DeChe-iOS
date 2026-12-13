@@ -75,7 +75,7 @@ float Entity::lookat(float x, float y) noexcept {
 
 void Entity::apply_upgrades(unsigned learned) {
 	unsigned old=stats.maxhp;
-	bool mounted=type==EntityType::cavalry || type==EntityType::scout;
+	bool mounted=is_mounted(type);
 	auto fresh=[&](Upgrade u){ return (learned & (1u<<unsigned(u))) && !has(u); };
 	if (mounted && fresh(Upgrade::nobility)) stats.maxhp=old*115/100;
 	if (is_building() && fresh(Upgrade::architecture)) stats.maxhp=old*120/100;
@@ -83,16 +83,30 @@ void Entity::apply_upgrades(unsigned learned) {
 	upgrades=learned;
 }
 
-unsigned Entity::attack_range() const {
+unsigned Entity::attack_range(const Entity *target) const {
+	if (type == EntityType::hunter)
+		return (target && is_live_animal(target->type)) ? 4 : 0;
 	unsigned range=entity_info.at((unsigned)type).range;
-	if (type==EntityType::archer && has(Upgrade::wood)) ++range;
-	if (type==EntityType::catapult && has(Upgrade::engineering)) range+=2;
+	if (type==EntityType::archer) {
+		if (has(Upgrade::wood)) ++range;
+		if (civ_tag=="Minoan") range+=2;
+	}
+	if (type==EntityType::horse_archer && civ_tag=="Minoan") ++range;
+	if ((type==EntityType::catapult || type==EntityType::ballista) && has(Upgrade::engineering)) range+=2;
+	if (type==EntityType::priest && civ_tag=="Egyptian") range+=3;
+	if (type==EntityType::tower && civ_tag=="Choson") range+=2;
+	if (type==EntityType::warship && civ_tag=="Hittite") range+=2;
 	return range;
 }
 
 bool Entity::move(WorldView &wv, const Entity *target) noexcept {
 	float speed=entity_info.at((unsigned)type).speed;
 	if (is_worker(type) && has(Upgrade::wheel)) speed+=.7f;
+	if (is_worker(type) && (civ_tag=="Assyrian" || civ_tag=="Yamato" || civ_tag=="Palmyran")) speed*=1.2f;
+	if (type==EntityType::hoplite && civ_tag=="Greek") speed*=1.3f;
+	if (type==EntityType::warship && civ_tag=="Greek") speed*=1.2f;
+	if (type==EntityType::war_elephant && civ_tag=="Persian") speed*=1.25f;
+	if (type==EntityType::transport_boat && civ_tag=="Carthaginian") speed*=1.25f;
 	float budget=speed/DEFAULT_TICKS_PER_SECOND;
 	if (!wv.route(*this,target)) return task_cancel(true);
 	while (!route.empty()) {
@@ -122,14 +136,18 @@ bool Entity::attack(WorldView &wv) noexcept {
 		return set_state(EntityState::moving);
 	}
 
-	// stop attacking if dead or same player (except villagers building)
-	if (!t->is_alive() || (t->playerid == playerid && !can_build(*t) && !can_farm(*t))) {
+	// stop attacking if dead or same player (except building/farming/boarding/healing)
+	if (!t->is_alive() || t->is_garrisoned() || (t->playerid == playerid && !can_build(*t) && !can_farm(*t) && !can_board(*t) && !can_heal(*t))) {
 		target_ref = invalid_ref;
 		return set_state(EntityState::alive);
 	}
 
 	// determine if we have to follow the target to stay in range of attack
 	if (in_range(*t)) {
+		if (can_board(*t)) {
+			wv.board_unit(*this, *t);
+			return true;
+		}
 		lookat(t->x,t->y);
 		return try_state(EntityState::attack);
 	}
@@ -142,10 +160,11 @@ bool Entity::attack(WorldView &wv) noexcept {
 
 bool Entity::gather_tick(EntityType resource) {
 	// Carry fractional progress between ticks. Animation length never sets the yield.
-	unsigned rate = (resource == EntityType::berries || resource == EntityType::farm ||
-		resource == EntityType::fish || resource == EntityType::gazelle) ? pc::forage :
+	unsigned rate = is_carcass(resource) ? pc::hunt :
+		(resource == EntityType::berries || resource == EntityType::farm || resource == EntityType::fish) ? pc::forage :
 		resource == EntityType::gold ? pc::mine_gold :
 		resource == EntityType::stone ? pc::mine_stone : pc::cut_wood;
+	if (is_carcass(resource) && civ_tag == "Persian") rate = rate * 130 / 100;
 	if (is_tree(resource) && has(Upgrade::wood)) rate+=20;
 	if (resource==EntityType::gold && has(Upgrade::gold)) rate+=30;
 	if (resource==EntityType::stone && has(Upgrade::stone)) rate+=30;
@@ -171,6 +190,8 @@ bool Entity::tick(WorldView &wv) noexcept {
 	// check we haven't become undead
 	if (!stats.hp)
 		return die();
+	if (is_garrisoned())
+		return false;
 
 	if (delivering()) {
 		auto *site = wv.try_get(drop);
@@ -243,9 +264,16 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 			wv.building_done(*this);
 			if (type==EntityType::farm) {
 				food_left=pc::farm_food+75*(has(Upgrade::domestication)+has(Upgrade::plow)+has(Upgrade::irrigation));
+				if (civ_tag=="Sumerian") food_left+=pc::farm_food;
 				aggressor.task_attack(*this);
 			}
 		}
+		return true;
+	}
+
+	if (aggressor.can_heal(*this)) {
+		stats.hp = std::min(stats.maxhp, stats.hp + 4u);
+		if (stats.hp >= stats.maxhp) aggressor.task_cancel();
 		return true;
 	}
 
@@ -255,18 +283,49 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 		if (!food_left) die();
 		return true;
 	}
+
+	if (is_live_animal(type)) {
+		unsigned atk = get_atk(aggressor.stats);
+		if (stats.hp <= atk) {
+			set_type(type == EntityType::gazelle ? EntityType::dead_gazelle : EntityType::dead_elephant, true);
+			target_ref = invalid_ref;
+			return set_state(EntityState::alive);
+		}
+		stats.hp -= atk;
+		if (type == EntityType::elephant && target_ref == invalid_ref) {
+			task_attack(aggressor);
+		} else if (type == EntityType::gazelle && state == EntityState::alive) {
+			float dx = x - aggressor.x, dy = y - aggressor.y;
+			float len = std::hypot(dx, dy);
+			if (len > 0.01f) {
+				int fx = int(std::round(x + 2.0f * dx / len));
+				int fy = int(std::round(y + 2.0f * dy / len));
+				if (wv.walkable(fx, fy)) task_move(float(fx), float(fy));
+			}
+		}
+		return true;
+	}
+
+	if (is_carcass(type)) {
+		aggressor.load_cargo(wv, Resources(0, 1, 0, 0), stats.hp <= 1);
+		if (stats.hp <= 1) return die();
+		--stats.hp;
+		return true;
+	}
+
 	unsigned atk = is_resource(type) && !is_tree(type) ? 1 : get_atk(aggressor.stats);
+	if (aggressor.type == EntityType::camel && is_mounted(type))
+		atk += 6;
 
 	switch (aggressor.type) {
 	case EntityType::priest:
 		if (wv.try_convert(*this, aggressor)) {
-			// TODO auto move priest to heal entity?
 			aggressor.target_ref = invalid_ref;
 			aggressor.set_state(EntityState::alive);
 			return true;
 		}
 
-		break;
+		return true;
 	default:
 		if (is_resource(type)) {
 			switch (type) {
@@ -337,7 +396,7 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 }
 
 bool Entity::task_cancel(bool user) noexcept {
-	if (!is_alive())
+	if (!is_alive() || is_garrisoned())
 		return false;
 
 	bool b = try_state(EntityState::alive);
@@ -352,8 +411,9 @@ bool Entity::task_cancel(bool user) noexcept {
 }
 
 bool Entity::task_move(float x, float y) noexcept {
-	if (!is_alive() || is_building() || is_resource(type))
+	if (!is_alive() || is_garrisoned() || is_building() || (is_resource(type) && !is_live_animal(type)))
 		return false;
+	unload_pending = false;
 
 	route.clear();
 	drop = invalid_ref;
@@ -371,12 +431,13 @@ bool Entity::task_attack(Entity &e) noexcept {
 	if (e.ref == ref)
 		return false;
 
-	// TODO add buildings that can attack
-	if (!is_alive() || is_building() || is_resource(type) || !e.is_alive() || (playerid == e.playerid && !can_build(e) && !can_farm(e)))
+	if (!is_alive() || is_garrisoned() || is_building() || (is_resource(type) && type != EntityType::elephant) ||
+	    !e.is_alive() || e.is_garrisoned() || (playerid == e.playerid && !can_build(e) && !can_farm(e) && !can_board(e) && !can_heal(e)))
 		return false;
 
 	if ((e.type==EntityType::fish) != (type==EntityType::fishing_boat)) return false;
-	if (type==EntityType::priest && (e.is_building() || is_boat(e.type))) return false;
+	if (type==EntityType::priest && (e.is_building() || is_boat(e.type) || is_resource(e.type))) return false;
+	if (type==EntityType::transport_boat) return false;
 	route.clear();
 	drop = invalid_ref;
 	this->target_ref = e.ref;
@@ -387,7 +448,7 @@ bool Entity::task_attack(Entity &e) noexcept {
 	lookat(e.x, e.y);
 
 	// villagers will change type when interacting with (non-)resources
-	if (is_worker(type)) {
+	if (is_worker(type) && !can_board(e)) {
 		EntityType newtype = can_build(e) ? EntityType::builder : can_farm(e) ?
 			EntityType::farmer : EntityType::villager;
 
@@ -395,7 +456,12 @@ bool Entity::task_attack(Entity &e) noexcept {
 
 		if (is_resource(e.type)) {
 			switch (e.type) {
-			case EntityType::gazelle: newtype=EntityType::hunter; break;
+			case EntityType::gazelle:
+			case EntityType::dead_gazelle:
+			case EntityType::elephant:
+			case EntityType::dead_elephant:
+				newtype=EntityType::hunter;
+				break;
 			case EntityType::gold:
 				newtype = EntityType::worker_gold;
 				break;
@@ -480,7 +546,8 @@ std::optional<SfxId> Entity::sfxtick() noexcept {
 }
 
 bool Entity::in_range(const Entity &e) const noexcept {
-	float reach=attack_range();
+	if (can_board(e)) return std::hypot(e.x-x, e.y-y)<=2.3f;
+	float reach=attack_range(&e);
 	if (e.is_building() || is_resource(e.type)) {
 		int size = e.is_building() ? int(entity_info.at((unsigned)e.type).size) : 1;
 		float left=e.x-size/2, top=e.y-size/2;
@@ -543,6 +610,12 @@ bool Entity::imgtick(unsigned n) noexcept {
 			break;
 		}
 		}
+	} else if (is_live_animal(type)) {
+		mult = state == EntityState::moving || state == EntityState::attack_follow ? 8 :
+			state == EntityState::attack ? 10 : type == EntityType::gazelle ? 12 : 10;
+		float rate = state == EntityState::moving || state == EntityState::attack_follow ? 0.4f :
+			state == EntityState::attack ? 0.5f : 0.1f;
+		subimage = fmodf(subimage + n * rate, mult) + face * mult;
 	} else if (is_building() && is_alive()) {
 		mult = 20;
 		more = true;

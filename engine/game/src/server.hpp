@@ -71,6 +71,8 @@ public:
 	Entity *try_get(IdPoolRef);
 	Entity *try_get_alive(float x, float y, EntityType);
 	bool try_convert(Entity&, Entity &aggressor);
+	bool board_unit(Entity &unit, Entity &ship);
+	const std::string &civ_name(unsigned player) const;
 	void collect(unsigned player, const Resources &res);
 	Entity *drop_site(const Entity &worker);
 	void building_done(Entity &bld);
@@ -167,6 +169,9 @@ private:
 	bool can_place(EntityType t, int x, int y);
 	unsigned population(unsigned player, unsigned *cap = nullptr);
 	void tick_training();
+	unsigned age_buildings(unsigned player, unsigned current_age) const;
+	bool can_advance(unsigned player) const;
+	void unload_transport(Entity &ship);
 	bool research(unsigned player, bool gear);
 	void equip_unit(Entity &unit, unsigned levels);
 	bool queue_unit(Entity &building, EntityType type);
@@ -265,6 +270,24 @@ public:
 		std::lock_guard<std::mutex> guard(w.m);
 		auto *site=WorldView(w).try_get_alive(x,y,type);
 		return site ? site->ref : invalid_ref;
+	}
+	IdPoolRef hunt_site(float x, float y) {
+		std::lock_guard<std::mutex> guard(w.m);
+		WorldView view(w);
+		for (auto t : {EntityType::dead_gazelle, EntityType::dead_elephant, EntityType::gazelle, EntityType::elephant}) {
+			if (auto *site = view.try_get_alive(x, y, t)) return site->ref;
+		}
+		return invalid_ref;
+	}
+	unsigned cargo_count(IdPoolRef ref) {
+		std::lock_guard<std::mutex> guard(w.m);
+		auto *ship = w.entities.try_get(ref);
+		return ship ? (unsigned)ship->passengers.size() : 0;
+	}
+	unsigned age_buildings(unsigned player) {
+		std::lock_guard<std::mutex> guard(w.m);
+		if (player >= w.players.size()) return 0;
+		return w.age_buildings(player, w.players[player].development.age);
 	}
 	unsigned farm_supply(IdPoolRef ref) {
 		std::lock_guard<std::mutex> guard(w.m);

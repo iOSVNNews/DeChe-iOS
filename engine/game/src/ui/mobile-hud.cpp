@@ -105,16 +105,17 @@ void UICache::show_mobile_hud() {
 			}
 		}
 		for (const Entity &ent : e->gv.entities) {
-			if (!ent.is_alive() || !is_resource(ent.type) || (!expanded && ent.type==EntityType::fish)) continue;
+			if (!ent.is_alive() || ent.is_garrisoned() || !is_resource(ent.type) || (!expanded && ent.type==EntityType::fish)) continue;
 			ImVec2 at(mx+ent.x*sx,my+ent.y*sy);
 			dl->AddRectFilled(at,ImVec2(at.x+(expanded ? 3.5f : 1.6f)*u,at.y+(expanded ? 3.5f : 1.6f)*u),
 				is_tree(ent.type) ? IM_COL32(27,55,20,255) : ent.type==EntityType::gold ? gold :
+				is_huntable(ent.type) ? IM_COL32(230,148,78,255) :
 				ent.type==EntityType::fish ? IM_COL32(112,189,209,255) : IM_COL32(179,173,148,255));
 		}
 		const ImU32 colors[] = {0, IM_COL32(99,193,255,255), IM_COL32(255,95,72,255), IM_COL32(255,231,71,255),
 			IM_COL32(196,136,255,255), IM_COL32(255,159,66,255), IM_COL32(68,234,178,255), IM_COL32(255,156,202,255), IM_COL32(245,245,245,255)};
 		for (const Entity &ent : e->gv.entities) {
-			if (!ent.is_alive() || !ent.playerid || is_resource(ent.type)) continue;
+			if (!ent.is_alive() || ent.is_garrisoned() || !ent.playerid || is_resource(ent.type)) continue;
 			ImVec2 pt(mx+ent.x*sx, my+ent.y*sy);
 			if (expanded && ent.type == EntityType::town_center) {
 				dl->AddCircleFilled(pt,10*u,IM_COL32(30,22,16,255),16);
@@ -169,12 +170,15 @@ void UICache::show_mobile_hud() {
 		case EntityType::berries: name="Quả"; break;
 		case EntityType::gold: name="Vàng"; break;
 		case EntityType::stone: name="Đá"; break;
+		case EntityType::hunter: name="Thợ săn"; break;
 		default:
 			if (is_tree(ent->type)) name="Cây";
 			else if (!is_worker(ent->type)) name=entity_info.at((unsigned)ent->type).name.c_str();
 			break;
 		}
 		info = std::string(name) + "   " + std::to_string(ent->stats.hp) + "/" + std::to_string(ent->stats.maxhp);
+		if (host && ent->playerid == player_index() && ent->type == EntityType::transport_boat)
+			info += "   ·   Chở " + std::to_string(host->cargo_count(ent->ref)) + "/5";
 		if (host && ent->playerid == player_index() && is_building(ent->type)) {
 			if (ent->type==EntityType::farm && !ent->is_constructing())
 				info+="   ·   Còn "+std::to_string(host->farm_supply(ent->ref))+" thực";
@@ -282,9 +286,10 @@ void UICache::show_mobile_hud() {
 		break;
 	}
 	case bb::gather_menu:
+		key(0,0,bb::hunt,"Săn thú");
 		key(0,1,bb::wood,"Chặt gỗ"); key(1,1,bb::food,"Hái quả");
 		key(2,1,bb::gold,"Đào vàng"); key(3,1,bb::stone,"Đào đá");
-		centered(start,row,width,52*u,"Giao việc cho dân đã chọn",20,ivory);
+		centered(start+cell,row,width-cell,52*u,"Giao việc cho dân đã chọn",20,ivory);
 		break;
 	case bb::leave_menu:
 		info = "Về màn hình chính sẽ kết thúc trận này";
@@ -296,12 +301,15 @@ void UICache::show_mobile_hud() {
 		if (!own || e->cv.gameover) { shortcut(); break; }
 		if (ent->type!=ET::market || ent->is_constructing()) key(4,0,bb::clear,"Bỏ chọn");
 		if (is_building(ent->type)) {
-			if (ent->type!=ET::market || ent->is_constructing()) key(4,1,bb::idle,"Dân rảnh");
 			const bool town = ent->type == ET::town_center;
 			std::vector<ET> recruits;
-			for (int j=int(ET::villager);j<=int(ET::warship);++j)
+			for (int j=int(ET::villager);j<=int(ET::transport_boat);++j)
 				if (producer_for(ET(j))==ent->type) recruits.push_back(ET(j));
 			const bool producer = !recruits.empty();
+			if (ent->type!=ET::market || ent->is_constructing()) {
+				if (recruits.size() > 2 && !ent->is_constructing()) key(4,1,bb::more_recruits,"Quân khác",true);
+				else key(4,1,bb::idle,"Dân rảnh");
+			}
 			if (ent->is_constructing()) {
 				centered(start,row,4*cell,110*u,"Đang xây dựng",22,gold);
 				break;
@@ -333,11 +341,14 @@ void UICache::show_mobile_hud() {
 				break;
 			}
 			if (producer) {
-				for (int j=0;j<int(recruits.size());++j) {
+				unsigned pages = std::max(1u, unsigned((recruits.size() + 1) / 2));
+				unsigned page = train_page % pages;
+				int begin = int(page * 2), end = std::min(int(recruits.size()), begin + 2);
+				for (int j=begin; j<end; ++j) {
 					auto type=recruits[j];
 					auto cost=p.init.cost(type);
 					bool available=dev.age>=unlock_age(type);
-					card(j,bb::recruit+int(type),type,town ? "Xin dân" : type==ET::melee1 ? "Lính chùy" : entity_info.at((unsigned)type).name,
+					card(j-begin,bb::recruit+int(type),type,town ? "Xin dân" : type==ET::melee1 ? "Lính chùy" : entity_info.at((unsigned)type).name,
 						available ? price_label(cost) : "Cần đời "+std::to_string(unlock_age(type)),available && p.res.can_afford(cost));
 				}
 				auto q = host ? host->production(ent->ref) : ProductionStatus{};
@@ -359,11 +370,14 @@ void UICache::show_mobile_hud() {
 				bool gear = !town;
 				auto c = dev.cost(gear);
 				bool maxed = gear ? dev.gear+1>=dev.age : dev.age>=4;
+				bool enough_bld = gear || !host || host->age_buildings(player_index()) >= 2;
 				auto n=[](unsigned v){return std::to_string(v);};
 				std::string cost = gear ? n(c.gold)+" vàng "+n(c.stone)+" đá" : n(c.food)+" thực"+(c.gold ? " "+n(c.gold)+" vàng" : "");
+				std::string sub = dev.seconds ? "Đang nghiên cứu" : maxed ? "Đã tối đa" :
+					!enough_bld ? "Cần 2 nhà đời "+n(dev.age) : cost;
 				card(gear ? 0 : 1,gear ? bb::equip : bb::advance,gear ? ET::melee1 : ET::town_center,
 					gear ? "Trang bị" : maxed ? "Đời IV" : "Lên đời "+n(dev.age+1),
-					dev.seconds ? "Đang nghiên cứu" : maxed ? "Đã tối đa" : cost, !maxed && p.res.can_afford(c));
+					sub, !maxed && enough_bld && p.res.can_afford(c));
 				if (gear) centered(start+cell,row,3*cell,110*u,"Lính được thêm 5 máu và 1 công mỗi cấp",18,ivory);
 			} else {
 				if (recruits.size()<2) portrait(ent->type,start+cell,row+10*u,cell-7*u,82*u,player_index());
@@ -388,6 +402,8 @@ void UICache::show_mobile_hud() {
 		key(1,1,bb::box_workers,"Khoanh dân",bb::selection_armed());
 		if (worker) {
 			key(2,1,bb::build_menu,"Xây nhà"); key(3,1,bb::gather_menu,"Khai thác");
+		} else if (ent->type == ET::transport_boat && host) {
+			centered(start+2*cell,row+58*u,2*cell,52*u,"Chở "+std::to_string(host->cargo_count(ent->ref))+"/5 · Chạm bờ để đổ bộ",17,ivory);
 		} else centered(start+2*cell,row+58*u,2*cell,52*u,"Chạm đích để ra lệnh",18,ivory);
 		key(4,1,bb::home,"Nhà chính");
 	}

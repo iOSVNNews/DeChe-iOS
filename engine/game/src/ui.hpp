@@ -260,6 +260,7 @@ class UICache final {
 	int mobile_panel = 0;
 	size_t portrait_start = 0;
 	unsigned build_page = 0;
+	unsigned train_page = 0;
 	std::string feedback;
 	unsigned feedback_until = 0;
 	bool notify(const char *message, bool ok = false);
@@ -332,6 +333,7 @@ private:
 
 	void collect(std::vector<IdPoolRef> &refs, const SDL_Rect &area, bool filter=true);
 	void collect(std::vector<IdPoolRef> &refs, float mx, float my, bool filter=true);
+	IdPoolRef nearest_tap_target(float mx, float my, float radius) const;
 
 	void image(const gfx::ImageRef &ref, float x, float y, float scale);
 

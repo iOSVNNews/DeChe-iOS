@@ -17,6 +17,7 @@ enum class EntityState {
 	attack_follow,
 	moving,
 	constructing, // building placed but not finished yet
+	garrisoned,   // boarded inside a transport ship
 };
 
 enum class EntityTaskType {
@@ -88,11 +89,25 @@ public:
 	unsigned upgrades=0;
 	void apply_upgrades(unsigned learned);
 	bool has(Upgrade u) const { return (upgrades & (1u<<unsigned(u)))!=0; }
-	unsigned attack_range() const;
+	unsigned attack_range(const Entity *target = nullptr) const;
 	unsigned work_credit = 0, build_ticks = 0, food_left = 0, cooldown = 0;
+	unsigned convert_progress = 0;
+	std::string civ_tag;
+	std::vector<IdPoolRef> passengers;
+	IdPoolRef boarded_in = invalid_ref;
+	bool unload_pending = false;
+	float unload_x = 0, unload_y = 0;
 	bool can_farm(const Entity &site) const {
 		return is_worker(type) && site.type==EntityType::farm && site.playerid==playerid &&
 		       site.state==EntityState::alive && site.food_left;
+	}
+	bool can_board(const Entity &ship) const noexcept {
+		return is_alive() && !is_garrisoned() && !is_building() && !is_resource(type) && !is_boat(type) &&
+		       type!=EntityType::bird1 && ship.type==EntityType::transport_boat && ship.playerid==playerid && ship.is_alive();
+	}
+	bool can_heal(const Entity &mate) const noexcept {
+		return type==EntityType::priest && mate.playerid==playerid && mate.is_alive() && !mate.is_garrisoned() &&
+		       !mate.is_building() && !is_resource(mate.type) && !is_boat(mate.type) && mate.stats.hp<mate.stats.maxhp;
 	}
 	IdPoolRef drop = invalid_ref;
 	bool delivering() const { return drop != invalid_ref; }
@@ -155,6 +170,10 @@ public:
 
 	constexpr bool is_attacking() const noexcept {
 		return state == EntityState::attack || state == EntityState::attack_follow;
+	}
+
+	constexpr bool is_garrisoned() const noexcept {
+		return state == EntityState::garrisoned;
 	}
 
 	constexpr bool is_alive() const noexcept {

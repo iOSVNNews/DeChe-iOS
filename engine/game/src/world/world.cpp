@@ -120,16 +120,40 @@ NetTerrainMod World::fetch_terrain(int x, int y, unsigned &w, unsigned &h) {
 }
 
 bool WorldView::try_convert(Entity &e, Entity &aggressor) {
-	// TODO convert gradually with some randomness
+	unsigned need = e.civ_tag == "Macedonian" ? 6 : 3;
+	if (e.stats.hp * 2 < e.stats.maxhp) need = std::max(1u, need - 1);
+	if (++e.convert_progress < need) return false;
+	e.convert_progress = 0;
+
 	for (Player &p : w.players)
 		p.lost_entity(e.ref, false);
 
 	unsigned player = aggressor.playerid;
 
 	e.playerid = player;
+	e.civ_tag = w.players.at(player).init.civilization();
 	w.players.at(player).new_entity(e);
 
 	return true;
+}
+
+bool WorldView::board_unit(Entity &unit, Entity &ship) {
+	if (ship.type != EntityType::transport_boat || ship.passengers.size() >= 5 || !unit.can_board(ship))
+		return false;
+	unit.state = EntityState::garrisoned;
+	unit.target_ref = invalid_ref;
+	unit.drop = invalid_ref;
+	unit.autotask = false;
+	unit.boarded_in = ship.ref;
+	ship.passengers.push_back(unit.ref);
+	w.dirty_entities.emplace(unit.ref);
+	w.dirty_entities.emplace(ship.ref);
+	return true;
+}
+
+const std::string &WorldView::civ_name(unsigned player) const {
+	static const std::string empty;
+	return player < w.players.size() ? w.players[player].init.civilization() : empty;
 }
 
 void WorldView::building_done(Entity &bld) {
@@ -172,6 +196,38 @@ void WorldView::collect(unsigned player, const Resources &res) {
 	w.resources_out.emplace(player);
 }
 
+void World::unload_transport(Entity &ship) {
+	WorldView wv(*this);
+	int cx = int(std::round(ship.unload_x)), cy = int(std::round(ship.unload_y));
+	auto find_land = [&](int ox, int oy, int &lx, int &ly) {
+		for (int r = 0; r <= 6; ++r) {
+			for (int dy = -r; dy <= r; ++dy) {
+				for (int dx = -r; dx <= r; ++dx) {
+					if (std::abs(dx) != r && std::abs(dy) != r) continue;
+					int tx = ox + dx, ty = oy + dy;
+					if (wv.walkable(tx, ty, false)) { lx = tx; ly = ty; return true; }
+				}
+			}
+		}
+		return false;
+	};
+	for (IdPoolRef ref : ship.passengers) {
+		Entity *u = entities.try_get(ref);
+		if (!u || !u->is_alive()) continue;
+		int lx = cx, ly = cy;
+		if (!find_land(cx, cy, lx, ly) && !find_land(int(std::round(ship.x)), int(std::round(ship.y)), lx, ly))
+			continue;
+		u->x = float(lx);
+		u->y = float(ly);
+		u->state = EntityState::alive;
+		u->boarded_in = invalid_ref;
+		u->target_ref = invalid_ref;
+		dirty_entities.emplace(ref);
+	}
+	ship.passengers.clear();
+	ship.unload_pending = false;
+}
+
 void World::tick_entities() {
 	ZoneScoped;
 
@@ -184,8 +240,10 @@ void World::tick_entities() {
 
 		if (ent.type==EntityType::tower && ent.state==EntityState::alive) {
 			if (ent.cooldown) { --ent.cooldown; continue; }
-			Entity *enemy=nearest_enemy(ent,pc::tower.range);
-			ent.cooldown=enemy ? pc::tower.reload_ms*DEFAULT_TICKS_PER_SECOND/1000 : DEFAULT_TICKS_PER_SECOND/2;
+			Entity *enemy=nearest_enemy(ent, float(ent.attack_range()));
+			unsigned cd = enemy ? pc::tower.reload_ms*DEFAULT_TICKS_PER_SECOND/1000 : DEFAULT_TICKS_PER_SECOND/2;
+			if (enemy && ent.civ_tag == "Roman") cd = std::max(1u, cd * 3 / 4);
+			ent.cooldown = cd;
 			if (enemy) {
 				enemy->hit(wv,ent);
 				dirty_entities.emplace(enemy->ref);
@@ -197,12 +255,17 @@ void World::tick_entities() {
 			}
 			continue;
 		}
-		if (is_building(ent.type) || is_resource(ent.type)) continue;
+		if (is_building(ent.type) || (is_resource(ent.type) && !is_live_animal(ent.type)) || ent.is_garrisoned()) continue;
 
 		if (ent.cooldown) --ent.cooldown;
 		bool alive = ent.is_alive();
 		bool dirty = ent.tick(wv), tdirty = false;
 		bool more = ent.imgtick(1);
+
+		if (ent.type == EntityType::transport_boat && ent.unload_pending && ent.state == EntityState::alive) {
+			unload_transport(ent);
+			dirty = true;
+		}
 
 		if (alive && !ent.is_alive())
 			died_entities.emplace(ent.ref);
@@ -217,31 +280,57 @@ void World::tick_entities() {
 			case EntityState::attack: {
 				Entity *t = entities.try_get(ent.target_ref);
 
-				if (!t || !t->is_alive()) {
+				if (!t || !t->is_alive() || t->is_garrisoned()) {
 					ent.task_cancel();
 					dirty = true;
 					break;
 				}
 
 				bool harvesting = ent.can_farm(*t) || ent.type==EntityType::fishing_boat || (is_worker(ent.type) && is_resource(t->type) &&
-					(!is_tree(t->type) || t->type==EntityType::dead_tree1 || t->type==EntityType::dead_tree2));
+					!is_live_animal(t->type) && (!is_tree(t->type) || t->type==EntityType::dead_tree1 || t->type==EntityType::dead_tree2));
 				bool building=ent.can_build(*t);
-				bool combat=!building && !harvesting && !is_resource(t->type);
-				if (building || (harvesting ? ent.gather_tick(t->type) : combat ? !ent.cooldown : !more)) {
-					if (combat) {
+				bool healing=ent.can_heal(*t);
+				bool combat=!building && !harvesting && !healing && (!is_resource(t->type) || is_live_animal(t->type));
+				if (building || (harvesting ? ent.gather_tick(t->type) : (combat || healing) ? !ent.cooldown : !more)) {
+					if (combat || healing) {
 						unsigned ms=entity_info.at((unsigned)ent.type).reload_ms;
+						if ((ent.type==EntityType::archer || ent.type==EntityType::horse_archer) && ent.civ_tag=="Assyrian")
+							ms = ms * 3 / 4;
+						else if (ent.type==EntityType::catapult && ent.civ_tag=="Sumerian")
+							ms = ms * 3 / 4;
+						else if (ent.type==EntityType::melee1 && ent.civ_tag=="Roman")
+							ms = ms * 4 / 5;
 						ent.cooldown=std::max(1u,ms*DEFAULT_TICKS_PER_SECOND/1000);
 					}
-					// prevent killing the entity twice. yes i've debug tested this can happen
 					bool was_alive = t->is_alive();
-					//printf("TODO attack (%u,%u) to (%u,%u)\n", ent.ref.first, ent.ref.second, ent.target_ref.first, ent.target_ref.second);
 					if (was_alive) {
 						dirty |= t->hit(wv, ent);
 						dirty_entities.emplace(t->ref);
+						if (combat && (ent.type==EntityType::catapult || ent.type==EntityType::war_elephant) && !is_resource(t->type)) {
+							if (ent.type==EntityType::catapult) spawn_particle(ParticleType::explode1, t->x, t->y);
+							float rad = ent.type==EntityType::catapult ? 1.6f : 1.2f;
+							unsigned splash = std::max(1u, ent.stats.attack / (ent.type==EntityType::catapult ? 2u : 3u));
+							for (auto &skv : entities) {
+								Entity &other = skv.second;
+								if (other.ref==t->ref || !other.is_alive() || other.is_garrisoned() || other.playerid==Player::gaia ||
+								    other.playerid==ent.playerid || is_resource(other.type)) continue;
+								if (ent.type==EntityType::war_elephant && other.is_building()) continue;
+								unsigned my_team = players[ent.playerid].init.team;
+								if (my_team && my_team==players[other.playerid].init.team) continue;
+								if (std::hypot(other.x - t->x, other.y - t->y) <= rad) {
+									other.stats.hp = other.stats.hp <= splash ? 0 : other.stats.hp - splash;
+									if (!other.stats.hp) other.die();
+									dirty_entities.emplace(other.ref);
+									if (!other.is_alive()) {
+										died_entities.emplace(other.ref);
+										if (other.is_building()) players[ent.playerid].killed_building();
+										else players[ent.playerid].killed_unit();
+									}
+								}
+							}
+						}
 					}
 
-					auto it = died_entities.find(t->ref);
-					// if t died just now
 					if (!t->is_alive()) {
 						if (is_building(t->type) && t->type!=EntityType::farm)
 							spawn_particle(ParticleType::explode2, t->x, t->y);
@@ -251,7 +340,6 @@ void World::tick_entities() {
 						dirty = true;
 					}
 
-					// if t died just now, remove from player
 					if (!t->is_alive() && was_alive) {
 						if (is_resource(t->type)) {
 							killed_entities.emplace(t->ref);
@@ -259,15 +347,13 @@ void World::tick_entities() {
 							dirty = true;
 						} else if (t->type==EntityType::farm && harvesting) {
 							killed_entities.emplace(t->ref);
-						} else if (t->playerid != Player::gaia) { // update score but ensure entity isn't owned by gaia
+						} else if (t->playerid != Player::gaia && ent.playerid != Player::gaia) {
 							if (is_building(t->type))
 								players[ent.playerid].killed_building();
 							else
 								players[ent.playerid].killed_unit();
 						}
 					}
-
-					// TODO conversion is not detected!
 				}
 				break;
 			}
@@ -280,6 +366,17 @@ void World::tick_entities() {
 	// now iterate all died entities
 	for (IdPoolRef ref : died_entities) {
 		Entity &ent = entities.at(ref);
+		if (ent.type == EntityType::transport_boat && !ent.passengers.empty()) {
+			for (IdPoolRef pref : ent.passengers) {
+				if (Entity *pu = entities.try_get(pref); pu && pu->is_alive()) {
+					pu->boarded_in = invalid_ref;
+					pu->die();
+					players[pu->playerid].lost_entity(pref);
+					dirty_entities.emplace(pref);
+				}
+			}
+			ent.passengers.clear();
+		}
 		if (ent.is_building()) {
 			land_regions.clear();
 			t.add_building(ent.type,ent.x,ent.y,false);
@@ -637,7 +734,7 @@ void World::entity_kill(WorldEvent &ev) {
 void World::nuke_ref(IdPoolRef ref) {
 	ZoneScoped;
 	land_regions.clear();
-	if (auto *e = entities.try_get(ref); e && is_resource(e->type))
+	if (auto *e = entities.try_get(ref); e && is_resource(e->type) && !is_huntable(e->type) && e->type != EntityType::fish)
 		t.block_resource(e->x,e->y,false);
 	if (!entities.try_invalidate(ref))
 		return;
@@ -699,13 +796,34 @@ void World::entity_task(WorldEvent &ev) {
 			    ent->type == (task.type == EntityTaskType::equip ? EntityType::storage_pit : EntityType::town_center))
 				research(ent->playerid, task.type == EntityTaskType::equip);
 			break;
-		case EntityTaskType::move:
+		case EntityTaskType::move: {
+			if (ent->type == EntityType::transport_boat && !ent->passengers.empty()) {
+				WorldView wv(*this);
+				int tx = int(std::round(task.x)), ty = int(std::round(task.y));
+				if (!wv.walkable(tx, ty, true) && wv.walkable(tx, ty, false)) {
+					int wx = tx, wy = ty;
+					bool found = false;
+					for (int r = 1; r <= 6 && !found; ++r)
+						for (int dy = -r; dy <= r && !found; ++dy)
+							for (int dx = -r; dx <= r; ++dx)
+								if (wv.walkable(tx + dx, ty + dy, true)) { wx = tx + dx; wy = ty + dy; found = true; break; }
+					if (found && ent->task_move(float(wx), float(wy))) {
+						ent->unload_pending = true;
+						ent->unload_x = float(tx);
+						ent->unload_y = float(ty);
+						dirty_entities.emplace(ent->ref);
+						spawn_particle(ParticleType::moveto, task.x, task.y);
+						break;
+					}
+				}
+			}
 			if (ent->task_move(task.x, task.y)) {
 				dirty_entities.emplace(ent->ref);
 				// TODO keep track which player initiated this so we know which peers to send it to
 				spawn_particle(ParticleType::moveto, task.x, task.y);
 			}
 			break;
+		}
 		case EntityTaskType::infer: {
 			// TODO determine task type. for now always assume attack
 			Entity *target = entities.try_get(task.ref2);
@@ -877,6 +995,33 @@ void World::create_players() {
 	}
 }
 
+static void apply_civ_bonuses(Entity &e, const std::string &civ) {
+	e.civ_tag = civ;
+	if (civ == "Sumerian" && is_worker(e.type)) {
+		e.stats.maxhp = e.stats.hp = 40;
+	} else if (civ == "Babylonian" && (e.type == EntityType::wall || e.type == EntityType::tower)) {
+		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 150 / 100;
+	} else if (civ == "Shang" && e.type == EntityType::wall) {
+		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 150 / 100;
+	} else if (civ == "Hittite") {
+		if (e.type == EntityType::archer || e.type == EntityType::horse_archer) {
+			++e.stats.attack; ++e.stats.attack_bld;
+		} else if (e.type == EntityType::catapult || e.type == EntityType::ballista) {
+			e.stats.maxhp = e.stats.hp = e.stats.maxhp * 150 / 100;
+		}
+	} else if (civ == "Choson" && (e.type == EntityType::melee1 || e.type == EntityType::hoplite)) {
+		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 120 / 100;
+	} else if ((civ == "Minoan" || civ == "Yamato") && e.type == EntityType::warship) {
+		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 125 / 100;
+	} else if (civ == "Carthaginian" && (e.type == EntityType::camel || e.type == EntityType::war_elephant)) {
+		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 125 / 100;
+	} else if (civ == "Palmyran" && e.type == EntityType::camel) {
+		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 115 / 100;
+	} else if (civ == "Macedonian" && (e.type == EntityType::hoplite || e.type == EntityType::catapult || e.type == EntityType::ballista)) {
+		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 120 / 100;
+	}
+}
+
 void World::add_building(EntityType t, unsigned player, int x, int y) {
 	ZoneScoped;
 	assert(is_building(t) && player < MAX_PLAYERS);
@@ -886,6 +1031,7 @@ void World::add_building(EntityType t, unsigned player, int x, int y) {
 
 	auto p = entities.emplace(t, player, x, y);
 	assert(p.second);
+	apply_civ_bonuses(p.first->second, players.at(player).init.civilization());
 
 	players.at(player).new_entity(p.first->second);
 }
@@ -897,6 +1043,7 @@ IdPoolRef World::spawn_building(EntityType t, unsigned player, int x, int y) {
 	auto p = entities.emplace(t, player, x, y, 0.0f, EntityState::constructing);
 	assert(p.second);
 	Entity &e = p.first->second;
+	apply_civ_bonuses(e, players.at(player).init.civilization());
 	e.apply_upgrades(players.at(player).development.completed);
 	e.stats.hp = 1;
 
@@ -1075,6 +1222,7 @@ void World::add_unit(EntityType t, unsigned player, float x, float y, float angl
 
 	auto p = entities.emplace(t, player, x, y, angle, state);
 	assert(p.second);
+	apply_civ_bonuses(p.first->second, players.at(player).init.civilization());
 
 	players.at(player).new_entity(p.first->second);
 }
@@ -1084,8 +1232,10 @@ void World::add_resource(EntityType t, float x, float y, unsigned subimage) {
 	assert(is_resource(t));
 	// TODO add resource values
 	entities.emplace(t, x, y, subimage);
-	land_regions.clear();
-	this->t.block_resource(x,y,true);
+	if (!is_huntable(t) && t != EntityType::fish) {
+		land_regions.clear();
+		this->t.block_resource(x,y,true);
+	}
 }
 
 void World::add_berries(float x, float y) {
@@ -1112,6 +1262,7 @@ void World::spawn_unit(EntityType t, unsigned player, float x, float y, float an
 	assert(p.second);
 
 	auto &ref = p.first;
+	apply_civ_bonuses(ref->second, players.at(player).init.civilization());
 	ref->second.apply_upgrades(players.at(player).development.completed);
 	equip_unit(ref->second, players.at(player).development.gear);
 	players.at(player).new_entity(ref->second);
@@ -1269,13 +1420,23 @@ void World::create_entities() {
 		if (is_water(Terrain::tile_type(t.tile_at(x,y))) && !t.is_obstructed(x,y))
 			add_resource(EntityType::fish,x,y,12);
 	}
-	// Scatter small, contested gathering sites across the land between bases.
+	// Scatter small, contested gathering sites and wild animals across the land between bases.
 	for (unsigned i = 0; i < t.w * t.h / 220; ++i) {
 		int x = 3 + re() % (t.w - 6), y = 3 + re() % (t.h - 6);
 		if (!can_place(EntityType::house, x, y)) continue;
+		if (i % 8 == 6) {
+			for (int j = 0; j < 3; ++j)
+				add_resource(EntityType::gazelle, float(x + j % 2), float(y + j / 2), 0);
+			continue;
+		}
+		if (i % 8 == 7) {
+			for (int j = 0; j < 2; ++j)
+				add_resource(EntityType::elephant, float(x + j * 2), float(y), 0);
+			continue;
+		}
 		for (int j = 0; j < 4; ++j) {
 			int px = x + j % 2, py = y + j / 2;
-			switch (i % 6) {
+			switch (i % 8) {
 			case 0: add_gold(px, py); break;
 			case 1: add_stone(px, py); break;
 			case 2: add_berries(px, py); break;
