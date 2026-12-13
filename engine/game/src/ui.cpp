@@ -864,13 +864,13 @@ void UICache::show_selections() {
 		float size = i.size;
 
 		float x = ent->x + 1, y = ent->y;
-		int ix = ent->x + 1, iy = ent->y;
+		int ix = ent->x, iy = ent->y;
 		uint8_t h = e->gv.t.h_at(ix, iy);
-
-		ImVec2 tl(e->tilepos(x - 2, y - 1, left, top + e->th / 2, h));
-		ImVec2 tb(e->tilepos(x + 1, y - 1, left, top + e->th / 2, h));
-		ImVec2 tr(e->tilepos(x + 1, y + 1, left + e->tw / 2, top, h));
-		ImVec2 tt(e->tilepos(x - 1, y + 1, left, top - e->th / 2, h));
+		auto center=e->tilepos(x,y,left,top,h);
+		if (int(size)%2==0) center.x-=e->tw*.5f;
+		float hw=size*e->tw*.5f, hh=size*e->th*.5f;
+		ImVec2 tl(center.x-hw,center.y), tb(center.x,center.y+hh);
+		ImVec2 tr(center.x+hw,center.y), tt(center.x,center.y-hh);
 
 		if (!is_building(ent->type)) {
 			float offx = left, offy = top;

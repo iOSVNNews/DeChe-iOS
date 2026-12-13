@@ -256,7 +256,8 @@ struct BuildDrag {
 };
 BuildDrag g_build;
 bool build_icon(int action) {
-	return action == house || action == barracks || action == granary || action == storage;
+	return action == house || action == barracks || action == granary || action == storage ||
+		(action >= market && action <= wonder);
 }
 void move_build(float x, float y) {
 	// Lift the footprint above the fingertip. Preview and release share this point.

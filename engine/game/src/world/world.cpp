@@ -930,7 +930,7 @@ ProductionStatus World::production(IdPoolRef building) {
 	if (it == train_queues.end() || it->second.units.empty()) return {};
 	const TrainQueue &q = it->second;
 	unsigned duration = entity_info.at((unsigned)q.units.front()).time;
-	return {(unsigned)q.units.size(), duration - std::min(duration, unsigned(q.ticks / DEFAULT_TICKS_PER_SECOND))};
+	return {(unsigned)q.units.size(), duration - std::min(duration, unsigned(q.ticks / DEFAULT_TICKS_PER_SECOND)), q.units};
 }
 
 bool World::queue_unit(Entity &building, EntityType type) {

@@ -1,6 +1,7 @@
 #include "../engine.hpp"
 #include "../world/pc_rules.hpp"
 #include "bb_ios.h"
+#include "mobile-choices.hpp"
 #include <algorithm>
 #include <cstdio>
 
@@ -166,7 +167,10 @@ void UICache::show_mobile_hud() {
 		case EntityType::berries: name="Quả"; break;
 		case EntityType::gold: name="Vàng"; break;
 		case EntityType::stone: name="Đá"; break;
-		default: if (is_tree(ent->type)) name="Cây"; break;
+		default:
+			if (is_tree(ent->type)) name="Cây";
+			else if (!is_worker(ent->type)) name=entity_info.at((unsigned)ent->type).name.c_str();
+			break;
 		}
 		info = std::string(name) + "   " + std::to_string(ent->stats.hp) + "/" + std::to_string(ent->stats.maxhp);
 		if (host && ent->playerid == player_index() && is_building(ent->type)) {
@@ -222,28 +226,29 @@ void UICache::show_mobile_hud() {
 	if (mobile_panel) key(4,1,bb::back,"Quay lại");
 	switch (mobile_panel) {
 	case bb::build_menu: {
-		info = "Kéo nhà ra đất trống hoặc chạm để chọn";
-		struct Choice { int action; EntityType type; const char *name; };
-		const Choice choices[] = {
-			{bb::house, EntityType::house, "Nhà ở"}, {bb::barracks, EntityType::barracks, "Nhà lính"},
-			{bb::granary, EntityType::granary, "Kho lương"}, {bb::storage, EntityType::storage_pit, "Kho chứa"}
-		};
+		info = "Xây nhà  "+std::to_string(build_page+1)+"/"+std::to_string(build_pages)+"   ·   Kéo hình nhà ra đất trống";
+		if (build_page==3) info+="   ·   Đặt bến ở bờ nước";
 		const ImageSet &icons = e->assets->anim_at(aoe::io::DrsId::gif_building_icons);
 		for (int i=0; i<4; ++i) {
-			const auto &choice = choices[i];
+			if (build_page*4+i>=choice_count) break;
+			const auto &choice = building_choices[build_page*4+i];
+			auto need=build_requirement(choice.type,dev.age,player_index(),e->gv.entities);
+			auto cost=p.init.cost(choice.type);
 			const auto &data = models[(unsigned)choice.type];
 			const auto &icon = e->assets->at(icons.try_at(player_index(), data.icon));
 			float px,py;
 			if (bb::building_preview(px,py) == choice.action) {
 				int tx,ty;
 				const bool hit = tile_at(px,py,tx,ty);
-				const bool enough = p.res.can_afford(p.init.cost(choice.type));
+				const bool enough = need.empty() && p.res.can_afford(cost);
 				const bool ok = hit && enough && !paused && valid_site(choice.type,tx,ty);
-				info = paused ? "Bấm Tiếp tục để xây" : !enough ? "Chưa đủ gỗ" :
+				info = paused ? "Bấm Tiếp tục để xây" : !need.empty() ? need : !enough ? "Chưa đủ tài nguyên" :
 					ok ? "Thả tay để xây  ·  Kéo về thanh dưới để hủy" : "Không thể xây ở đây  ·  Kéo sang ô khác";
 				if (hit) {
 					auto at = e->tilepos(tx+1,ty,left,top,map.h_at(tx,ty));
-					const float hw=e->tw*1.5f, hh=e->th*1.5f;
+					float radius=entity_info.at((unsigned)choice.type).size*.5f;
+					if (radius==int(radius)) at.x-=e->tw*.5f;
+					const float hw=e->tw*radius, hh=e->th*radius;
 					ImVec2 a(at.x-hw,at.y), b(at.x,at.y-hh), c(at.x+hw,at.y), d(at.x,at.y+hh);
 					dl->PushClipRect(ImVec2(0,top_h),ImVec2(W,dock_y),true);
 					dl->AddQuadFilled(a,b,c,d,ok ? IM_COL32(50,220,95,88) : IM_COL32(246,56,40,112));
@@ -266,10 +271,10 @@ void UICache::show_mobile_hud() {
 			float factor = std::min(58*u/icon.bnds.h, (w-8*u)/icon.bnds.w);
 			image(icon, x+(w-icon.bnds.w*factor)/2, y+5*u, factor);
 			centered(x,y+64*u,w,22*u,choice.name,18,ivory);
-			centered(x,y+86*u,w,20*u,std::to_string(p.init.cost(choice.type).wood)+" gỗ",16,
-				p.res.can_afford(p.init.cost(choice.type)) ? gold : IM_COL32(255,138,105,255));
+			centered(x,y+86*u,w,20*u,need.empty() ? price_label(cost) : need,16,
+				need.empty() && p.res.can_afford(cost) ? gold : IM_COL32(255,138,105,255));
 		}
-		key(4,0,bb::clear,"Bỏ chọn");
+		key(4,0,bb::more_buildings,build_page+1==build_pages ? "Trang đầu" : "Nhà khác ›",true);
 		break;
 	}
 	case bb::gather_menu:
@@ -279,7 +284,8 @@ void UICache::show_mobile_hud() {
 		break;
 	case bb::leave_menu:
 		info = "Về màn hình chính sẽ kết thúc trận này";
-		centered(start,row,width,52*u,"Bạn muốn kết thúc trận đấu?",23,ivory);
+		centered(start,row,3*cell,52*u,"Bạn muốn kết thúc trận đấu?",23,ivory);
+		button(bb::music_toggle,start+3*cell,row,cell-7*u,52*u,e->sfx.is_enabled_music() ? "Tắt nhạc" : "Bật nhạc");
 		button(bb::quit,start,dock_y+88*u,4*cell-7*u,52*u,"Kết thúc trận và về menu",true);
 		break;
 	default:
@@ -288,14 +294,22 @@ void UICache::show_mobile_hud() {
 		if (is_building(ent->type)) {
 			key(4,1,bb::idle,"Dân rảnh");
 			const bool town = ent->type == ET::town_center;
-			const bool producer = town || ent->type == ET::barracks;
+			std::vector<ET> recruits;
+			for (int j=int(ET::villager);j<=int(ET::warship);++j)
+				if (producer_for(ET(j))==ent->type) recruits.push_back(ET(j));
+			const bool producer = !recruits.empty();
 			if (ent->is_constructing()) {
 				centered(start,row,4*cell,110*u,"Đang xây dựng",22,gold);
 				break;
 			}
 			if (producer) {
-				ET recruit = town ? ET::villager : ET::melee1;
-				card(0,town ? bb::train_worker : bb::train_soldier,recruit,town ? "Xin dân" : "Xin lính",std::to_string(p.init.cost(recruit).food)+" thực",p.res.can_afford(p.init.cost(recruit)));
+				for (int j=0;j<int(recruits.size());++j) {
+					auto type=recruits[j];
+					auto cost=p.init.cost(type);
+					bool available=dev.age>=unlock_age(type);
+					card(j,bb::recruit+int(type),type,town ? "Xin dân" : type==ET::melee1 ? "Lính chùy" : entity_info.at((unsigned)type).name,
+						available ? price_label(cost) : "Cần đời "+std::to_string(unlock_age(type)),available && p.res.can_afford(cost));
+				}
 				auto q = host ? host->production(ent->ref) : ProductionStatus{};
 				float x=start+2*cell,w=2*cell-8*u;
 				centered(x,row+4*u,w,26*u,"Hàng đợi   "+std::to_string(q.queued)+"/5",18,gold);
@@ -303,10 +317,10 @@ void UICache::show_mobile_hud() {
 				for (unsigned i=0;i<5;++i) {
 					float px=x+(w-slot*5)/2+slot*i;
 					dl->AddRect(ImVec2(px,row+34*u),ImVec2(px+slot-4*u,row+30*u+slot),gold,3*u);
-					if (i<q.queued) portrait(recruit,px+u,row+35*u,slot-6*u,slot-6*u,player_index());
+					if (i<q.queued) portrait(q.units.at(i),px+u,row+35*u,slot-6*u,slot-6*u,player_index());
 				}
 				if (q.queued) {
-					float progress=1.f-float(q.seconds)/entity_info.at((unsigned)recruit).time;
+					float progress=1.f-float(q.seconds)/entity_info.at((unsigned)q.units.front()).time;
 					dl->AddRectFilled(ImVec2(x,row+92*u),ImVec2(x+w,row+99*u),IM_COL32(96,77,55,255));
 					dl->AddRectFilled(ImVec2(x,row+92*u),ImVec2(x+w*progress,row+99*u),IM_COL32(138,198,97,255));
 				}
@@ -322,8 +336,10 @@ void UICache::show_mobile_hud() {
 					dev.seconds ? "Đang nghiên cứu" : maxed ? "Đã tối đa" : cost, !maxed && p.res.can_afford(c));
 				if (gear) centered(start+cell,row,3*cell,110*u,"Lính được thêm 5 máu và 1 công mỗi cấp",18,ivory);
 			} else {
-				portrait(ent->type,start+cell,row+10*u,cell-7*u,82*u,player_index());
-				if (!producer) centered(start+2*cell,row,2*cell,110*u,ent->type==ET::house?"+4 chỗ ở":"Kho lương",19,gold);
+				if (recruits.size()<2) portrait(ent->type,start+cell,row+10*u,cell-7*u,82*u,player_index());
+				if (!producer) centered(start+2*cell,row,2*cell,110*u,ent->type==ET::house ? "+4 chỗ ở" : ent->type==ET::granary ? "Nhận quả và lúa" :
+					ent->type==ET::farm ? "Chọn dân rồi chạm ruộng" : ent->type==ET::market ? "Đã mở ruộng" :
+					ent->type==ET::government ? "Đã mở nhà chính" : entity_info.at((unsigned)ent->type).name,19,gold);
 			}
 			break;
 		}

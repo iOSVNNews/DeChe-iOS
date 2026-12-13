@@ -108,26 +108,21 @@ Slp DRS::open_slp(DrsId k) {
 			e.right_space = le16toh(e.right_space);
 		}
 
-		// read cmd
-		// since the size is not specified, we will have to guess
-		// assume that the next outline_table_offset or cmd_table_offset ends it
-		// as it's not possible to have overlapping frame info
-		uint32_t size = 2u * f.width * f.height;
-
-		auto it_edge_next = std::lower_bound(edge_offset.begin(), edge_offset.end(), f.outline_table_offset + 1);
-		if (it_edge_next != edge_offset.end())
-			size = std::min(size, *it_edge_next);
-
-		auto it_cmd_next = std::lower_bound(cmd_offset.begin(), cmd_offset.end(), f.cmd_table_offset + 1);
-		if (it_cmd_next != cmd_offset.end())
-			size = std::min(size, *it_cmd_next);
-
-		off_t g = start + f.cmd_table_offset + 4 * f.height;
-		cf.try_seek(g, SEEK_SET);
-		size = std::min<unsigned>(size, (unsigned)(end - g));
-
-		sf.cmd.resize(size);
-		cf.read(sf.cmd.data(), size);
+		// Even a one-pixel frame needs a run, color byte and end marker.
+		// Read the row table instead of estimating the size from pixel count.
+		uint32_t first=f.cmd_table_offset+4u*f.height;
+		uint32_t last=item.size;
+		for (const auto *offsets : {&edge_offset,&cmd_offset}) {
+			auto next=std::lower_bound(offsets->begin(),offsets->end(),first);
+			if (next!=offsets->end()) last=std::min(last,*next);
+		}
+		if (first>last || start+last>end) throw std::runtime_error("Invalid SLP frame bounds");
+		cf.seek(start+f.cmd_table_offset,SEEK_SET);
+		sf.row_offsets.resize(f.height);
+		cf.read(sf.row_offsets.data(),f.height);
+		for (auto &row : sf.row_offsets) row=le32toh(row)-first;
+		sf.cmd.resize(last-first);
+		cf.read(sf.cmd.data(),sf.cmd.size());
 	}
 
 	return slp;

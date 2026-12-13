@@ -57,7 +57,9 @@ void hud_rects(int tx, int ty, int tw, int th, int bx, int by, int bw, int bh);
 enum Action {
 	idle = 1, home, army, clear, pause, quit, center_camera, train_worker, train_soldier,
 	house, barracks, wood, food, gold, stone, granary, storage, advance, equip,
-	box_workers, build_menu, gather_menu, overview, leave_menu, back, find_barracks, more_units, portrait = 100
+	box_workers, build_menu, gather_menu, overview, leave_menu, back, find_barracks, more_units, more_buildings, music_toggle,
+	market, farm, range, stable, temple, academy, siege, government, dock, tower, wall, extra_center, wonder,
+	recruit = 50, portrait = 100
 };
 int take_action();
 // Report whether an action could be carried out (7 is retried for a while).

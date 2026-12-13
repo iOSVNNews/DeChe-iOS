@@ -86,6 +86,7 @@ struct TrainQueue final {
 
 struct ProductionStatus {
 	unsigned queued = 0, seconds = 0;
+	std::deque<EntityType> units;
 };
 
 class IServer;

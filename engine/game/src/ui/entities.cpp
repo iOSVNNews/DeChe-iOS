@@ -89,6 +89,7 @@ void UICache::load_entities() {
 			uint8_t h = e->gv.t.h_at(x, y);
 
 			ImVec2 tpos(e->tilepos(ent.x + 1, ent.y, left, top, h));
+			if (int(entity_info.at((unsigned)ent.type).size)%2==0) tpos.x-=e->tw*.5f;
 			float x0, y0;
 
 			if (ent.state == EntityState::constructing) {

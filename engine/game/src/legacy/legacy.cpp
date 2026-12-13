@@ -75,6 +75,7 @@ bool Image::load(const SDL_Palette *pal, const Slp &slp, unsigned index, unsigne
 			continue;
 		}
 
+		cmdpos=frame.row_offsets.at(y);
 		int line_size = frame.w - e.left_space - e.right_space;
 
 		if (line_size < frame.w)
@@ -82,9 +83,8 @@ bool Image::load(const SDL_Palette *pal, const Slp &slp, unsigned index, unsigne
 
 		mask.emplace_back(e.left_space, e.left_space + line_size);
 
-		// fill row with garbage so any funny bytes will be visible immediately
-		for (int x = e.left_space, w = x + line_size, p = surface->pitch; x < w; ++x)
-			pixels[y * p + x] = rand();
+		if (e.left_space<0 || e.right_space<0 || line_size<0 || cmdpos>=cmd.size())
+			throw std::runtime_error("Invalid SLP row "+std::to_string((unsigned)id));
 
 		for (int i = e.left_space, x = i, w = x + line_size, p = surface->pitch; i <= w; ++i, ++cmdpos) {
 			unsigned char bc = cmd.at(cmdpos);

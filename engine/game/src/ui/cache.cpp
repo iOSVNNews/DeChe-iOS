@@ -4,6 +4,7 @@
 #include "../engine.hpp"
 #ifdef BB_IOS
 #include "bb_ios.h"
+#include "mobile-choices.hpp"
 #endif
 
 namespace aoe {
@@ -104,7 +105,7 @@ void UICache::select_at(float mx, float my, bool select_area) {
 			float radius = 29.f * ImGui::GetIO().DisplaySize.y / 600.f;
 			float best = radius * radius;
 			const Entity *nearest = nullptr;
-			if (direct && direct->playerid == player_index() && (is_worker(direct->type) || direct->type == EntityType::melee1)) {
+			if (direct && direct->playerid == player_index() && (is_worker(direct->type) || is_soldier(direct->type) || is_boat(direct->type))) {
 				nearest = direct;
 			} else if (!direct || (selected.empty() && direct->playerid != player_index())) {
 				for (const auto &v : entities) {
@@ -113,7 +114,7 @@ void UICache::select_at(float mx, float my, bool select_area) {
 					if (d >= best) continue;
 					const Entity *unit = e->gv.try_get(v.ref);
 					if (!unit || !unit->is_alive() || unit->playerid != player_index() ||
-					    (!is_worker(unit->type) && unit->type != EntityType::melee1)) continue;
+					    (!is_worker(unit->type) && !is_soldier(unit->type) && !is_boat(unit->type))) continue;
 					best = d;
 					nearest = unit;
 				}
@@ -130,6 +131,12 @@ void UICache::select_at(float mx, float my, bool select_area) {
 			for (IdPoolRef r : this->selected) {
 				Entity *se = e->gv.try_get(r);
 				if (se && se->playerid == player_index() && !is_building(se->type) && !is_resource(se->type)) { own_units_selected = true; break; }
+			}
+			if (own_unit_hit && he->type==EntityType::farm) {
+				for (IdPoolRef r : selected) {
+					auto *u=e->gv.try_get(r);
+					if (u && is_worker(u->type)) own_unit_hit=false;
+				}
 			}
 			if (own_units_selected && !own_unit_hit) {
 				command_at(mx, my);
@@ -250,6 +257,17 @@ bool UICache::bb_action(int action) {
 		portrait_start = 0;
 		return true;
 	}
+	if (action==bb::music_toggle) {
+		e->sfx.set_enable_music(!e->sfx.is_enabled_music());
+		return true;
+	}
+	if (action==bb::more_buildings) {
+		place_type=-1;
+		feedback.clear();
+		build_page=(build_page+1)%build_pages;
+		return true;
+	}
+	if (action==bb::build_menu) build_page=0;
 	if (action == bb::more_units) { portrait_start += 5; return true; }
 	portrait_start = 0;
 	if (action == bb::clear) {
@@ -280,7 +298,7 @@ bool UICache::bb_action(int action) {
 		for (const Entity &u : all) {
 			if (!mine(u)) continue;
 			if (action == bb::idle ? is_worker(u.type) && u.state == EntityState::alive :
-			    action == bb::army ? u.type == EntityType::melee1 :
+			    action == bb::army ? is_soldier(u.type) :
 			    action == bb::find_barracks ? u.type == EntityType::barracks && !u.is_constructing() : u.type == EntityType::town_center)
 				pick.push_back(u.ref);
 		}
@@ -299,9 +317,11 @@ bool UICache::bb_action(int action) {
 	const Resources &res = e->gv.players[player_index()].res;
 	if (e->cv.gameover) return notify("Trận đấu đã kết thúc");
 	if (!e->client->is_running()) return notify("Bấm Tiếp tục để ra lệnh");
-	if (action == bb::train_worker || action == bb::train_soldier || action == bb::advance || action == bb::equip) {
+	bool extra=action>=bb::recruit && action<bb::recruit+int(EntityType::max);
+	if (extra || action == bb::train_worker || action == bb::train_soldier || action == bb::advance || action == bb::equip) {
 		bool soldier = action == bb::train_soldier;
-		EntityType producer = soldier ? EntityType::barracks :
+		EntityType train=extra ? EntityType(action-bb::recruit) : soldier ? EntityType::melee1 : EntityType::villager;
+		EntityType producer = extra ? producer_for(train) : soldier ? EntityType::barracks :
 			action == bb::equip ? EntityType::storage_pit : EntityType::town_center;
 		const Entity *b = selected.size() == 1 ? e->gv.try_get(selected.front()) : nullptr;
 		if (!b || !mine(*b) || b->type != producer || b->is_constructing())
@@ -317,12 +337,12 @@ bool UICache::bb_action(int action) {
 			server->research(e->cv.me, b->ref, gear);
 			return notify(gear ? "Đã yêu cầu nâng trang bị" : "Đã yêu cầu lên đời", true);
 		}
-		EntityType train = soldier ? EntityType::melee1 : EntityType::villager;
-		if (!res.can_afford(e->gv.players[player_index()].init.cost(train))) return notify("Chưa đủ thực");
+		if (server && server->development(player_index()).age<unlock_age(train)) return notify("Chưa đủ đời");
+		if (!res.can_afford(e->gv.players[player_index()].init.cost(train))) return notify("Chưa đủ tài nguyên");
 		if (server && server->production(b->ref).queued >= 5) return notify("Hàng đợi đã đầy");
 		e->client->entity_train(b->ref, train);
 		selected = {b->ref};
-		return notify(soldier ? "Đã gửi lệnh luyện lính" : "Đã gửi lệnh xin dân", true);
+		return notify((soldier || extra) ? "Đã gửi lệnh luyện lính" : "Đã gửi lệnh xin dân", true);
 	}
 	std::vector<IdPoolRef> workers;
 	for (IdPoolRef ref : selected) {
@@ -331,11 +351,14 @@ bool UICache::bb_action(int action) {
 	}
 	if (workers.empty()) return notify("Hãy chọn dân trước");
 	selected = workers;
-	if (action == bb::house || action == bb::barracks || action == bb::granary || action == bb::storage) {
-		EntityType type = action == bb::house ? EntityType::house : action == bb::barracks ? EntityType::barracks :
-			action == bb::granary ? EntityType::granary : EntityType::storage_pit;
-		mobile_panel = bb::build_menu;
-		if (!res.can_afford(e->gv.players[player_index()].init.cost(type))) return notify("Chưa đủ gỗ để xây");
+	for (const auto &choice : building_choices) if (choice.action==action) {
+		EntityType type=choice.type;
+		mobile_panel=bb::build_menu;
+		auto *host=dynamic_cast<Server *>(e->server.get());
+		unsigned age=host ? host->development(player_index()).age : 1u;
+		auto need=build_requirement(type,age,player_index(),all);
+		if (!need.empty()) return notify(need.c_str());
+		if (!res.can_afford(e->gv.players[player_index()].init.cost(type))) return notify("Chưa đủ tài nguyên để xây");
 		place_type = (int)type;
 		return true;
 	}
@@ -386,7 +409,7 @@ bool UICache::valid_site(EntityType type, int tx, int ty) {
 #endif
 	const EntityInfo &bi = entity_info.at((unsigned)type);
 	int s = (int)bi.size;
-	int x0 = tx - s / 2, y0 = ty - s / 2, x1 = tx + s / 2 + 1, y1 = ty + s / 2 + 1;
+	int x0 = tx - s / 2, y0 = ty - s / 2, x1 = x0 + s, y1 = y0 + s;
 	bool ok = x0 >= 1 && y0 >= 1 && x1 < (int)e->gv.t.w && y1 < (int)e->gv.t.h;
 
 	for (int yy = y0; ok && yy < y1; ++yy)
@@ -403,7 +426,7 @@ bool UICache::valid_site(EntityType type, int tx, int ty) {
 			ok = false;
 		if (is_building(o.type)) {
 			int os = (int)entity_info.at((unsigned)o.type).size;
-			int ox0 = (int)o.x - os / 2, oy0 = (int)o.y - os / 2, ox1 = (int)o.x + os / 2 + 1, oy1 = (int)o.y + os / 2 + 1;
+			int ox0 = (int)o.x - os / 2, oy0 = (int)o.y - os / 2, ox1 = ox0 + os, oy1 = oy0 + os;
 			if (x0 < ox1 && ox0 < x1 && y0 < oy1 && oy0 < y1)
 				ok = false;
 		}

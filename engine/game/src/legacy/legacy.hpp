@@ -328,6 +328,7 @@ struct SlpFrame final {
 	int w, h;
 	int hotspot_x, hotspot_y;
 	std::vector<SlpFrameRowEdge> frameEdges;
+	std::vector<uint32_t> row_offsets;
 	std::vector<uint8_t> cmd;
 };
 

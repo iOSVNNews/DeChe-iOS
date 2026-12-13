@@ -97,6 +97,10 @@ public:
 		if (eng->gv.t.w != eng->cfg.map_tiles() || eng->gv.players.size() != eng->cfg.opponents + 2u)
 			throw std::runtime_error("Match configuration did not reach the client");
 	}
+	static void checkPage(unsigned page) {
+		if (eng->ui.mobile_panel!=bb::build_menu || eng->ui.build_page!=page)
+			throw std::runtime_error("Construction page did not change");
+	}
 	static void checkWorkers() {
 		const auto &group = eng->ui.selected;
 		if (group.size() != 3) throw std::runtime_error("Touch rectangle expected three villagers, got " + std::to_string(group.size()));
@@ -252,7 +256,14 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			screenshot(wide ? "workers.png" : "workers-tablet.png");
 			tap(.55f,.93f);
 		}
-		if (game_frames == 76) {
+		if (game_frames>=76 && game_frames<96 && (game_frames-76)%4==0) {
+			unsigned page=(game_frames-76)/4;
+			aoe::ui::MobileSmoke::checkPage(page);
+			if (wide) screenshot(("construction-"+std::to_string(page+1)+".png").c_str());
+			tap(.89f,.84f);
+		}
+		if (game_frames == 96) {
+			aoe::ui::MobileSmoke::checkPage(0);
 			screenshot(wide ? "build.png" : "build-tablet.png");
 			if (wide) tap(.235f,.88f);
 			else {
@@ -262,22 +273,22 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			}
 		}
 		static ImVec2 drop;
-		if (!wide && game_frames == 79) {
+		if (!wide && game_frames == 99) {
 			aoe::ui::MobileSmoke::checkDrag(false);
 			screenshot("drag-blocked.png");
 			finger(SDL_FINGERUP,.265f,.88f); // return to toolbar to cancel
 		}
-		if (!wide && game_frames == 82) {
+		if (!wide && game_frames == 102) {
 			drop = aoe::ui::MobileSmoke::buildSite(false);
 			finger(SDL_FINGERDOWN,.265f,.88f);
 			finger(SDL_FINGERMOTION,drop.x,drop.y+.07f);
 		}
-		if (!wide && game_frames == 85) {
+		if (!wide && game_frames == 105) {
 			aoe::ui::MobileSmoke::checkDrag(true);
 			screenshot("drag-valid.png");
 			finger(SDL_FINGERUP,drop.x,drop.y+.07f);
 		}
-		if (wide && game_frames == 81) {
+		if (wide && game_frames == 101) {
 			auto site = aoe::ui::MobileSmoke::buildSite();
 			tap(site.x,site.y);
 		}
