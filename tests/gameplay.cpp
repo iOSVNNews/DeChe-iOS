@@ -834,6 +834,35 @@ public:
 		objw.update_objectives();
 		require(objw.gameover && objServer.winner == 1, "Artifact countdown ends in victory");
 
+		// Captured objectives are not attackable. An otherwise defeated player
+		// cannot hold a skirmish open with a partial set of relics forever.
+		auto checkRelics = [&](MatchMode mode, unsigned map, bool building, bool monopoly) {
+			TestServer host;
+			World match(mode);
+			setup(match, host);
+			match.map_mode = map;
+			match.add_unit(ET::villager, 1, 5, 5);
+			if (building) match.add_building(ET::house, 2, 30, 30);
+			auto relic = match.add_objective(ET::artifact, 2, 12, 12);
+			if (!monopoly) match.add_objective(ET::ruins, 0, 20, 20);
+			match.update_objectives();
+			match.tick_players();
+			if (mode == MatchMode::Offline && map != 2 && !building && !monopoly) {
+				require(match.gameover && host.winner == 1 && match.entities.at(relic).playerid == Player::gaia,
+				        "A lone partial relic holding cannot prevent conquest");
+			} else {
+				require(!match.gameover && match.entities.at(relic).playerid == 2,
+				        "Preserve live players, artifact countdowns, campaigns and online ownership");
+				if (monopoly) require(match.objective_ticks == 200, "Keep the all-relic victory timer");
+			}
+		};
+		checkRelics(MatchMode::Offline, 0, false, false);
+		checkRelics(MatchMode::Offline, 1, false, false);
+		checkRelics(MatchMode::Offline, 1, true, false);
+		checkRelics(MatchMode::Offline, 1, false, true);
+		checkRelics(MatchMode::Offline, 2, false, false);
+		checkRelics(MatchMode::Online, 1, false, false);
+
 		Server srv;
 		srv.w.s = &srv;
 		setup(srv.w, srv);

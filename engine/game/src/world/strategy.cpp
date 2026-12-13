@@ -99,6 +99,8 @@ void World::update_objectives() {
 	bool mixed_obj = false;
 	unsigned wonder_t = 0;
 	bool mixed_wonder = false;
+	const bool skirmish = match_mode == MatchMode::Offline && (map_mode == 0 || map_mode == 1);
+	bool has_pieces[MAX_PLAYERS]{};
 	for (auto &kv : entities) {
 		Entity &e = kv.second;
 		if (!e.is_alive()) continue;
@@ -107,7 +109,10 @@ void World::update_objectives() {
 			if (!wonder_t) wonder_t = tm;
 			else if (wonder_t != tm) mixed_wonder = true;
 		}
-		if (!is_objective(e.type)) continue;
+		if (!is_objective(e.type)) {
+			if (skirmish && e.playerid < MAX_PLAYERS && !is_resource(e.type)) has_pieces[e.playerid] = true;
+			continue;
+		}
 		unsigned cap_pid = 0;
 		bool contested = false;
 		for (const auto &ukv : entities) {
@@ -132,6 +137,19 @@ void World::update_objectives() {
 			else if (owner_team != tm) mixed_obj = true;
 		} else {
 			mixed_obj = true;
+		}
+	}
+	// A captured relic alone cannot act or be attacked. Release it when its
+	// owner is otherwise eliminated, but never interrupt an all-relic victory.
+	if (skirmish && mixed_obj && owner_team) {
+		for (auto &kv : entities) {
+			Entity &e = kv.second;
+			if (!is_objective(e.type) || !e.is_alive() || e.playerid == Player::gaia ||
+			    e.playerid >= MAX_PLAYERS || has_pieces[e.playerid]) continue;
+			players[e.playerid].lost_entity(e.ref, false);
+			e.playerid = Player::gaia;
+			players[Player::gaia].new_entity(e);
+			dirty_entities.emplace(e.ref);
 		}
 	}
 	if (wonder_t && !mixed_wonder && players.size() > first_player_idx + 1u) {
