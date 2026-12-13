@@ -6,6 +6,7 @@
 
 #include "../net/net.hpp"
 
+#include <iosfwd>
 #include <mutex>
 #include <deque>
 #include <vector>
@@ -131,6 +132,7 @@ class World final {
 	Terrain::CampaignData campaign_data;
 	bool campaign_loaded = false;
 	bool campaign_has_enemies = false;
+	bool read_save(std::istream &in, bool importing);
 	std::string game_root, load_path, campaign_briefing;
 	int quick_civ = -1;
 	unsigned ai_level = 1, map_index = 0, map_mode = 0, random_map = 3;
@@ -157,6 +159,7 @@ public:
 	std::string apply_cheat(unsigned pid, const std::string &raw);
 	bool save_game(const std::string &path);
 	bool load_game(const std::string &path);
+	static bool valid_offline_save(const std::string &bytes);
 	static SaveSlotSummary peek_save(const std::string &path, MatchMode mode = MatchMode::Offline);
 	void update_fog();
 

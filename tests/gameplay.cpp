@@ -3,6 +3,7 @@
 #include "../engine/game/src/world/pc_random_maps.hpp"
 #include "../engine/game/src/world/techtree.hpp"
 #include "bb_ios.h"
+#include "bb_save_files.hpp"
 
 #define MINIZ_HEADER_FILE_ONLY
 #include <miniz.c>
@@ -545,6 +546,103 @@ public:
 				        find(w,ET::big_momma,1).x==32 && find(w,ET::photon_man,1).x==33,
 				        "Both v4 layouts preserve the original unit IDs");
 			}
+		}
+		// Work only in a fresh sandbox; never touch existing Documents slots.
+		{
+			namespace fs = std::filesystem;
+			using bb::ImportedSave;
+			using bb::SaveResult;
+			using bb::SaveTarget;
+			const auto original = fs::current_path();
+			const auto fixture_dir = fs::absolute(fixtures);
+			auto tmp = (fs::temp_directory_path() / "deche-slots-XXXXXX").string();
+			require(bb::documents().empty() && ::mkdtemp(tmp.data()), "Create private save test directory");
+			struct Cleanup {
+				fs::path original, tmp;
+				~Cleanup() { fs::current_path(original); fs::remove_all(tmp); }
+			} cleanup{original, tmp};
+			fs::current_path(tmp);
+			auto contents = [](const fs::path &file) {
+				std::ifstream in(file, std::ios::binary);
+				return std::string(std::istreambuf_iterator<char>(in), {});
+			};
+			auto write = [](const fs::path &file, const std::string &data) {
+				std::ofstream out(file, std::ios::binary);
+				out.write(data.data(), data.size());
+				require(bool(out), "Prepare test file");
+			};
+			const auto old = contents(fixture_dir/"v80.deche"), recent = contents(fixture_dir/"v92.deche");
+			write("old.deche", old);
+			write("recent.DECHE", recent);
+			auto v80 = ImportedSave::read("old.deche"), v92 = ImportedSave::read("recent.DECHE");
+			require(v80.result == SaveResult::ready && v92.result == SaveResult::ready &&
+			        ImportedSave::read((fixture_dir/"v3.deche").string()).result == SaveResult::ready,
+			        "Import fully validates both offline v4 layouts and legacy v3");
+			require(!bb::has_save_game() && ImportedSave{}.install(SaveTarget(1)) == SaveResult::invalid,
+			        "Picking or cancelling does not install a save");
+			for (auto data : {recent.substr(0, 512), recent.substr(0, recent.size()-1), recent + "extra"}) {
+				write("broken.deche", data);
+				auto broken = ImportedSave::read("broken.deche");
+				require(broken.result == SaveResult::invalid && broken.install(SaveTarget(1)) == SaveResult::invalid,
+				        "Valid header alone cannot import a damaged file");
+			}
+			write("large.deche", "");
+			fs::resize_file("large.deche", ImportedSave::max_size+1);
+			require(ImportedSave::read("large.deche").result == SaveResult::too_large &&
+			        ImportedSave::read("other.zip").result == SaveResult::invalid && !bb::has_save_game(),
+			        "Import rejects oversized and non-save files before writing a slot");
+			TestServer server;
+			World sample;
+			setup(sample, server);
+			auto validate = [&] {
+				require(sample.save_game("sample.deche"), "Write synthetic import fixture");
+				return ImportedSave::read("sample.deche").result;
+			};
+			require(validate() == SaveResult::ready, "Import a fresh offline match");
+			sample.scn.age = -1;
+			require(validate() == SaveResult::invalid, "Reject invalid starting age");
+			sample.scn.age = 1;
+			sample.players[1].development.age = 5;
+			require(validate() == SaveResult::invalid, "Reject invalid player age");
+			sample.players[1].development.age = 1;
+			sample.t.players = 0;
+			require(validate() == SaveResult::invalid, "Reject inconsistent terrain player count");
+			sample.t.players = unsigned(sample.scn.players.size());
+			sample.players.pop_back();
+			require(validate() == SaveResult::invalid, "Reject inconsistent saved player count");
+			World online(MatchMode::Online);
+			setup(online, server);
+			const auto network = bb::online_save_game_path(1);
+			require(online.save_game(network) && ImportedSave::read(network).result == SaveResult::online,
+			        "Online match files cannot be imported as offline");
+			const auto net_bytes = contents(network);
+			write("savegame_1.deche", net_bytes);
+			require(v80.install(SaveTarget(1), true)==SaveResult::online &&
+			        SaveTarget(1).remove(true)==SaveResult::online && contents("savegame_1.deche")==net_bytes,
+			        "A misplaced online file is neither overwritten nor deleted");
+			fs::remove("savegame_1.deche");
+			const SaveTarget empty(1);
+			for (int i=1; i<=bb::max_save_slots; ++i)
+				require(v80.install(SaveTarget(i)) == SaveResult::imported && contents(bb::save_game_path(i)) == old,
+				        "Install only into a selected empty slot");
+			require(v92.install(empty)==SaveResult::changed && v92.install(SaveTarget(0),true)==SaveResult::changed &&
+			        v92.install(SaveTarget(13),true)==SaveResult::changed, "No stale or invalid slot overwrite");
+			SaveTarget last(12);
+			require(v92.install(last)==SaveResult::confirm && contents(bb::save_game_path(12))==old,
+			        "All twelve slots occupied: no silent overwrite");
+			require(v92.install(last,true)==SaveResult::imported && contents(bb::save_game_path(12))==recent &&
+			        contents(bb::save_game_path(11))==old && last.remove(true)==SaveResult::changed,
+			        "Explicit overwrite is atomic and stale confirmations are ignored");
+			auto same = ImportedSave::read(bb::save_game_path(12));
+			require(same.install(SaveTarget(12),true)==SaveResult::same_file, "Never replace the chosen source");
+			const SaveTarget fresh(12);
+			require(fresh.remove(false)==SaveResult::confirm && bb::has_save_game(12) &&
+			        fresh.remove(true)==SaveResult::deleted && !bb::has_save_game(12),
+			        "Deleting a slot requires a separate confirmation");
+			write("savegame-12.deche", old);
+			require(v92.install(SaveTarget(12))==SaveResult::confirm && contents("savegame-12.deche")==old &&
+			        contents(network)==net_bytes && contents("old.deche")==old && contents("recent.DECHE")==recent,
+			        "Legacy occupied slots, source files and online saves remain intact");
 		}
 		// Fog of war, 10 PC random maps, and binary Save/Load round-trip.
 		World fow;

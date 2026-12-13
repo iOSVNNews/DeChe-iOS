@@ -60,6 +60,22 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Đế Chế cần quyền Mạng cục bộ để tạo phòng và kết nối chơi cùng bạn bè qua Wi-Fi / LAN.</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.iosvn.deche.save</string>
+			<key>UTTypeDescription</key>
+			<string>Đế Chế saved match</string>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array><string>deche</string></array>
+			</dict>
+		</dict>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

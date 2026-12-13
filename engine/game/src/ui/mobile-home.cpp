@@ -3,6 +3,8 @@
 #include "../engine.hpp"
 #include "../world/pc_random_maps.hpp"
 #include "bb_ios.h"
+#include "bb_save_files.hpp"
+#include <optional>
 #include <algorithm>
 #include <cstdint>
 
@@ -20,6 +22,51 @@ constexpr ImU32 mint = IM_COL32(180, 241, 218, 255);
 constexpr ImU32 selected = IM_COL32(40, 84, 76, 255);
 constexpr ImU32 field = IM_COL32(52, 51, 51, 255);
 constexpr ImU32 clear = IM_COL32(0, 0, 0, 0);
+
+struct OfflineSaveMenu {
+	bb::ImportedSave pending;
+	std::optional<bb::SaveTarget> target;
+	std::string target_label;
+	bb::SaveResult status = bb::SaveResult::cancelled;
+	unsigned request = 0;
+	bool reading = false;
+
+	void cancel() {
+		++request; // Ignore a late iCloud response after cancellation.
+		reading = false;
+		pending = {};
+		target.reset();
+		status = bb::SaveResult::cancelled;
+	}
+	void pick() {
+		cancel();
+		reading = true;
+		bb::choose_offline_save([this, id = request](bb::ImportedSave file) {
+			if (id != request) return;
+			reading = false;
+			status = file.result;
+			pending = std::move(file);
+		});
+	}
+	bool importing() const { return pending.result == bb::SaveResult::ready; }
+	const char *notice() const {
+		using Result = bb::SaveResult;
+		if (reading) return tr("Đang đọc bản lưu…");
+		switch (status) {
+		case Result::ready: return tr("Chọn ô đích để nhập bản lưu");
+		case Result::imported: return tr("Đã nhập bản lưu. Chọn ô để chơi tiếp.");
+		case Result::deleted: return tr("Đã xóa bản lưu.");
+		case Result::invalid: return tr("Tệp .deche không hợp lệ hoặc bị thiếu dữ liệu.");
+		case Result::online: return tr("Không thể dùng bản lưu online ở đây.");
+		case Result::too_large: return tr("Tệp vượt quá 16 MB.");
+		case Result::read_error: return tr("Không đọc được tệp. Hãy chọn lại.");
+		case Result::write_error: return tr("Không thể cập nhật ô lưu. Hãy thử lại.");
+		case Result::same_file: return tr("Đây là tệp gốc. Hãy chọn ô khác.");
+		case Result::changed: return tr("Ô lưu đã thay đổi. Hãy chọn lại.");
+		default: return tr("CHỌN Ô LƯU ĐỂ CHƠI TIẾP (12 Ô LƯU)");
+		}
+	}
+};
 
 struct SettingsPanel {
 	float u;
@@ -210,8 +257,10 @@ void Engine::show_mobile_home() {
 		for (int s = 1; s <= bb::max_save_slots; ++s) if (bb::has_save_game(s)) ++save_count;
 	}
 	bool has_save = save_count != 0;
-	std::string save_tag = has_save ? (std::to_string(std::max(1, save_count)) + tr("/12 ô")) : tr("Chưa lưu");
-	if (menu_button("##continue", tr("TIẾP TỤC TRẬN"), 1, false, assets_good && !busy && has_save, save_tag.c_str())) {
+	static OfflineSaveMenu saves;
+	std::string save_tag = has_save ? (std::to_string(save_count) + tr("/12 ô")) : tr("Nhập .deche");
+	if (menu_button("##continue", tr("TIẾP TỤC TRẬN"), 1, false, assets_good && !busy && !in_lobby, save_tag.c_str())) {
+		saves.cancel();
 		sfx.play_sfx(SfxId::ui_click);
 		ImGui::OpenPopup(tr("Chọn ô lưu trận##home"));
 	}
@@ -682,11 +731,19 @@ void Engine::show_mobile_home() {
 	ImGui::SetNextWindowSize(ImVec2(std::min(760 * u, W - 40), 0));
 	ImGui::PushFont(fnt.copper.fnt);
 	if (ImGui::BeginPopupModal(tr("Chọn ô lưu trận##home"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
-		ImGui::TextColored(ImVec4(0.88f, 0.75f, 0.48f, 1.0f), tr("CHỌN Ô LƯU ĐỂ CHƠI TIẾP (12 Ô LƯU)"));
+		using Result = bb::SaveResult;
+		const SettingsPanel list{u, font};
+		const float width = ImGui::GetContentRegionAvail().x;
+		const float spacing = ImGui::GetStyle().ItemSpacing.x;
+		const bool importing = saves.importing();
+		list.label(saves.notice(), ImGui::GetCursorScreenPos(), width, 20*u, 17, amber, true);
+		ImGui::Dummy({width, 20*u});
 		ImGui::Separator();
 		for (int s = 1; s <= bb::max_save_slots; ++s) {
 			ImGui::PushID(s);
-			auto meta = World::peek_save(bb::save_game_path(s, true));
+			const auto meta = World::peek_save(bb::save_game_path(s, true));
+			const bool occupied = bb::has_save_game(s);
+			std::string label;
 			if (meta.exists) {
 				const char *mtitle = meta.map_mode == 1
 					? tr(pc_random_maps[meta.random_map % pc_random_map_count].title)
@@ -694,21 +751,77 @@ void Engine::show_mobile_home() {
 				std::string cname = !old_lang.civ_names.empty() ? old_lang.civ_names[unsigned(meta.civ) % old_lang.civ_names.size()] : "";
 				char lbl[192];
 				snprintf(lbl, sizeof lbl, tr("Ô #%2d  ·  %s (%ux%u)  ·  %s  ·  %u người"), s, mtitle, meta.width, meta.height, cname.c_str(), meta.player_count);
-				if (ImGui::Button(lbl, ImVec2(540 * u, 32 * u))) {
-					sfx.play_sfx(SfxId::ui_click);
-					ImGui::CloseCurrentPopup();
-					bb_load_game(s);
-				}
-				ImGui::SameLine();
-				if (ImGui::Button(tr("Xóa"), ImVec2(80 * u, 32 * u))) bb::delete_save_game(s);
+				label = lbl;
 			} else {
-				ImGui::BeginDisabled(true);
-				ImGui::Button((std::string(tr("Ô #")) + std::to_string(s) + (bb::has_save_game(s) ? tr("  ·  [Không đọc được]") : tr("  ·  [Trống]"))).c_str(), ImVec2(-1, 32 * u));
-				ImGui::EndDisabled();
+				label = std::string(tr("Ô #")) + std::to_string(s) +
+				        (occupied ? tr("  ·  [Không đọc được]") : tr("  ·  [Trống]"));
+			}
+			const bool deletable = occupied && !importing && !saves.reading;
+			ImGui::BeginDisabled(saves.reading || (!importing && !meta.exists));
+			const bool tap = list.button("##slot", label.c_str(), width - (deletable ? 94*u + spacing : 0),
+			                             32*u, importing && !occupied ? selected : field);
+			ImGui::EndDisabled();
+			if (tap && importing) {
+				bb::SaveTarget slot(s);
+				saves.status = saves.pending.install(slot);
+				if (saves.status == Result::confirm) {
+					saves.target = slot;
+					saves.target_label = label;
+				} else if (saves.status == Result::imported) saves.pending = {};
+			} else if (tap) {
+				sfx.play_sfx(SfxId::ui_click);
+				ImGui::CloseCurrentPopup();
+				bb_load_game(s);
+			}
+			if (deletable) {
+				ImGui::SameLine();
+				if (list.button("##delete", tr("Xóa"), 94*u, 32*u, field, amber)) {
+					saves.target.emplace(s);
+					saves.target_label = label;
+				}
 			}
 			ImGui::PopID();
 		}
-		if (ImGui::Button(tr("Đóng"), ImVec2(-1, 44 * u))) ImGui::CloseCurrentPopup();
+		const float half = (width - spacing) / 2;
+		if (importing || saves.reading) {
+			if (list.button("##cancel-import", tr("Hủy nhập"), half, 44*u)) saves.cancel();
+		} else if (list.button("##import", tr("Nhập .deche"), half, 44*u, selected, mint)) saves.pick();
+		ImGui::SameLine();
+		if (list.button("##close", tr("Đóng"), half, 44*u)) {
+			saves.cancel();
+			ImGui::CloseCurrentPopup();
+		}
+		if (saves.target) {
+			constexpr auto dialog = "###deche-confirm-offline-slot";
+			ImGui::OpenPopup(dialog);
+			ImGui::SetNextWindowPos(ImVec2(origin.x+W/2, origin.y+H/2), ImGuiCond_Always, ImVec2(.5f,.5f));
+			ImGui::SetNextWindowSize(ImVec2(std::min(W-60*u, 600*u), 0));
+			if (ImGui::BeginPopupModal(dialog, nullptr, ImGuiWindowFlags_AlwaysAutoResize |
+			                           ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings)) {
+				const float w = ImGui::GetContentRegionAvail().x;
+				auto line = [&](const char *label, ImU32 color) {
+					list.label(label, ImGui::GetCursorScreenPos(), w, 34*u, 19, color);
+					ImGui::Dummy({w, 34*u});
+				};
+				line(importing ? tr("Ghi đè bản lưu này?") : tr("Xóa bản lưu này?"), amber);
+				line(saves.target_label.c_str(), ivory);
+				line(tr("Không thể hoàn tác."), muted);
+				const float button = (w - spacing) / 2;
+				if (list.button("##keep", tr("Hủy"), button, 44*u)) {
+					saves.target.reset();
+					saves.status = importing ? Result::ready : Result::cancelled;
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::SameLine();
+				if (list.button("##confirm", importing ? tr("Ghi đè") : tr("Xóa"), button, 44*u, IM_COL32(124,48,40,255))) {
+					saves.status = importing ? saves.pending.install(*saves.target, true) : saves.target->remove(true);
+					if (saves.status == Result::imported) saves.pending = {};
+					saves.target.reset();
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::EndPopup();
+			}
+		}
 		ImGui::EndPopup();
 	}
 	// Keep the art visible around a fixed shell. Only the active page scrolls.

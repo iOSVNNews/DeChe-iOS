@@ -22,6 +22,8 @@ Nếu đang dùng bản cũ, **sao lưu file trận trước khi cập nhật**.
 - **Bản đồ và đội:** Chọn **Random** để đổi địa hình và khu vực xuất phát mỗi trận. Với 3 đối thủ, chọn **Chia đội → Tùy chỉnh** rồi xếp **1, 1, 2, 2** để chơi 2 đấu 2. Có 10 kiểu Random và kích thước từ 72 đến 250 ô mỗi cạnh.
 - **Chọn ngôn ngữ:** Mở **Cài đặt → Ngôn ngữ**. Giao diện đổi ngay và nhớ lựa chọn. Một số câu ở tiếng Bồ Đào Nha và Indonesia còn dùng tiếng Anh. Tên bản đồ, lời dẫn chiến dịch và tin nhắn người chơi vẫn giữ nguyên nội dung gốc.
 - **Chơi cùng bạn:** Một máy tạo phòng, các máy khác vào cùng Wi-Fi rồi chọn phòng. Nếu không thấy phòng, nhập IP nội bộ và cổng do chủ phòng cung cấp. Có thể nhập địa chỉ máy chủ từ xa nếu máy chủ đó đã được cấu hình; repo không vận hành máy chủ chung.
+- **Nhập trận offline:** Mở **Tiếp tục trận → Nhập .deche** kể cả khi cả 12 ô đều trống. Trong ứng dụng Tệp, chọn bản lưu offline (tối đa 16 MB), sau đó chọn ô đích. Nếu ô đã có dữ liệu, kiểm tra số ô rồi xác nhận **Ghi đè**. **Hủy nhập** không thay đổi dữ liệu. Tệp nguồn không bị di chuyển. Không dùng bản lưu online.
+- **Xóa trận offline:** Ở **Tiếp tục trận**, chọn **Xóa** bên cạnh ô lưu, kiểm tra số ô rồi xác nhận **Xóa** trong hộp thoại. Thao tác này không thể hoàn tác.
 - **Lưu trận:** Trong trận, chọn **Menu → Lưu trận** rồi chọn một trong 12 ô. Chạm lại để xác nhận ghi đè. Để chơi tiếp offline, nhấn **Tiếp tục trận** ở màn hình chính rồi chọn ô đã lưu. Bản lưu online chỉ nằm trên máy chủ phòng và mở lại từ màn tạo phòng. Bản lưu offline nằm riêng. Cheat chỉ có trong chế độ offline.
 
 [Hướng dẫn điều khiển, xây nhà và làm ruộng](docs/GAMEPLAY.md)

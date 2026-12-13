@@ -112,11 +112,6 @@ std::string online_save_game_path(int slot) {
 bool has_save_game(int slot) {
 	return is_file(save_game_path(slot, true));
 }
-bool delete_save_game(int slot) {
-	if (slot < 1 || slot > max_save_slots) return false;
-	// Remove only the displayed save; do not silently erase an older backup.
-	return std::remove(save_game_path(slot, true).c_str()) == 0;
-}
 
 void init() {
 	const char *home = getenv("HOME");

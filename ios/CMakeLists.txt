@@ -28,6 +28,7 @@ set(SOURCES
 	${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp
 	${IMGUI}/imgui_widgets.cpp ${IMGUI}/imgui_demo.cpp
 	${IMGUI}/backends/imgui_impl_sdl2.cpp ${IMGUI}/backends/imgui_impl_opengl3.cpp
+	${COMPAT}/bb_save_files.cpp
 	${COMPAT}/bb_epoll.cpp ${COMPAT}/bb_ios.cpp ${COMPAT}/bb_data.cpp ${COMPAT}/bb_smoke.cpp
 )
 if(BB_GAMEPLAY_TESTS)
@@ -39,6 +40,10 @@ endif()
 set(DEFINES BB_IOS BB_GLES BB_POLL_EPOLL IMGUI_IMPL_OPENGL_ES3)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+	enable_language(OBJCXX)
+	set(CMAKE_OBJCXX_STANDARD 17)
+	list(APPEND SOURCES ${COMPAT}/bb_save_picker.mm)
+	set_source_files_properties(${COMPAT}/bb_save_picker.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 	set(BB_SDL_FROM_SOURCE ON)
 endif()
 
@@ -114,7 +119,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		"-framework OpenGLES" "-framework QuartzCore" "-framework UIKit" "-framework Foundation"
 		"-framework AVFoundation" "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreMotion"
 		"-framework CoreGraphics" "-framework GameController" "-framework Metal" "-framework CoreHaptics"
-		"-framework CoreBluetooth")
+		"-framework CoreBluetooth" "-framework UniformTypeIdentifiers")
 	target_include_directories(DeChe PRIVATE ${SDL_INCLUDES})
 
 	set_target_properties(DeChe PROPERTIES

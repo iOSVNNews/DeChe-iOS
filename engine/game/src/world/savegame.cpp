@@ -1,8 +1,12 @@
 #include "../server.hpp"
+#include "pc_maps.hpp"
+#include "pc_random_maps.hpp"
 
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <sstream>
+#include <cmath>
 
 namespace aoe {
 
@@ -66,11 +70,12 @@ void write_ps(std::ostream &out, const PlayerSetting &ps) {
 	write_pod(out, pt);
 }
 
-bool read_ps(std::istream &in, PlayerSetting &ps) {
+bool read_ps(std::istream &in, PlayerSetting &ps, bool importing) {
 	uint8_t pt = 0;
 	if (!read_str(in, ps.name) || !read_pod(in, ps.color) || !read_pod(in, ps.civ) ||
 	    !read_pod(in, ps.team) || !read_res(in, ps.res) || !read_pod(in, ps.active) || !read_pod(in, pt))
 		return false;
+	if (importing && pt > uint8_t(PlayerType::cpu)) return false;
 	ps.type = (PlayerType)pt;
 	return true;
 }
@@ -87,7 +92,7 @@ struct SaveHeader {
 	std::string briefing;
 };
 
-bool read_header(std::istream &in, MatchMode mode, SaveHeader &h) {
+bool read_header(std::istream &in, MatchMode mode, SaveHeader &h, bool importing = false) {
 	char magic[4]{};
 	uint32_t version = 0;
 	if (!in.read(magic, 4) || std::memcmp(magic, save_magic(mode), 4) != 0 ||
@@ -125,7 +130,7 @@ bool read_header(std::istream &in, MatchMode mode, SaveHeader &h) {
 		uint32_t count = 0;
 		if (!read_pod(in, count) || count <= first_player_idx || count > MAX_PLAYERS) return false;
 		scn.players.resize(count);
-		for (auto &ps : scn.players) if (!read_ps(in, ps)) return false;
+		for (auto &ps : scn.players) if (!read_ps(in, ps, importing)) return false;
 		return true;
 	};
 	if (version == 3) return mode == MatchMode::Offline && parse(true);
@@ -352,8 +357,24 @@ SaveSlotSummary World::peek_save(const std::string &path, MatchMode mode) {
 
 bool World::load_game(const std::string &path) {
 	std::ifstream in(path, std::ios::binary);
+	return read_save(in, false);
+}
+
+// Validate exactly the bytes that will later be installed. No new match,
+// simulation, server, or slot write is involved in inspecting a picked file.
+bool World::valid_offline_save(const std::string &bytes) {
+	std::istringstream in(bytes, std::ios::binary | std::ios::in);
+	World preview(MatchMode::Offline);
+	return preview.read_save(in, true) && !in.bad() && in.peek() == std::char_traits<char>::eof();
+}
+
+bool World::read_save(std::istream &in, bool importing) {
 	SaveHeader h;
-	if (!in || !read_header(in, match_mode, h)) return false;
+	if (!in || !read_header(in, match_mode, h, importing)) return false;
+	// Scenario settings also represent Nomad (0) and Post-Iron (5);
+	// actual development below is always Stone through Iron (1..4).
+	if (importing && (h.scn.age < 0 || h.scn.age > 5 || h.speed > unsigned(gamespeed_max / gamespeed_step) ||
+	    (h.map_mode == 1 ? h.random_map >= pc_random_map_count : h.map_index >= pc_map_count))) return false;
 	map_index = h.map_index;
 	map_mode = h.map_mode;
 	random_map = h.random_map;
@@ -384,6 +405,7 @@ bool World::load_game(const std::string &path) {
 	if (tw < Terrain::min_size || tw > Terrain::max_size || th < Terrain::min_size || th > Terrain::max_size ||
 	    tile_n != size_t(tw) * th)
 		return false;
+	if (importing && (ttype >= uint8_t(TerrainType::max) || tplayers != scn.players.size())) return false;
 	t.resize(tw, th, tseed, tplayers, twrap, (TerrainType)ttype);
 	t.tiles.resize(tile_n);
 	t.hmap.resize(tile_n);
@@ -393,6 +415,7 @@ bool World::load_game(const std::string &path) {
 	for (size_t i = 0; i < tile_n; ++i) {
 		uint8_t b = 0;
 		if (!read_pod(in, b)) return false;
+		if (importing && b > 1) return false;
 		t.obstructed[i] = b != 0;
 	}
 	if (!read_pod(in, pc_n) || (pc_n && pc_n != tile_n)) return false;
@@ -407,7 +430,7 @@ bool World::load_game(const std::string &path) {
 	player_fog.resize(pcount);
 	for (unsigned i = 0; i < pcount; ++i) {
 		PlayerSetting ps;
-		if (!read_ps(in, ps)) return false;
+		if (!read_ps(in, ps, importing)) return false;
 		players.emplace_back(ps, size_t(tw) * th);
 		Player &p = players.back();
 		uint32_t proj = 0, fog_n = 0;
@@ -419,10 +442,15 @@ bool World::load_game(const std::string &path) {
 		    !read_pod(in, p.explored_max) || !read_pod(in, p.alive) || !read_pod(in, pt) ||
 		    !read_pod(in, fog_n) || fog_n > tile_n)
 			return false;
+		if (importing && (p.development.age < 1 || p.development.age > 4 ||
+		    proj > unsigned(Upgrade::count) || pt > uint8_t(PlayerType::cpu) ||
+		    (fog_n && fog_n != tile_n))) return false;
 		p.development.project = (Upgrade)proj;
 		p.type = (PlayerType)pt;
 		player_fog[i].resize(fog_n);
 		if (fog_n && !in.read(reinterpret_cast<char *>(player_fog[i].data()), fog_n)) return false;
+		if (importing && std::any_of(player_fog[i].begin(), player_fog[i].end(),
+		                             [](uint8_t value) { return value > 2; })) return false;
 		if (player_fog[i].size() != tile_n)
 			player_fog[i].resize(tile_n, scn.explored ? 2 : 0);
 	}
@@ -440,6 +468,8 @@ bool World::load_game(const std::string &path) {
 		if (!read_pod(in, old_ref) || !read_entity_type(in, h.legacy, et) ||
 		    !read_pod(in, pid) || pid >= pcount || !read_pod(in, x) || !read_pod(in, y) || !read_pod(in, angle))
 			return false;
+		if (importing && (old_ref == invalid_ref || ref_map.count(old_ref) || !std::isfinite(x) ||
+		    !std::isfinite(y) || !std::isfinite(angle) || x < 0 || y < 0 || x >= tw || y >= th)) return false;
 		auto ins = entities.emplace(et, pid, x, y, angle, EntityState::alive);
 		Entity &e = ins.first->second;
 		ref_map[old_ref] = e.ref;
@@ -452,6 +482,8 @@ bool World::load_game(const std::string &path) {
 		    !read_pod(in, e.build_ticks) || !read_pod(in, e.food_left) || !read_pod(in, e.cooldown) ||
 		    !read_pod(in, e.convert_progress) || !read_str(in, e.civ_tag) || !read_pod(in, pass_n) || pass_n > 16)
 			return false;
+		if (importing && (st > uint8_t(EntityState::garrisoned) || stn > uint8_t(UnitStance::stand_ground) ||
+		    !std::isfinite(e.target_x) || !std::isfinite(e.target_y) || !std::isfinite(e.subimage))) return false;
 		e.state = (EntityState)st;
 		e.stance = (UnitStance)stn;
 		e.passengers.resize(pass_n);
@@ -465,6 +497,7 @@ bool World::load_game(const std::string &path) {
 		if (!h.legacy) {
 			if (!read_pod(in, e.bonus_range) || !read_pod(in, e.bonus_speed)) return false;
 		}
+		if (importing && !std::isfinite(e.bonus_speed)) return false;
 		if (e.type == EntityType::gate && e.is_alive() && !e.is_constructing())
 			set_gate(int(std::round(e.x)), int(std::round(e.y)), e.playerid);
 		players.at(e.playerid).new_entity(e);
