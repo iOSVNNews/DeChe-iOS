@@ -308,6 +308,12 @@ void World::tick_strategy() {
 			const EntityType jobs[] = {EntityType::berries, EntityType::grass_tree1,
 				EntityType::berries, EntityType::gold, EntityType::berries,
 				EntityType::stone, EntityType::berries, EntityType::grass_tree1};
+			// Tool Age costs only food. Once the first gear upgrade is covered,
+			// put surplus miners on food until the age-up starts.
+			const bool opening = match_mode == MatchMode::Offline && dev.age == 1 && !dev.seconds;
+			const Resources gear_cost = dev.cost(true);
+			const int gold_goal = opening ? gear_cost.gold : (dev.age >= 3 ? 900 : 240);
+			const int stone_goal = opening ? gear_cost.stone : 200;
 			unsigned slot = 0;
 			for (IdPoolRef ref : workers) {
 				EntityType job = jobs[slot++ % 8];
@@ -315,8 +321,8 @@ void World::tick_strategy() {
 				if (worker.delivering()) continue;
 				Entity *target = entities.try_get(worker.target_ref);
 				if (worker.is_attacking() && target && target->is_alive() && !is_resource(target->type)) continue;
-				if ((job == EntityType::gold && player.res.gold >= (dev.age >= 3 ? 900 : 240)) ||
-				    (job == EntityType::stone && player.res.stone >= 200)) job = EntityType::berries;
+				if ((job == EntityType::gold && player.res.gold >= gold_goal) ||
+				    (job == EntityType::stone && player.res.stone >= stone_goal)) job = EntityType::berries;
 				if (worker.is_attacking() && target && target->is_alive() && target->is_type(job)) continue;
 				Entity *site = view.try_get_alive(worker.x, worker.y, job);
 				if (job==EntityType::berries && (!site || std::hypot(site->x-worker.x,site->y-worker.y)>14)) {
@@ -330,8 +336,11 @@ void World::tick_strategy() {
 				if (site && worker.target_ref!=site->ref && worker.task_attack(*site)) dirty_entities.emplace(ref);
 			}
 			if (workers.size() >= (ai_level == 0 ? 5u : 4u) && !dev.seconds) {
-				if (dev.available(true)) { if (storage) research(pid, true); }
-				else if (!research(pid, false)) {
+				if (dev.available(true)) {
+					// Missing minerals or a destroyed storage pit must not block a legal age-up.
+					const bool equipping = storage && research(pid, true);
+					if (!equipping && match_mode == MatchMode::Offline) research(pid, false);
+				} else if (!research(pid, false)) {
 					// Also research key economic & military PC upgrades when idle.
 					const Upgrade priority[] = {
 						Upgrade::wood, Upgrade::domestication, Upgrade::axeman, Upgrade::gold, Upgrade::stone,

@@ -119,6 +119,55 @@ public:
 			require(d.gameover && dServer.winner == 1, "Dawn of a New Age wins upon reaching Tool Age");
 		}
 	}
+
+	static void check_cpu_economy(MatchMode mode) {
+		using E = EntityType;
+		TestServer server;
+		World w(mode);
+		setup(w, server, true);
+		w.add_building(E::town_center, 2, 10, 10);
+		w.add_building(E::storage_pit, 2, 16, 10);
+		for (int x = 10; x < 16; ++x) w.add_unit(E::villager, 2, x, 14);
+		w.add_gold(11, 16);
+		w.add_stone(13, 16);
+		w.add_berries(15, 16);
+		auto &cpu = w.players[2];
+		auto &dev = cpu.development;
+		auto think = [&]() {
+			for (unsigned i = 0; i < DEFAULT_TICKS_PER_SECOND; ++i) w.tick_strategy();
+		};
+		auto assigned = [&](E job) {
+			unsigned count = 0;
+			for (auto &kv : w.entities)
+				if (kv.second.playerid == 2 && kv.second.type == job) ++count;
+			return count;
+		};
+		cpu.res = Resources(0, 0, 0, 0);
+		think();
+		require(assigned(E::worker_gold) == 1 && assigned(E::worker_stone) == 1,
+		        "CPU secures both minerals for its first equipment");
+		const unsigned foragers = assigned(E::worker_berries);
+		cpu.res = dev.cost(true);
+		think();
+		require(assigned(E::worker_berries) == foragers + (mode == MatchMode::Offline ? 2u : 0u),
+		        "Only offline CPU shifts surplus miners to food during its opening");
+
+		// The optional equipment must not lock an otherwise legal age-up.
+		dev.age = 2;
+		w.add_building(E::market, 2, 22, 10);
+		w.add_building(E::range, 2, 28, 10);
+		cpu.res = dev.cost(false);
+		think();
+		if (mode == MatchMode::Online) {
+			require(!dev.seconds, "Keep the online CPU research policy unchanged");
+			return;
+		}
+		require(!dev.equipping && dev.seconds == pc::ages[1].seconds && !cpu.res.food,
+		        "Offline CPU can pay for Bronze Age without minerals for gear");
+		for (unsigned i = 0; i < pc::ages[1].seconds; ++i) think();
+		require(dev.age == 3 && !dev.gear, "Age-up completes without free gear");
+	}
+
 	static void run() {
 		set_english(false);
 		require(std::string(tr("CHƠI NGAY")) == "CHƠI NGAY", "Vietnamese remains the default");
@@ -829,6 +878,9 @@ public:
 		allies.add_unit(EntityType::melee1, 1, 10, 10);
 		allies.add_unit(EntityType::melee1, 2, 11, 10);
 		require(!allies.nearest_enemy(find(allies, EntityType::melee1, 1), 10), "Do not autoattack allies");
+
+		check_cpu_economy(MatchMode::Offline);
+		check_cpu_economy(MatchMode::Online);
 
 		World ai;
 		TestServer aiServer;
