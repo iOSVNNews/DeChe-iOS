@@ -81,6 +81,8 @@ const char *kReadme =
 } // namespace
 
 const std::string &documents() { return g_docs; }
+std::string save_game_path() { return (g_docs.empty() ? "." : g_docs) + "/savegame.deche"; }
+bool has_save_game() { return is_file(save_game_path()); }
 
 void init() {
 	const char *home = getenv("HOME");

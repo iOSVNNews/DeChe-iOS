@@ -78,6 +78,15 @@ void UICache::load_entities() {
 	for (const Entity &ent : e->gv.entities) {
 		if (ent.state == EntityState::decaying || ent.is_garrisoned())
 			continue;
+		uint8_t vis = fog_at(int(ent.x), int(ent.y));
+		if (ent.playerid != player_index()) {
+			if (ent.playerid == Player::gaia) {
+				bool dynamic_gaia = is_live_animal(ent.type) || ent.type == EntityType::bird1;
+				if (vis < (dynamic_gaia ? 2 : 1)) continue;
+			} else if (vis < (is_building(ent.type) ? 1 : 2)) {
+				continue;
+			}
+		}
 		ImVec2 origin = e->tilepos(ent.x+1, ent.y, left, top);
 		if (origin.x < -240 || origin.y < -240 || origin.x > vp->WorkSize.x+240 ||
 		    origin.y > vp->WorkSize.y+360) continue;

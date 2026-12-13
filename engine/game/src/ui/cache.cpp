@@ -282,6 +282,11 @@ bool UICache::bb_action(int action) {
 		e->sfx.set_enable_music(!e->sfx.is_enabled_music());
 		return true;
 	}
+	if (action == bb::save_game) {
+		auto *host = dynamic_cast<Server *>(e->server.get());
+		if (!host) return notify("Chỉ lưu được trận trên máy");
+		return host->save_game(bb::save_game_path()) ? notify("Đã lưu trận đấu", true) : notify("Không lưu được trận đấu");
+	}
 	if (action==bb::more_buildings) {
 		place_type=-1;
 		feedback.clear();

@@ -11,6 +11,8 @@ void init();
 
 // Folder visible in the Files app ("On My iPhone > Đế Chế").
 const std::string &documents();
+std::string save_game_path();
+bool has_save_game();
 
 // First folder under Documents that looks like an AoE / RoR install, or "".
 std::string find_game_dir();
@@ -58,7 +60,7 @@ enum Action {
 	idle = 1, home, army, clear, pause, quit, center_camera, train_worker, train_soldier,
 	house, barracks, wood, food, gold, stone, granary, storage, advance, equip,
 	box_workers, build_menu, gather_menu, overview, leave_menu, back, find_barracks, more_units, more_buildings, music_toggle,
-	market, farm, range, stable, temple, academy, siege, government, dock, tower, wall, extra_center, wonder, hunt, more_recruits,
+	market, farm, range, stable, temple, academy, siege, government, dock, tower, wall, extra_center, wonder, hunt, more_recruits, save_game,
 	recruit = 50, research_tech = 86, portrait = 100
 };
 int take_action();

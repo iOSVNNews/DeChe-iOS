@@ -69,13 +69,16 @@ void UICache::show_terrain() {
 		int end = std::min({(int)gv.t.w - 1, maxSum - y, maxDiff + y});
 		for (int x = begin; x <= end; ++x) {
 			ImU32 col = IM_COL32_WHITE;
+			uint8_t vis = fog_at(x, y);
 
 			uint16_t id = gv.t.tile_at(x, y);
 			uint8_t h = gv.t.h_at(x, y);
-			if (!id) {
-				// draw black tile
-				col = IM_COL32_BLACK;
+			if (!id || vis == 0) {
+				// draw unexplored / black tile
+				draw_tile(id ? id : Terrain::tile_id(TileType::grass, 0), h, x, y, io.DisplaySize, IM_COL32(8, 8, 10, 255));
+				continue;
 			}
+			if (vis == 1) col = IM_COL32(128, 128, 134, 255);
 
 			if (Terrain::tile_hasoverlay(id)) {
 				TileType base = Terrain::tile_base(id);
@@ -105,8 +108,23 @@ void UICache::show_terrain() {
 	}
 }
 
+uint8_t UICache::fog_at(int x, int y) const {
+	if (e->cv.scn.explored || ui_fog.empty()) return 2;
+	if (x < 0 || y < 0 || x >= int(e->gv.t.w) || y >= int(e->gv.t.h)) return 0;
+	size_t idx = size_t(y) * e->gv.t.w + size_t(x);
+	return idx < ui_fog.size() ? ui_fog[idx] : 2;
+}
+
 void UICache::show_world() {
 	ZoneScoped;
+	unsigned now = SDL_GetTicks();
+	if (now - ui_fog_tick >= 180) {
+		ui_fog_tick = now;
+		if (auto *host = dynamic_cast<Server *>(e->server.get()))
+			host->fog_snapshot(player_index(), ui_fog);
+		else
+			ui_fog.clear();
+	}
 	show_terrain();
 	show_entities();
 	show_selections();

@@ -50,6 +50,7 @@ extern std::array<TileType, 4> neighs_hv(const std::vector<tile_t> &tiles, size_
 extern std::array<TileType, 4> fdn(const std::vector<tile_t> &tiles, size_t w, size_t h, size_t x, size_t y, TileType f);
 
 class Terrain final {
+	friend class World;
 	std::vector<tile_t> tiles;
 	std::vector<uint8_t> hmap;
 	std::vector<bool> obstructed; // tiles occupied by buildings
@@ -68,6 +69,7 @@ public:
 	void generate();
 	void refresh_shores();
 	bool campaign_map(const std::string &root, unsigned map, std::vector<unsigned char> &raw);
+	bool random_map_pc(unsigned script_index, unsigned player_count, std::vector<unsigned char> &raw);
 
 	static constexpr tile_t tile_id(TileType type, unsigned subimage) noexcept {
 		return ((unsigned)type & 0x7) | (subimage << 3);

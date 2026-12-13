@@ -1,5 +1,6 @@
 #include "../engine.hpp"
 #include "../world/pc_rules.hpp"
+#include "../world/pc_random_maps.hpp"
 #include "bb_ios.h"
 #include "mobile-choices.hpp"
 #include <algorithm>
@@ -87,12 +88,17 @@ void UICache::show_mobile_hud() {
 		dl->PushClipRect(ImVec2(mx,my), ImVec2(mx+side,my+side),true);
 		// Batch runs of the same terrain to stay within the GLES draw list on large maps.
 		auto terrain_color = [&](unsigned x, unsigned y) -> ImU32 {
+			uint8_t vis = fog_at(int(x), int(y));
+			if (vis == 0) return IM_COL32(10, 10, 12, 255);
 			auto t = Terrain::tile_type(map.tile_at(x,y));
-			if (t==TileType::deepwater) return IM_COL32(27,60,107,255);
-			if (is_water(t)) return IM_COL32(42,91,128,255);
-			if (t == TileType::water_desert) return IM_COL32(197,170,120,255);
-			if (t == TileType::desert) return IM_COL32(165,133,86,255);
-			return 0;
+			auto dim = [&](uint8_t r, uint8_t g, uint8_t b) {
+				return vis == 1 ? IM_COL32(r / 2, g / 2, b / 2, 255) : IM_COL32(r, g, b, 255);
+			};
+			if (t==TileType::deepwater) return dim(27, 60, 107);
+			if (is_water(t)) return dim(42, 91, 128);
+			if (t == TileType::water_desert) return dim(197, 170, 120);
+			if (t == TileType::desert) return dim(165, 133, 86);
+			return vis == 1 ? IM_COL32(30, 39, 23, 255) : 0;
 		};
 		unsigned step = expanded && map.w <= 144 ? 1 : 2;
 		for (unsigned y=0; y<map.h; y+=step) {
@@ -106,6 +112,8 @@ void UICache::show_mobile_hud() {
 		}
 		for (const Entity &ent : e->gv.entities) {
 			if (!ent.is_alive() || ent.is_garrisoned() || !is_resource(ent.type) || (!expanded && ent.type==EntityType::fish)) continue;
+			uint8_t vis = fog_at(int(ent.x), int(ent.y));
+			if (vis < (is_live_animal(ent.type) ? 2 : 1)) continue;
 			ImVec2 at(mx+ent.x*sx,my+ent.y*sy);
 			dl->AddRectFilled(at,ImVec2(at.x+(expanded ? 3.5f : 1.6f)*u,at.y+(expanded ? 3.5f : 1.6f)*u),
 				is_tree(ent.type) ? IM_COL32(27,55,20,255) : ent.type==EntityType::gold ? gold :
@@ -116,6 +124,7 @@ void UICache::show_mobile_hud() {
 			IM_COL32(196,136,255,255), IM_COL32(255,159,66,255), IM_COL32(68,234,178,255), IM_COL32(255,156,202,255), IM_COL32(245,245,245,255)};
 		for (const Entity &ent : e->gv.entities) {
 			if (!ent.is_alive() || ent.is_garrisoned() || !ent.playerid || is_resource(ent.type)) continue;
+			if (ent.playerid != player_index() && fog_at(int(ent.x), int(ent.y)) < (is_building(ent.type) ? 1 : 2)) continue;
 			ImVec2 pt(mx+ent.x*sx, my+ent.y*sy);
 			if (expanded && ent.type == EntityType::town_center) {
 				dl->AddCircleFilled(pt,10*u,IM_COL32(30,22,16,255),16);
@@ -132,7 +141,10 @@ void UICache::show_mobile_hud() {
 		dl->AddRect(ImVec2(mx,my), ImVec2(mx+side,my+side), gold);
 		if (expanded) {
 			float x=mx+side+22*u, w=W-mx-x;
-			centered(x,my,w,40*u,pc_maps[e->cfg.map_size].title,26,ivory);
+			const char *map_title = e->cfg.map_mode == 1 ?
+				pc_random_maps[unsigned(e->cfg.random_map) % pc_random_map_count].title :
+				pc_maps[e->cfg.map_size].title;
+			centered(x,my,w,40*u,map_title,26,ivory);
 			centered(x,my+40*u,w,30*u,std::to_string(map.w)+" × "+std::to_string(map.h)+" ô   ·   "+
 				std::to_string(e->gv.players.size()-1)+" người chơi",18,gold);
 			for (unsigned i=1; i<e->gv.players.size() && i<MAX_PLAYERS; ++i) {
@@ -292,10 +304,11 @@ void UICache::show_mobile_hud() {
 		centered(start+cell,row,width-cell,52*u,"Giao việc cho dân đã chọn",20,ivory);
 		break;
 	case bb::leave_menu:
-		info = "Về màn hình chính sẽ kết thúc trận này";
-		centered(start,row,3*cell,52*u,"Bạn muốn kết thúc trận đấu?",23,ivory);
+		info = "Về màn hình chính sẽ kết thúc trận nếu chưa lưu";
+		centered(start,row,3*cell,52*u,"Bạn muốn lưu hoặc thoát trận?",23,ivory);
 		button(bb::music_toggle,start+3*cell,row,cell-7*u,52*u,e->sfx.is_enabled_music() ? "Tắt nhạc" : "Bật nhạc");
-		button(bb::quit,start,dock_y+88*u,4*cell-7*u,52*u,"Kết thúc trận và về menu",true);
+		button(bb::quit,start,dock_y+88*u,2*cell-7*u,52*u,"Về menu chính",true);
+		button(bb::save_game,start+2*cell,dock_y+88*u,2*cell-7*u,52*u,"Lưu trận");
 		break;
 	default:
 		if (!own || e->cv.gameover) { shortcut(); break; }

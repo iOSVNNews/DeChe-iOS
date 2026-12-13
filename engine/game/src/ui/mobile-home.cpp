@@ -1,5 +1,6 @@
 #include "../engine/gfx.hpp"
 #include "../engine.hpp"
+#include "../world/pc_random_maps.hpp"
 #include "bb_ios.h"
 #include <algorithm>
 #include <cstdint>
@@ -93,7 +94,11 @@ void Engine::show_mobile_home() {
 		sfx.play_sfx(SfxId::ui_click);
 		bb_quick_game();
 	}
-	menu_button("##online", "ONLINE", 1, false, false, "Sắp có");
+	bool has_save = bb::has_save_game();
+	if (menu_button("##continue", "TIẾP TỤC TRẬN", 1, false, assets_good && !busy && has_save, has_save ? "Đã lưu" : "Chưa lưu")) {
+		sfx.play_sfx(SfxId::ui_click);
+		bb_load_game();
+	}
 	if (menu_button("##settings", "CÀI ĐẶT", 2, false, true)) ImGui::OpenPopup("Cài đặt##home");
 
 	std::string error;
@@ -132,28 +137,51 @@ void Engine::show_mobile_home() {
 		const char *rivals[] = {"1", "2", "3", "4", "5", "6", "7"};
 		const char *resources[] = {"Tiêu chuẩn", "Dồi dào"};
 		const char *levels[] = {"Dễ", "Vừa", "Khó"};
+		const char *map_modes[] = {"Địa hình PC (64)", "Random Map PC (10)"};
+		const char *rmap_sizes[] = {"72×72", "120×120", "168×168", "250×250"};
+		int mode = choices("Kiểu bản đồ", map_modes, 2, cfg.map_mode);
+		int rmap = cfg.random_map;
+		int rsize = cfg.random_size;
 		int size = cfg.map_size;
-		const auto &map = pc_maps[size];
-		std::string title = std::string(map.title)+"   ·   "+std::to_string(map.size)+" × "+std::to_string(map.size);
-		if (ImGui::Button(title.c_str(),ImVec2(-1,50*u))) {
-			page = size/8;
-			ImGui::OpenPopup("Bản đồ PC");
-		}
-		ImGui::SetNextWindowSize(ImVec2(std::min(W-40,730*u),0));
-		if (ImGui::BeginPopupModal("Bản đồ PC",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
-			for (int i=page*8; i<std::min(pc_map_count,page*8+8); ++i) {
-				auto &m = pc_maps[i];
-				std::string name = std::string(m.title)+"   ·   "+std::to_string(m.size)+"   ·   Nước "+std::to_string(m.water_percent)+"%   Rừng "+std::to_string(m.forest_percent)+"%";
-				if (ImGui::Button(name.c_str(),ImVec2(-1,42*u))) {size=i; ImGui::CloseCurrentPopup();}
+		if (mode == 1) {
+			const auto &rm = pc_random_maps[unsigned(rmap) % pc_random_map_count];
+			std::string rtitle = std::string(rm.title) + "   ·   " + rmap_sizes[unsigned(rsize) % 4];
+			if (ImGui::Button(rtitle.c_str(), ImVec2(-1, 50 * u))) ImGui::OpenPopup("Random Map PC");
+			ImGui::SetNextWindowSize(ImVec2(std::min(W - 40, 730 * u), 0));
+			if (ImGui::BeginPopupModal("Random Map PC", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+				for (int i = 0; i < pc_random_map_count; ++i) {
+					if (i % 2) ImGui::SameLine();
+					if (ImGui::Button(pc_random_maps[i].title, ImVec2(320 * u, 44 * u))) {
+						rmap = i; ImGui::CloseCurrentPopup();
+					}
+				}
+				if (ImGui::Button("Đóng", ImVec2(-1, 48 * u))) ImGui::CloseCurrentPopup();
+				ImGui::EndPopup();
 			}
-			float width=(ImGui::GetContentRegionAvail().x-2*ImGui::GetStyle().ItemSpacing.x)/3;
-			int pages=(pc_map_count+7)/8;
-			if (ImGui::Button("Trang trước",ImVec2(width,48*u))) page=(page+pages-1)%pages;
-			ImGui::SameLine();
-			if (ImGui::Button(("Đóng   "+std::to_string(page+1)+"/"+std::to_string(pages)).c_str(),ImVec2(width,48*u))) ImGui::CloseCurrentPopup();
-			ImGui::SameLine();
-			if (ImGui::Button("Trang sau",ImVec2(width,48*u))) page=(page+1)%pages;
-			ImGui::EndPopup();
+			rsize = choices("Kích thước", rmap_sizes, 4, rsize);
+		} else {
+			const auto &map = pc_maps[size];
+			std::string title = std::string(map.title)+"   ·   "+std::to_string(map.size)+" × "+std::to_string(map.size);
+			if (ImGui::Button(title.c_str(),ImVec2(-1,50*u))) {
+				page = size/8;
+				ImGui::OpenPopup("Bản đồ PC");
+			}
+			ImGui::SetNextWindowSize(ImVec2(std::min(W-40,730*u),0));
+			if (ImGui::BeginPopupModal("Bản đồ PC",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
+				for (int i=page*8; i<std::min(pc_map_count,page*8+8); ++i) {
+					auto &m = pc_maps[i];
+					std::string name = std::string(m.title)+"   ·   "+std::to_string(m.size)+"   ·   Nước "+std::to_string(m.water_percent)+"%   Rừng "+std::to_string(m.forest_percent)+"%";
+					if (ImGui::Button(name.c_str(),ImVec2(-1,42*u))) {size=i; ImGui::CloseCurrentPopup();}
+				}
+				float width=(ImGui::GetContentRegionAvail().x-2*ImGui::GetStyle().ItemSpacing.x)/3;
+				int pages=(pc_map_count+7)/8;
+				if (ImGui::Button("Trang trước",ImVec2(width,48*u))) page=(page+pages-1)%pages;
+				ImGui::SameLine();
+				if (ImGui::Button(("Đóng   "+std::to_string(page+1)+"/"+std::to_string(pages)).c_str(),ImVec2(width,48*u))) ImGui::CloseCurrentPopup();
+				ImGui::SameLine();
+				if (ImGui::Button("Trang sau",ImVec2(width,48*u))) page=(page+1)%pages;
+				ImGui::EndPopup();
+			}
 		}
 		if (!old_lang.civ_names.empty()) {
 			const auto &names = old_lang.civ_names;
@@ -175,9 +203,15 @@ void Engine::show_mobile_home() {
 		int level = choices("Độ khó AI", levels, 3, cfg.difficulty);
 		int count = 1 + choices("Đối thủ", rivals, 7, cfg.opponents - 1);
 		bool rich = choices("Tài nguyên", resources, 2, cfg.rich_start) != 0;
-		if (pace != cfg.pace || level != cfg.difficulty || size != cfg.map_size || count != cfg.opponents || rich != cfg.rich_start) {
-			cfg.pace = pace; cfg.difficulty = level; cfg.map_size = size; cfg.opponents = count; cfg.rich_start = rich; save();
+		if (pace != cfg.pace || level != cfg.difficulty || size != cfg.map_size || count != cfg.opponents ||
+		    rich != cfg.rich_start || mode != cfg.map_mode || rmap != cfg.random_map || rsize != cfg.random_size) {
+			cfg.pace = pace; cfg.difficulty = level; cfg.map_size = size; cfg.opponents = count; cfg.rich_start = rich;
+			cfg.map_mode = mode; cfg.random_map = rmap; cfg.random_size = rsize;
+			save();
 		}
+		bool revealed = cfg.reveal_map;
+		if (ImGui::Checkbox("Mở sẵn bản đồ (tắt sương mù)", &revealed)) { cfg.reveal_map = revealed; save(); }
+		ImGui::SameLine();
 		bool enabled = sfx.is_enabled_sound();
 		if (ImGui::Checkbox("Hiệu ứng âm thanh", &enabled)) { sfx.set_enable_sound(enabled); save(); }
 		float volume = sfx.get_sound_volume();

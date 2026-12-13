@@ -62,10 +62,14 @@ ipStatus Config::load(const std::string &path) {
 	double choice = 0;
 	if (ini.try_clamp("match", "pace", choice, 0, 2) == ipStatus::ok) pace = (int)choice;
 	if (ini.try_clamp("match", "pc_map", choice, 0, pc_map_count-1) == ipStatus::ok) map_size = (int)choice;
+	if (ini.try_clamp("match", "map_mode", choice, 0, 1) == ipStatus::ok) map_mode = (int)choice;
+	if (ini.try_clamp("match", "random_map", choice, 0, 9) == ipStatus::ok) random_map = (int)choice;
+	if (ini.try_clamp("match", "random_size", choice, 0, 3) == ipStatus::ok) random_size = (int)choice;
 	if (ini.try_clamp("match", "opponents", choice, 1, 7) == ipStatus::ok) opponents = (int)choice;
 	if (ini.try_clamp("match", "difficulty", choice, 0, 2) == ipStatus::ok) difficulty = (int)choice;
 	if (ini.try_clamp("match", "civ", choice, 0, 15) == ipStatus::ok) civilization = (int)choice;
 	rich_start = ini.get_or_default("match", "rich_start", false);
+	reveal_map = ini.get_or_default("match", "reveal_map", false);
 
 
 	const char *section = "audio";
@@ -100,8 +104,12 @@ void Config::save(const std::string &path) {
 	ini.add_cache("match", "pace", (double)pace);
 	ini.add_cache("match", "civ", (double)civilization);
 	ini.add_cache("match", "pc_map", (double)map_size);
+	ini.add_cache("match", "map_mode", (double)map_mode);
+	ini.add_cache("match", "random_map", (double)random_map);
+	ini.add_cache("match", "random_size", (double)random_size);
 	ini.add_cache("match", "opponents", (double)opponents);
 	ini.add_cache("match", "rich_start", rich_start);
+	ini.add_cache("match", "reveal_map", reveal_map);
 	ini.add_cache("match", "difficulty", (double)difficulty);
 
 	const char *section = "audio";
