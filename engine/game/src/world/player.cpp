@@ -77,7 +77,7 @@ void Player::tick_autotask(WorldView &wv) {
 	for (IdPoolRef ref : entities) {
 		Entity *e = wv.try_get(ref);
 
-		if (!e || !e->autotask)
+		if (!e || !e->autotask || e->delivering())
 			continue;
 
 		if (is_worker(e->type) && e->type != EntityType::villager && e->state == EntityState::alive) {

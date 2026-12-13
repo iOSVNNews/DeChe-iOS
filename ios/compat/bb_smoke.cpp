@@ -16,6 +16,7 @@
 namespace aoe::ui {
 class MobileSmoke {
 public:
+	static void provision() { eng->cfg.rich_start = true; }
 	static void largeMatch() {
 		eng->cfg.map_size = 12; // Birth of Rome
 		if (eng->cfg.map_tiles() != 250) throw std::runtime_error("Expected a 250x250 map");
@@ -196,6 +197,7 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	}
 	if (ready && !in_game && (stage == 0 || stage == 2) && home_frames == 28) {
 		screenshot(stage == 0 ? "home.png" : "returned-home.png");
+		aoe::ui::MobileSmoke::provision();
 		if (stage == 2) aoe::ui::MobileSmoke::largeMatch();
 		// Exercise the actual Play button, including its enabled state and hit area.
 		cursor = ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y * (0.44f + 34.0f / 600.0f));

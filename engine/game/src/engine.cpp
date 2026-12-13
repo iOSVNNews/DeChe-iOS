@@ -621,7 +621,7 @@ void Engine::start_server(uint16_t port) {
 				auto *host = new Server;
 				server.reset(host);
 #ifdef BB_IOS
-				host->configure_match(game_dir, cfg.difficulty, cfg.map_size);
+				host->configure_match(game_dir, cfg.difficulty, cfg.map_size, cfg.pace);
 #endif
 			}
 

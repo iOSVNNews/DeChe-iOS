@@ -82,6 +82,14 @@ public:
 	EntityState state;
 	bool xflip, autotask;
 
+	// Local simulation only. Clients receive positions and deposited balances.
+	Resources cargo;
+	unsigned work_credit = 0;
+	IdPoolRef drop = invalid_ref;
+	bool delivering() const { return drop != invalid_ref; }
+	bool gather_tick(EntityType resource);
+	void load_cargo(WorldView&, const Resources &amount, bool exhausted);
+
 	EntityStats stats;
 
 	Entity(IdPoolRef ref);

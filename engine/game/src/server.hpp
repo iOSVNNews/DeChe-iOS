@@ -72,6 +72,7 @@ public:
 	Entity *try_get_alive(float x, float y, EntityType);
 	bool try_convert(Entity&, Entity &aggressor);
 	void collect(unsigned player, const Resources &res);
+	Entity *drop_site(const Entity &worker);
 	void building_done(Entity &bld);
 };
 
@@ -117,7 +118,7 @@ public:
 
 	static constexpr double gamespeed_max = 3.0;
 	static constexpr double gamespeed_min = 0.5;
-	static constexpr double gamespeed_step = 0.5;
+	static constexpr double gamespeed_step = 0.25;
 
 	World();
 	ProductionStatus production(IdPoolRef building);
@@ -248,7 +249,8 @@ class Server final : public ServerSocketController, public IServer {
 public:
 	static constexpr unsigned max_peers = 255; // could be more. it's just to prevent DoS
 	Server();
-	void configure_match(const std::string &root, unsigned level, unsigned map) {
+	void configure_match(const std::string &root, unsigned level, unsigned map, int pace) {
+		w.logic_gamespeed = pace == 0 ? 3 : pace == 1 ? 4 : 6;
 		w.map_index = map;
 		w.game_root = root;
 		w.ai_level = std::min(2u, level);

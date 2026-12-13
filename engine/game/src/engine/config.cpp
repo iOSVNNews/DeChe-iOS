@@ -59,6 +59,7 @@ ipStatus Config::load(const std::string &path) {
 	autostart = ini.get_or_default("", "autostart", false);
 	ini.try_get("", "username", username);
 	double choice = 0;
+	if (ini.try_clamp("match", "pace", choice, 0, 2) == ipStatus::ok) pace = (int)choice;
 	if (ini.try_clamp("match", "pc_map", choice, 0, pc_map_count-1) == ipStatus::ok) map_size = (int)choice;
 	if (ini.try_clamp("match", "opponents", choice, 1, 7) == ipStatus::ok) opponents = (int)choice;
 	if (ini.try_clamp("match", "difficulty", choice, 0, 2) == ipStatus::ok) difficulty = (int)choice;
@@ -95,6 +96,7 @@ void Config::save(const std::string &path) {
 	ini.add_cache("legacy", "game_directory", game_dir);
 	ini.add_cache("", "autostart", autostart);
 	ini.add_cache("", "username", username);
+	ini.add_cache("match", "pace", (double)pace);
 	ini.add_cache("match", "civ", (double)civilization);
 	ini.add_cache("match", "pc_map", (double)map_size);
 	ini.add_cache("match", "opponents", (double)opponents);

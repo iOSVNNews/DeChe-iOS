@@ -76,8 +76,8 @@ float Entity::lookat(float x, float y) noexcept {
 bool Entity::move() noexcept {
 	float distance = lookat(target_x, target_y);
 
-	// RoR 1.0a speeds, cross-checked with decheonline's empires.dat-derived tables.
-	float speed = (is_worker(type) ? 1.1f : 1.2f) / DEFAULT_TICKS_PER_SECOND;
+	// Tiles per simulation second. The match clock controls real-time speed.
+	float speed = (is_worker(type) ? pc::worker_speed : 1.2f) / DEFAULT_TICKS_PER_SECOND;
 	if (distance < speed) {
 		x = target_x;
 		y = target_y;
@@ -114,10 +114,51 @@ bool Entity::attack(WorldView &wv) noexcept {
 	return d |= move();
 }
 
+bool Entity::gather_tick(EntityType resource) {
+	// Carry fractional progress between ticks. Animation length never sets the yield.
+	unsigned rate = resource == EntityType::berries ? pc::forage :
+		resource == EntityType::gold ? pc::mine_gold :
+		resource == EntityType::stone ? pc::mine_stone : pc::cut_wood;
+	work_credit += rate;
+	if (work_credit < 100 * DEFAULT_TICKS_PER_SECOND) return false;
+	work_credit -= 100 * DEFAULT_TICKS_PER_SECOND;
+	return true;
+}
+
+void Entity::load_cargo(WorldView &wv, const Resources &amount, bool exhausted) {
+	cargo += amount;
+	unsigned count = cargo.food + cargo.wood + cargo.gold + cargo.stone;
+	if (!exhausted && count < pc::carry) return;
+	if (auto *site = wv.drop_site(*this)) drop = site->ref;
+	else task_cancel(true);
+}
+
 bool Entity::tick(WorldView &wv) noexcept {
 	// check we haven't become undead
 	if (!stats.hp)
 		return die();
+
+	if (delivering()) {
+		auto *site = wv.try_get(drop);
+		if (!site || !site->is_alive() || site->playerid != playerid) {
+			site = wv.drop_site(*this);
+			drop = site ? site->ref : invalid_ref;
+			if (!site) return task_cancel(true);
+		}
+		if (!in_range(*site)) {
+			target_x = site->x;
+			target_y = site->y;
+			try_state(EntityState::attack_follow);
+			return move();
+		}
+		wv.collect(playerid, cargo);
+		cargo = {};
+		drop = invalid_ref;
+		Entity *source = wv.try_get(target_ref);
+		if (source && source->is_alive() && is_resource(source->type)) return task_attack(*source);
+		target_ref = invalid_ref;
+		return set_state(EntityState::alive);
+	}
 
 	switch (state) {
 	case EntityState::moving: return move();
@@ -184,13 +225,13 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 		if (is_resource(type)) {
 			switch (type) {
 			case EntityType::berries:
-				wv.collect(aggressor.playerid, Resources(0, atk, 0, 0));
+				aggressor.load_cargo(wv, Resources(0, atk, 0, 0), stats.hp <= atk);
 				break;
 			case EntityType::gold:
-				wv.collect(aggressor.playerid, Resources(0, 0, atk, 0));
+				aggressor.load_cargo(wv, Resources(0, 0, atk, 0), stats.hp <= atk);
 				break;
 			case EntityType::stone:
-				wv.collect(aggressor.playerid, Resources(0, 0, 0, atk));
+				aggressor.load_cargo(wv, Resources(0, 0, 0, atk), stats.hp <= atk);
 				break;
 			case EntityType::dead_tree1:
 			case EntityType::dead_tree2:
@@ -198,7 +239,7 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 				aggressor.set_type(EntityType::worker_wood2);
 
 				atk = get_atk(aggressor.stats);
-				wv.collect(aggressor.playerid, Resources(atk, 0, 0, 0));
+				aggressor.load_cargo(wv, Resources(atk, 0, 0, 0), stats.hp <= atk);
 
 				break;
 			}
@@ -257,8 +298,7 @@ bool Entity::task_cancel(bool user) noexcept {
 		this->target_ref = invalid_ref;
 
 	// disable autotask if user initiated
-	if (user)
-		autotask = false;
+	if (user) { drop = invalid_ref; autotask = false; }
 
 	return b;
 }
@@ -268,6 +308,7 @@ bool Entity::task_move(float x, float y) noexcept {
 		return false;
 
 	// TODO start pathfinding stuff
+	drop = invalid_ref;
 	this->target_ref = invalid_ref;
 	this->target_x = x;
 	this->target_y = y;
@@ -286,6 +327,7 @@ bool Entity::task_attack(Entity &e) noexcept {
 	if (!is_alive() || is_building() || is_resource(type) || !e.is_alive() || (playerid == e.playerid && !can_build(e)))
 		return false;
 
+	drop = invalid_ref;
 	this->target_ref = e.ref;
 	// also set target_x, target_y in case the entity cannot be found anymore
 	this->target_x = e.x;
@@ -448,19 +490,24 @@ bool Entity::imgtick(unsigned n) noexcept {
 			more = fmodf(subimage, mult) < mult - 0.5;
 			subimage = std::min<float>(fmodf(subimage, mult) + n * 0.002, mult - 1) + face * mult;
 			break;
-		case EntityState::attack:
+		case EntityState::attack: {
 			mult = img.attack;
-			more = (unsigned)fmodf(subimage, mult) != img.ii_attack;
-			subimage = fmodf(subimage + n, mult) + face * mult;
+			float step = type == EntityType::worker_wood1 || type == EntityType::worker_wood2
+				? n * 1000.f / (DEFAULT_TICKS_PER_SECOND * pc::chop_ms) : float(n);
+			float frame = fmodf(subimage, mult);
+			// Crossing the impact frame once, even for fractional frame advances.
+			more = !(frame <= img.ii_attack && frame + step > img.ii_attack);
+			subimage = fmodf(frame + step, mult) + face * mult;
 			break;
+		}
 		case EntityState::attack_follow:
-			mult = img.attack_follow;
-			subimage = fmodf(subimage + n, mult) + face * mult;
+		case EntityState::moving: {
+			mult = state == EntityState::moving ? img.moving : img.attack_follow;
+			unsigned ms = type == EntityType::villager ? pc::walk_ms : pc::working_walk_ms;
+			float step = is_worker(type) ? n * 1000.f / (DEFAULT_TICKS_PER_SECOND * ms) : float(n);
+			subimage = fmodf(subimage + step, mult) + face * mult;
 			break;
-		case EntityState::moving:
-			mult = img.moving;
-			subimage = fmodf(subimage + n, mult) + face * mult;
-			break;
+		}
 		}
 	} else if (is_building() && is_alive()) {
 		mult = 20;

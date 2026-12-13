@@ -43,6 +43,24 @@ for (const [name,id] of Object.entries(types)) {
   const price=kind=>unit.creatable.costs.find(c=>c.type===kind && c.flag)?.amount ?? 0;
   lines.push('inline constexpr Rule '+name+'{'+[unit.hitPoints,price(1),price(0),unit.creatable.trainTime,unit.iconId].join(', ')+'};');
 }
+const units=civs[0].units;
+const walkMs=id=>Math.round(dat.graphics[units[id].movement.walkingGraphic].frameDuration*1000);
+const rate=id=>Math.round(units[id].action.workRate*100);
+const woodTask=units[123].action.tasks.find(t=>t.actionType===110);
+lines.push('',
+  'inline constexpr float worker_speed = '+units[83].speed.toFixed(2)+'f;',
+  'inline constexpr unsigned walk_ms = '+walkMs(83)+', working_walk_ms = '+walkMs(123)+';',
+  'inline constexpr unsigned chop_ms = '+Math.round(dat.graphics[woodTask.workingGraphicId].frameDuration*1000)+';',
+  'inline constexpr unsigned carry = '+units[123].resourceCapacity+';',
+  '// Hundredths of a unit per game second.',
+  'inline constexpr unsigned cut_wood = '+rate(123)+', forage = '+rate(120)+', mine_gold = '+rate(251)+', mine_stone = '+rate(124)+';',
+  'struct Age { int food, gold; unsigned seconds; };', 'inline constexpr Age ages[] = {');
+for (const id of [101,102,103]) {
+  const t=dat.techs[id];
+  const price=kind=>t.costs.find(c=>c.type===kind && c.flag)?.amount ?? 0;
+  lines.push('    {'+[price(0),price(3),t.researchTime].join(', ')+'},');
+}
+lines.push('};');
 lines.push('', 'inline unsigned architecture(const std::string &name) {');
 const names = {Carthage:'Carthaginian',Palmyra:'Palmyran'};
 for (const civ of civs) {

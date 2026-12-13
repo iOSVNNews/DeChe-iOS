@@ -4,6 +4,7 @@
 
 #include <array>
 #include <climits>
+#include <cfloat>
 #include <chrono>
 #include <random>
 #include <algorithm>
@@ -134,13 +135,31 @@ void WorldView::building_done(Entity &bld) {
 	w.dirty_entities.emplace(bld.ref);
 }
 
+Entity *WorldView::drop_site(const Entity &worker) {
+	Entity *nearest = nullptr;
+	float best = FLT_MAX;
+	bool food_only = worker.cargo.food && !worker.cargo.wood && !worker.cargo.stone && !worker.cargo.gold;
+	for (auto &kv : w.entities) {
+		Entity &b = kv.second;
+		if (b.playerid != worker.playerid || !b.is_alive() || b.is_constructing()) continue;
+		bool accepts = b.type == EntityType::town_center ||
+			(food_only && b.type == EntityType::granary) ||
+			(!worker.cargo.food && b.type == EntityType::storage_pit);
+		if (!accepts) continue;
+		float dx=b.x-worker.x, dy=b.y-worker.y;
+		float dist=dx*dx+dy*dy;
+		if (dist < best) { nearest=&b; best=dist; }
+	}
+	return nearest;
+}
+
 void WorldView::collect(unsigned player, const Resources &res) {
 	Player &p = w.players.at(player);
 	p.res += res;
-	// Keep the fractional 25% per age even when deposits arrive one at a time.
+	// Accumulate fractional civilization bonuses across deliveries.
 	const auto &civ = p.init.civilization();
 	auto bonus = [&](int amount, int &credit, int &stock, bool specialty) {
-		credit += amount * (5 * (p.development.age - 1) + (specialty || civ == "Palmyran" ? 4 : 0));
+		credit += amount * (specialty || civ == "Palmyran" ? 4 : 0);
 		stock += credit / 20;
 		credit %= 20;
 	};
@@ -188,7 +207,9 @@ void World::tick_entities() {
 					break;
 				}
 
-				if (!more) {
+				bool harvesting = is_worker(ent.type) && is_resource(t->type) &&
+					(!is_tree(t->type) || t->type==EntityType::dead_tree1 || t->type==EntityType::dead_tree2);
+				if (harvesting ? ent.gather_tick(t->type) : !more) {
 					// prevent killing the entity twice. yes i've debug tested this can happen
 					bool was_alive = t->is_alive();
 					//printf("TODO attack (%u,%u) to (%u,%u)\n", ent.ref.first, ent.ref.second, ent.target_ref.first, ent.target_ref.second);

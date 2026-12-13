@@ -17,7 +17,7 @@
 
 Cài IPA bằng công cụ ký phù hợp với máy của bạn. Game chạy ngang trên iOS 15 trở lên. Dữ liệu đã có sẵn trong IPA, lần đầu mở game cần chờ giải nén.
 
-Vào **Cài đặt** để chọn bản đồ, quân, số đối thủ, độ khó và tài nguyên. Bấm **Đóng**, rồi **Chơi ngay**.
+Vào **Cài đặt** để chọn bản đồ, quân, số đối thủ và độ khó. Tốc độ mặc định là **Chậm 0,75×**. Chọn **Chuẩn 1×** nếu muốn một giây trong game bằng một giây thực. Bấm **Đóng**, rồi **Chơi ngay**.
 
 Muốn đánh 8 bên như trong ảnh? Chạm tên bản đồ, sang trang 2, chọn **Birth of Rome** rồi đặt **7 đối thủ**. Đây là bản đồ lớn nhất, rộng 250 × 250 ô.
 
@@ -35,6 +35,10 @@ Muốn đánh 8 bên như trong ảnh? Chạm tên bản đồ, sang trang 2, ch
 | Điều quân | Giữ một chút rồi kéo khung để chọn nhóm. Chạm đất để đi, chạm địch để đánh. Chạm một chân dung bên dưới để chọn riêng. |
 | Xem bản đồ | Vuốt một ngón để di chuyển, dùng hai ngón để thu phóng. Chạm bản đồ nhỏ để đi nhanh tới một vị trí. |
 | Thoát trận | Bấm **Menu → Kết thúc trận và về menu**. Game chưa lưu được trận đang chơi. |
+
+Dân mang tối đa 10 tài nguyên mỗi chuyến. Xây **Kho chứa** gần rừng hoặc mỏ, **Kho lương** cạnh bãi quả để dân đỡ phải đi xa. Số trên thanh tài nguyên tăng khi dân giao hàng.
+
+Để lên đời II cần 500 thực, đời III cần 800 thực, đời IV cần 1.000 thực và 800 vàng. Ở tốc độ 1×, mỗi lần lên đời mất lần lượt 2 phút, 2 phút 20 giây và 2 phút 40 giây.
 
 Bấm **Bản đồ** để xem vị trí các bên. Khung trắng là vùng bạn đang nhìn. Chạm nơi muốn tới rồi bấm **Trở lại trận**.
 

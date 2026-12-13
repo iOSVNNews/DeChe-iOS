@@ -113,19 +113,43 @@ public:
 		w.players[1].res.food = 0;
 		require(!w.queue_unit(center, EntityType::villager), "Cannot train with no food");
 
+		World harvest;
+		TestServer harvestServer;
+		setup(harvest,harvestServer);
+		harvest.add_building(EntityType::town_center,1,10,10);
+		harvest.add_unit(EntityType::villager,1,11,10);
+		auto &logger = find(harvest,EntityType::villager,1);
+		logger.task_move(22,10);
+		for (unsigned i=0; i<5*DEFAULT_TICKS_PER_SECOND; ++i) harvest.tick_entities();
+		require(std::abs(logger.x-16.5f)<.01f, "Villager should walk 5.5 tiles in 5 game seconds");
+		harvest.add_resource(EntityType::dead_tree1,17,10,0);
+		auto &tree = find(harvest,EntityType::dead_tree1,0);
+		require(logger.task_attack(tree), "Target felled tree");
+		int original = harvest.players[1].res.wood;
+		for (unsigned i=0; i<18*DEFAULT_TICKS_PER_SECOND; ++i) harvest.tick_entities();
+		require(logger.cargo.wood==9 && harvest.players[1].res.wood==original, "Wood must wait for delivery");
+		for (unsigned i=0; i<DEFAULT_TICKS_PER_SECOND; ++i) harvest.tick_entities();
+		require(logger.delivering() && logger.cargo.wood==10, "Full load should walk to town");
+		for (unsigned i=0; i<6*DEFAULT_TICKS_PER_SECOND; ++i) harvest.tick_entities();
+		require(harvest.players[1].res.wood==original+10 && logger.target_ref==tree.ref, "Deliver wood once and return");
+		harvest.add_building(EntityType::storage_pit,1,20,10);
+		WorldView deliveries(harvest);
+		require(deliveries.drop_site(logger)->type==EntityType::storage_pit, "Prefer nearer drop site");
+
 		World tech;
 		TestServer techServer;
 		setup(tech, techServer);
 		tech.add_building(EntityType::town_center, 1, 12, 12);
 		tech.add_unit(EntityType::melee1, 1, 14, 12);
 		auto &stock = tech.players[1].res;
+		stock.food=600;
 		auto &soldier = find(tech, EntityType::melee1, 1);
 		auto &town = find(tech, EntityType::town_center, 1);
 		require(!tech.research(1, true), "Equipment requires age two");
 		WorldEvent advance(invalid_ref, WorldEventType::entity_task, EntityTask(EntityTaskType::advance, town.ref, invalid_ref));
 		tech.entity_task(advance);
 		tech.entity_task(advance);
-		require(stock.food == 60 && stock.wood == 160, "Repeated orders pay only once");
+		require(stock.food == 100 && stock.wood == 200 && tech.development(1).seconds==120, "Repeated orders pay only once");
 		auto complete = [&]() {
 			unsigned seconds = tech.development(1).seconds;
 			require(seconds > 0, "Research must take time");
@@ -135,8 +159,8 @@ public:
 		require(tech.development(1).age == 2 && !tech.research(1, true), "Equipment requires minerals");
 		WorldView view(tech);
 		for (int i = 0; i < 4; ++i) view.collect(1, Resources(0,1,0,0));
-		require(stock.food == 65, "Accumulate fractional age bonuses");
-		stock = Resources(1000,1000,1000,1000);
+		require(stock.food == 104, "No free gathering bonus from age alone");
+		stock = Resources(1000,1800,1000,1000);
 		soldier.stats.hp = 17;
 		require(tech.research(1,true), "Start gear");
 		complete();
@@ -145,7 +169,11 @@ public:
 		for (auto &kv : tech.entities) if (kv.second.type == EntityType::melee1)
 			require(kv.second.stats.attack == 4, "New recruits get gear too");
 		require(!tech.research(1,true), "Gear level is capped by age");
-		for (int i=0; i<2; ++i) { require(tech.research(1,false), "Advance"); complete(); }
+		for (unsigned seconds : {140u,160u}) {
+			require(tech.research(1,false) && tech.development(1).seconds==seconds, "PC age duration");
+			complete();
+		}
+		require(stock.food==0 && stock.gold==165,"PC Bronze and Iron age costs");
 		require(tech.development(1).age == 4 && !tech.research(1,false), "Age limit");
 
 		World large;
@@ -185,8 +213,16 @@ public:
 		TestServer aiServer;
 		setup(ai, aiServer, true);
 		ai.create_entities();
-		for (unsigned i = 0; i < 4 * 60 * DEFAULT_TICKS_PER_SECOND && !ai.gameover; ++i) {
+		for (unsigned i = 0; i < 22 * 60 * DEFAULT_TICKS_PER_SECOND && !ai.gameover; ++i) {
 			ai.tick();
+			if (i % DEFAULT_TICKS_PER_SECOND == 0 && ai.development(2).gear) {
+				bool active = false;
+				for (auto &kv : ai.entities) {
+					const Entity &e = kv.second;
+					if (e.playerid==2 && e.type==EntityType::melee1 && e.target_ref!=invalid_ref) active=true;
+				}
+				if (active) break;
+			}
 			if (i == 119 * DEFAULT_TICKS_PER_SECOND) {
 				for (auto &kv : ai.entities) if (kv.second.playerid == 2 && kv.second.type == EntityType::melee1)
 					require(kv.second.target_ref == invalid_ref,"No premature raid");

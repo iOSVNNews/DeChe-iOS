@@ -105,7 +105,7 @@ void Engine::show_mobile_home() {
 		text(status, 15, ImVec2(origin.x + (W - ts.x) / 2, y + 3 * (bh + gap) + 7 * u), IM_COL32(255, 224, 175, 255));
 	}
 	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.10f, 0.075f, 0.055f, 0.99f));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(26 * u, 24 * u));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(26 * u, 16 * u));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6 * u);
 	ImGui::SetNextWindowPos(ImVec2(origin.x + W / 2, origin.y + H / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSize(ImVec2(std::min(742 * u, W - 50), 0));
@@ -122,7 +122,7 @@ void Engine::show_mobile_home() {
 			for (int i = 0; i < n; ++i) {
 				if (i) ImGui::SameLine();
 				ImGui::PushStyleColor(ImGuiCol_Button, i == value ? ImVec4(.61f,.36f,.13f,1) : ImVec4(.2f,.14f,.1f,1));
-				if (ImGui::Button(labels[i], ImVec2(width, 50 * u))) value = i;
+				if (ImGui::Button(labels[i], ImVec2(width, 43 * u))) value = i;
 				ImGui::PopStyleColor();
 			}
 			ImGui::PopID();
@@ -170,11 +170,13 @@ void Engine::show_mobile_home() {
 				ImGui::EndPopup();
 			}
 		}
+		const char *speeds[] = {"Chậm 0,75×","Chuẩn 1×","Nhanh 1,5×"};
+		int pace = choices("Tốc độ", speeds, 3, cfg.pace);
 		int level = choices("Độ khó AI", levels, 3, cfg.difficulty);
 		int count = 1 + choices("Đối thủ", rivals, 7, cfg.opponents - 1);
 		bool rich = choices("Tài nguyên", resources, 2, cfg.rich_start) != 0;
-		if (level != cfg.difficulty || size != cfg.map_size || count != cfg.opponents || rich != cfg.rich_start) {
-			cfg.difficulty = level; cfg.map_size = size; cfg.opponents = count; cfg.rich_start = rich; save();
+		if (pace != cfg.pace || level != cfg.difficulty || size != cfg.map_size || count != cfg.opponents || rich != cfg.rich_start) {
+			cfg.pace = pace; cfg.difficulty = level; cfg.map_size = size; cfg.opponents = count; cfg.rich_start = rich; save();
 		}
 		bool enabled = sfx.is_enabled_sound();
 		if (ImGui::Checkbox("Hiệu ứng âm thanh", &enabled)) { sfx.set_enable_sound(enabled); save(); }

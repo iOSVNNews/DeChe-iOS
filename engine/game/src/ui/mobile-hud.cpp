@@ -316,8 +316,7 @@ void UICache::show_mobile_hud() {
 				auto c = dev.cost(gear);
 				bool maxed = gear ? dev.gear+1>=dev.age : dev.age>=4;
 				auto n=[](unsigned v){return std::to_string(v);};
-				std::string cost = gear ? n(c.gold)+" vàng "+n(c.stone)+" đá" : n(c.food)+" thực "+n(c.wood)+" gỗ";
-				if (!gear && c.gold && !maxed) info += "   ·   Cần thêm "+n(c.gold)+" vàng"+(c.stone?" "+n(c.stone)+" đá":"");
+				std::string cost = gear ? n(c.gold)+" vàng "+n(c.stone)+" đá" : n(c.food)+" thực"+(c.gold ? " "+n(c.gold)+" vàng" : "");
 				card(gear ? 0 : 1,gear ? bb::equip : bb::advance,gear ? ET::melee1 : ET::town_center,
 					gear ? "Trang bị" : maxed ? "Đời IV" : "Lên đời "+n(dev.age+1),
 					dev.seconds ? "Đang nghiên cứu" : maxed ? "Đã tối đa" : cost, !maxed && p.res.can_afford(c));

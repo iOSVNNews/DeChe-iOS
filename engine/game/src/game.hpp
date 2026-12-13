@@ -12,6 +12,7 @@
 #include <set>
 
 #include "world/terrain.hpp"
+#include "world/pc_rules.hpp"
 
 #include <idpool.hpp>
 
@@ -69,9 +70,9 @@ struct Development {
 	}
 	Resources cost(bool equipment) const {
 		if (equipment) return Resources(0, 0, 35 * (gear + 1), 20 * (gear + 1));
-		if (age == 1) return Resources(40, 140, 0, 0);
-		if (age == 2) return Resources(80, 220, 60, 0);
-		return Resources(120, 300, 100, 60);
+		if (!age || age >= 4) return {};
+		const auto &next = pc::ages[age-1];
+		return Resources(0, next.food, next.gold, 0);
 	}
 };
 

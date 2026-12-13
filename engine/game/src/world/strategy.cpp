@@ -50,7 +50,7 @@ bool World::research(unsigned pid, bool gear) {
 	player.res -= cost;
 	resources_out.emplace(pid);
 	dev.equipping = gear;
-	dev.seconds = gear ? 15 : 20 + 5 * dev.age;
+	dev.seconds = gear ? 15 : pc::ages[dev.age-1].seconds;
 	return true;
 }
 
@@ -108,6 +108,7 @@ void World::tick_strategy() {
 			Entity *builder = nullptr;
 			for (IdPoolRef ref : workers) {
 				Entity &worker = entities.at(ref);
+				if (worker.delivering()) continue;
 				Entity *target = entities.try_get(worker.target_ref);
 				if (target && worker.can_build(*target)) continue;
 				builder = &worker;
@@ -129,11 +130,12 @@ void World::tick_strategy() {
 				EntityType::stone, EntityType::berries, EntityType::grass_tree1};
 			unsigned slot = 0;
 			for (IdPoolRef ref : workers) {
+				EntityType job = jobs[slot++ % 8];
 				Entity &worker = entities.at(ref);
+				if (worker.delivering()) continue;
 				Entity *target = entities.try_get(worker.target_ref);
 				if (worker.is_attacking() && target && target->is_alive() && !is_resource(target->type)) continue;
-				EntityType job = jobs[slot++ % 8];
-				if ((job == EntityType::gold && player.res.gold >= 240) ||
+				if ((job == EntityType::gold && player.res.gold >= (dev.age >= 3 ? 900 : 240)) ||
 				    (job == EntityType::stone && player.res.stone >= 200)) job = EntityType::berries;
 				if (worker.is_attacking() && target && target->is_alive() && target->is_type(job)) continue;
 				Entity *site = view.try_get_alive(worker.x, worker.y, job);
@@ -150,7 +152,7 @@ void World::tick_strategy() {
 				player.res.food < dev.cost(false).food + 50;
 			if (!saving && workers.size() < 8 + ai_level * 2 && train_queues[center->ref].units.empty())
 				queue_unit(*center, EntityType::villager);
-			if (!saving && barracks && workers.size() >= (ai_level == 0 ? 6u : 4u) && train_queues[barracks->ref].units.empty())
+			if (!saving && barracks && workers.size() >= 6 && (dev.age >= 2 || soldiers.size()<2) && train_queues[barracks->ref].units.empty())
 				queue_unit(*barracks, EntityType::melee1);
 		}
 		// Defend locally from the start. Only send a developed force across the map.

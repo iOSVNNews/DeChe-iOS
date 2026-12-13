@@ -13,6 +13,19 @@ inline constexpr Rule storage_pit{350, 120, 0, 30, 28};
 inline constexpr Rule villager{25, 0, 50, 20, 0};
 inline constexpr Rule melee1{40, 0, 50, 26, 2};
 
+inline constexpr float worker_speed = 1.10f;
+inline constexpr unsigned walk_ms = 70, working_walk_ms = 80;
+inline constexpr unsigned chop_ms = 100;
+inline constexpr unsigned carry = 10;
+// Hundredths of a unit per game second.
+inline constexpr unsigned cut_wood = 55, forage = 45, mine_gold = 45, mine_stone = 45;
+struct Age { int food, gold; unsigned seconds; };
+inline constexpr Age ages[] = {
+    {500, 0, 120},
+    {800, 0, 140},
+    {1000, 800, 160},
+};
+
 inline unsigned architecture(const std::string &name) {
 	if (name == "Egyptian") return 0;
 	if (name == "Greek") return 1;
