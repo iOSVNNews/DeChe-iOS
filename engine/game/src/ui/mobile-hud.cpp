@@ -21,12 +21,28 @@ void UICache::show_mobile_hud() {
 	PlayerView &p = e->gv.players[e->cv.playerindex];
 	ImDrawList *dl = ImGui::GetBackgroundDrawList();
 	ImFont *font = fnt.copper.fnt ? fnt.copper.fnt : ImGui::GetFont();
-	const ImU32 gold = IM_COL32(221, 183, 121, 255), ivory = IM_COL32(255, 238, 205, 255);
+	// Same warm neutrals, teal selection and amber accents as Settings.
+	constexpr ImU32 canvas = IM_COL32(18, 19, 20, 236);
+	constexpr ImU32 panel = IM_COL32(29, 30, 31, 250);
+	constexpr ImU32 card_bg = IM_COL32(43, 44, 44, 255);
+	constexpr ImU32 edge = IM_COL32(91, 88, 80, 175);
+	constexpr ImU32 selected_bg = IM_COL32(37, 79, 73, 255);
+	constexpr ImU32 pressed_bg = IM_COL32(55, 106, 96, 255);
+	constexpr ImU32 mint = IM_COL32(169, 232, 210, 255);
+	constexpr ImU32 muted = IM_COL32(202, 199, 189, 255);
+	constexpr ImU32 gold = IM_COL32(233, 194, 130, 255);
+	constexpr ImU32 ivory = IM_COL32(248, 244, 235, 255);
+	constexpr ImU32 warn = IM_COL32(255, 159, 145, 255);
+	auto surface = [&](ImVec2 a, ImVec2 b, float radius, ImU32 fill) {
+		dl->AddRectFilled(a, b, fill, radius);
+		dl->AddRect(a, b, edge, radius, 0, 1.f*u);
+	};
 	auto label = [&](float x, float y, const char *s, float size, ImU32 color) {
 		dl->AddText(font, size * u, ImVec2(x, y), color, s);
 	};
-	dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, top_h), IM_COL32(24, 19, 15, 244));
-	dl->AddLine(ImVec2(0, top_h), ImVec2(W, top_h), IM_COL32(176, 134, 77, 190), u);
+	// The chrome is visual only; HUD bounds and every touch target stay unchanged.
+	dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, top_h), canvas);
+	dl->AddLine(ImVec2(0, top_h), ImVec2(W, top_h), edge, u);
 	const char *names[] = {tr("GỖ"), tr("THỰC"), tr("VÀNG"), tr("ĐÁ"), tr("DÂN")};
 	const int values[] = {p.res.wood, p.res.food, p.res.gold, p.res.stone};
 	unsigned pop = 0, room = 0;
@@ -40,14 +56,30 @@ void UICache::show_mobile_hud() {
 	Development dev = host ? host->development(player_index()) : e->gv.hud.dev;
 	const float inset = W > 1.95f * H ? 66 * u : 12 * u;
 	const float chip_w = (W - 2 * inset - 494 * u) / 6;
-	for (int i = 0; i < 6; ++i) {
-		float x = inset + i * chip_w;
-		label(x, 6 * u, i == 5 ? tr("ĐỜI") : names[i], 14, gold);
+	constexpr ImU32 chip_accents[] = {
+		IM_COL32(169, 214, 148, 255), IM_COL32(231, 163, 132, 255), gold,
+		IM_COL32(177, 196, 210, 255), mint, IM_COL32(194, 180, 231, 255)
+	};
+	if (chip_w > 18*u) for (int i = 0; i < 6; ++i) {
+		const float x = inset + i * chip_w;
+		const float w = chip_w - 4*u;
+		const bool at_limit = i == 4 && room && pop >= room;
+		const ImU32 accent = at_limit ? warn : chip_accents[i];
+		const auto a = ImVec2(x, 5*u), b = ImVec2(x+w, 53*u);
+		dl->AddRectFilled(a, b, i == 5 ? IM_COL32(43, 40, 48, 255) : panel, 9*u);
+		dl->AddRectFilled(ImVec2(x+5*u, 13*u), ImVec2(x+8*u, 45*u), accent, 1.5f*u);
+		auto fit = [&](float y, const char *text, float size, ImU32 color) {
+			const float measured = font->CalcTextSizeA(size*u, 1e6f, 0, text).x;
+			const float cap = std::max(4*u, w - 15*u);
+			if (measured > cap) size *= cap / measured;
+			label(x+12*u, y, text, size, color);
+		};
+		fit(10*u, i == 5 ? tr("ĐỜI") : names[i], 12, muted);
 		char value[48];
 		if (i < 4) snprintf(value, sizeof value, "%d", values[i]);
 		else if (i == 4) snprintf(value, sizeof value, "%u/%u", pop, room);
 		else snprintf(value, sizeof value, "%u", dev.age);
-		label(x, 24 * u, value, 22, i == 4 && pop >= room ? IM_COL32(255, 138, 105, 255) : ivory);
+		fit(25*u, value, 21, at_limit ? warn : ivory);
 	}
 	auto centered = [&](float x, float y, float w, float h, std::string s, float size, ImU32 color) {
 		float fs = size * u;
@@ -61,9 +93,13 @@ void UICache::show_mobile_hud() {
 	auto button = [&](int action, float x, float y, float w, float h, const char *name, bool active=false) {
 		bool pressed = bb::touch_target(action, x, y, w, h);
 		ImVec2 a(x, y), b(x+w, y+h);
-		dl->AddRectFilled(a, b, pressed ? IM_COL32(172,111,48,255) : active ? IM_COL32(109,70,32,255) : IM_COL32(56,40,26,255), 7*u);
-		dl->AddRect(a, b, active || pressed ? gold : IM_COL32(141,102,57,240), 7*u, 0, 1.4f*u);
-		centered(x,y,w,h,name,19,ivory);
+		const bool danger = action == bb::delete_ent || action == bb::quit;
+		const ImU32 fill = danger ? (pressed ? IM_COL32(121, 59, 53, 255) : IM_COL32(72, 43, 40, 255))
+		                         : (pressed ? pressed_bg : active ? selected_bg : card_bg);
+		dl->AddRectFilled(a, b, fill, 10*u);
+		if (active || pressed)
+			dl->AddRect(a, b, danger ? warn : IM_COL32(113, 189, 167, 190), 10*u, 0, 1.25f*u);
+		if (name && *name) centered(x,y,w,h,name,18,danger ? warn : active ? mint : ivory);
 	};
 	bool paused = e->client && !e->client->is_running();
 	const bool expanded = mobile_panel == bb::overview;
@@ -72,8 +108,10 @@ void UICache::show_mobile_hud() {
 	button(bb::overview, W-inset-316*u, 4*u, 96*u, 50*u, expanded ? tr("Đóng") : tr("Bản đồ"), expanded);
 	if (!e->cv.gameover) button(bb::pause, W-inset-212*u, 4*u, 113*u, 50*u, paused ? tr("Tiếp tục") : tr("Tạm dừng"), paused);
 	button(bb::leave_menu, W-inset-91*u, 4*u, 91*u, 50*u, "Menu", mobile_panel == bb::leave_menu);
-	dl->AddRectFilled(ImVec2(0,dock_y), ImVec2(W,H), IM_COL32(25,20,15,247));
-	dl->AddLine(ImVec2(0,dock_y), ImVec2(W,dock_y), gold, u);
+	dl->AddRectFilled(ImVec2(0,dock_y), ImVec2(W,H), canvas);
+	dl->AddLine(ImVec2(0,dock_y), ImVec2(W,dock_y), edge, u);
+	// An inset tray gives the command cards and selection context a common home.
+	surface(ImVec2(inset+136*u, dock_y+4*u), ImVec2(W-inset+5*u, H-6*u), 13*u, panel);
 
 	// The minimap uses map axes, independent of camera zoom and elevation.
 	const float side = expanded ? std::min(502*u, W-2*inset-242*u) : 130*u;
@@ -81,11 +119,12 @@ void UICache::show_mobile_hud() {
 	const float mx = expanded ? (W-side-std::min(370*u,W-side-2*inset))/2 : inset;
 	if (expanded) {
 		bb::hud_rects(0,0,W,H,0,0,0,0);
-		dl->AddRectFilled(ImVec2(0,top_h), ImVec2(W,H), IM_COL32(24,19,15,246));
+		dl->AddRectFilled(ImVec2(0,top_h), ImVec2(W,H), panel);
 	}
 	Terrain &map = e->gv.t;
 	if (map.w > 1 && map.h > 1) {
 		bb::map_target(mx, my, side, side);
+		surface(ImVec2(mx-3*u, my-3*u), ImVec2(mx+side+3*u, my+side+3*u), 7*u, panel);
 		dl->AddRectFilled(ImVec2(mx,my), ImVec2(mx+side,my+side), IM_COL32(60,78,45,255));
 		float sx = side/(map.w-1), sy = side/(map.h-1);
 		dl->PushClipRect(ImVec2(mx,my), ImVec2(mx+side,my+side),true);
@@ -148,7 +187,7 @@ void UICache::show_mobile_hud() {
 		};
 		if (e->tw>1 && e->th>1) dl->AddQuad(point(0,top_h),point(W,top_h),point(W,dock_y),point(0,dock_y),ivory,1.5f*u);
 		dl->PopClipRect();
-		dl->AddRect(ImVec2(mx,my), ImVec2(mx+side,my+side), gold);
+		dl->AddRect(ImVec2(mx,my), ImVec2(mx+side,my+side), edge, 0, 0, u);
 		if (expanded) {
 			float x=mx+side+22*u, w=W-mx-x;
 			const char *map_title = e->cfg.map_mode == 1 ?
@@ -161,7 +200,7 @@ void UICache::show_mobile_hud() {
 				const auto &player = e->gv.players[i];
 				unsigned ci = pal_color(i) % 9;
 				float y=my+(83+41*(i-1))*u;
-				dl->AddRectFilled(ImVec2(x,y),ImVec2(x+w,y+36*u),IM_COL32(60,45,30,255),4*u);
+				dl->AddRectFilled(ImVec2(x,y),ImVec2(x+w,y+36*u),card_bg,8*u);
 				dl->AddCircleFilled(ImVec2(x+17*u,y+18*u),7*u,colors[ci],16);
 				label(x+35*u,y+7*u,(player.init.civilization()+tr(" · Đ#")+std::to_string(player.init.team ? player.init.team : i)).c_str(),18,ivory);
 				const std::string role = i==player_index() ? tr("Bạn") : "AI "+std::to_string(i-1);
@@ -237,8 +276,10 @@ void UICache::show_mobile_hud() {
 		const auto &img = e->assets->at(sheet.try_at(pal, is_building(type) ? models[bidx].icon : entity_info.at((unsigned)type).icon));
 		float scale = std::min(w/img.bnds.w,h/img.bnds.h);
 		float px=x+(w-img.bnds.w*scale)/2, py=y+(h-img.bnds.h*scale)/2;
+		const auto pa = ImVec2(px,py), pb = ImVec2(px+img.bnds.w*scale,py+img.bnds.h*scale);
+		dl->AddRectFilled(ImVec2(pa.x-2*u,pa.y-2*u), ImVec2(pb.x+2*u,pb.y+2*u),
+			IM_COL32(21, 22, 23, 190), 5*u);
 		image(img,px,py,scale);
-		dl->AddRect(ImVec2(px,py),ImVec2(px+img.bnds.w*scale,py+img.bnds.h*scale),gold,2*u);
 	};
 	const float row = dock_y+30*u;
 	auto card = [&](int i,int action,ET type,std::string name,std::string sub,bool available=true) {
@@ -246,7 +287,7 @@ void UICache::show_mobile_hud() {
 		button(action,x,row,w,110*u,"",false);
 		portrait(type,x,row+6*u,w-2*u,56*u,player_index());
 		centered(x,row+63*u,w,23*u,name,18,ivory);
-		centered(x,row+86*u,w,21*u,sub,16,available ? gold : IM_COL32(255,138,105,255));
+		centered(x,row+86*u,w,21*u,sub,16,available ? muted : warn);
 	};
 	auto shortcut = [&]() {
 		card(0,bb::idle,ET::villager,tr("Dân rảnh"),tr("Chọn dân"));
@@ -364,8 +405,8 @@ void UICache::show_mobile_hud() {
 		if (!e->gv.players.empty()) {
 			bb::hud_rects(0,0,W,H,0,0,0,0);
 			float px = inset, py = top_h + 10*u, pw = W - 2*inset, ph = dock_y - 10*u - py;
-			dl->AddRectFilled(ImVec2(px,py), ImVec2(px+pw,py+ph), IM_COL32(22,17,13,245), 8*u);
-			dl->AddRect(ImVec2(px,py), ImVec2(px+pw,py+ph), gold, 8*u, 0, 1.5f*u);
+			dl->AddRectFilled(ImVec2(px,py), ImVec2(px+pw,py+ph), panel, 8*u);
+			dl->AddRect(ImVec2(px,py), ImVec2(px+pw,py+ph), edge, 8*u, 0, u);
 			auto rows = build_rows();
 			unsigned my_team = e->gv.players[player_index()].init.team;
 			if (!my_team) my_team = player_index();
@@ -378,7 +419,7 @@ void UICache::show_mobile_hud() {
 				if (r.pid == player_index()) continue;
 				float ry = py + 36*u + row_idx * 47*u;
 				if (ry + 43*u > py + ph) break;
-				dl->AddRectFilled(ImVec2(px+10*u,ry), ImVec2(px+pw-10*u,ry+42*u), IM_COL32(44,33,24,235), 5*u);
+				dl->AddRectFilled(ImVec2(px+10*u,ry), ImVec2(px+pw-10*u,ry+42*u), card_bg, 7*u);
 				unsigned ci = (r.color >= 1 && r.color <= 8 ? r.color : r.pid) % 9;
 				dl->AddCircleFilled(ImVec2(px+24*u,ry+21*u), 6*u, colors[ci], 12);
 				unsigned rteam = r.team ? r.team : r.pid;
@@ -404,8 +445,8 @@ void UICache::show_mobile_hud() {
 		if (!e->gv.players.empty()) {
 			bb::hud_rects(0,0,W,H,0,0,0,0);
 			float px = inset, py = top_h + 10*u, pw = W - 2*inset, ph = dock_y - 10*u - py;
-			dl->AddRectFilled(ImVec2(px,py), ImVec2(px+pw,py+ph), IM_COL32(22,17,13,245), 8*u);
-			dl->AddRect(ImVec2(px,py), ImVec2(px+pw,py+ph), gold, 8*u, 0, 1.5f*u);
+			dl->AddRectFilled(ImVec2(px,py), ImVec2(px+pw,py+ph), panel, 8*u);
+			dl->AddRect(ImVec2(px,py), ImVec2(px+pw,py+ph), edge, 8*u, 0, u);
 			const float cols_x[] = {0.02f, 0.28f, 0.37f, 0.51f, 0.66f, 0.78f, 0.90f};
 			const char *hdrs[] = {tr("Người chơi"), tr("Đội"), tr("Kinh tế"), tr("Diệt/Mất"), tr("Tôn giáo"), tr("Công nghệ"), tr("Tổng")};
 			for (int c=0; c<7; ++c) label(px + pw*cols_x[c], py+10*u, hdrs[c], 16, gold);
@@ -423,7 +464,7 @@ void UICache::show_mobile_hud() {
 				float ry = py + 36*u + float(i) * 41*u;
 				if (ry + 38*u > py + ph) break;
 				dl->AddRectFilled(ImVec2(px+10*u,ry), ImVec2(px+pw-10*u,ry+37*u),
-					r.pid == player_index() ? IM_COL32(78,56,34,240) : IM_COL32(42,32,23,230), 4*u);
+					r.pid == player_index() ? selected_bg : card_bg, 7*u);
 				unsigned ci = (r.color >= 1 && r.color <= 8 ? r.color : r.pid) % 9;
 				dl->AddCircleFilled(ImVec2(px+pw*cols_x[0]+8*u, ry+18*u), 6*u, colors[ci], 12);
 				std::string nm = r.civ + (r.pid == player_index() ? tr(" (Bạn)") : r.alive ? "" : tr(" (Bại)"));
@@ -457,17 +498,18 @@ void UICache::show_mobile_hud() {
 		centered(start,dock_y+88*u,4*cell-7*u,52*u,tr("Chọn câu nhanh hoặc gõ tin nhắn · Gõ 1..20 để phát giọng nói"),16,gold);
 		bb::hud_rects(0,0,W,H,0,0,0,0);
 		float px = inset, py = top_h + 10*u, pw = W - 2*inset, ph = dock_y - 10*u - py;
-		dl->AddRectFilled(ImVec2(px,py), ImVec2(px+pw,py+ph), IM_COL32(22,17,13,246), 8*u);
-		dl->AddRect(ImVec2(px,py), ImVec2(px+pw,py+ph), gold, 8*u, 0, 1.5f*u);
+		dl->AddRectFilled(ImVec2(px,py), ImVec2(px+pw,py+ph), panel, 8*u);
+		dl->AddRect(ImVec2(px,py), ImVec2(px+pw,py+ph), edge, 8*u, 0, u);
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8*u);
 		ImGui::SetNextWindowPos(ImVec2(px + 12*u, py + 10*u));
 		ImGui::SetNextWindowSize(ImVec2(pw - 24*u, ph - 20*u));
 		ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0,0,0,0));
-		ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(62,44,28,255));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(109,70,32,255));
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(172,111,48,255));
-		ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(42,32,23,255));
+		ImGui::PushStyleColor(ImGuiCol_Button, card_bg);
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, selected_bg);
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, pressed_bg);
+		ImGui::PushStyleColor(ImGuiCol_FrameBg, canvas);
 		if (ImGui::Begin("##ChatOverlay", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
-			ImGui::TextColored(ImVec4(0.87f, 0.72f, 0.47f, 1.0f), tr("TRÒ CHUYỆN TRONG TRẬN"));
+			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(gold), tr("TRÒ CHUYỆN TRONG TRẬN"));
 			float log_h = std::max(80.0f, ph - 165*u);
 			if (ImGui::BeginChild("##ChatLog", ImVec2(-1, log_h), true)) {
 				for (const std::string &line : e->chat)
@@ -491,6 +533,7 @@ void UICache::show_mobile_hud() {
 			}
 		}
 		ImGui::End();
+		ImGui::PopStyleVar();
 		ImGui::PopStyleColor(5);
 		break;
 	}
@@ -501,33 +544,48 @@ void UICache::show_mobile_hud() {
 		centered(start,dock_y+88*u,4*cell-7*u,52*u,tr("Chạm vào Ô #1..#12 bên trên để lưu trạng thái trận"),16,gold);
 		bb::hud_rects(0,0,W,H,0,0,0,0);
 		float px = inset, py = top_h + 10*u, pw = W - 2*inset, ph = dock_y - 10*u - py;
-		dl->AddRectFilled(ImVec2(px,py), ImVec2(px+pw,py+ph), IM_COL32(22,17,13,246), 8*u);
-		dl->AddRect(ImVec2(px,py), ImVec2(px+pw,py+ph), gold, 8*u, 0, 1.5f*u);
+		dl->AddRectFilled(ImVec2(px,py), ImVec2(px+pw,py+ph), panel, 8*u);
+		dl->AddRect(ImVec2(px,py), ImVec2(px+pw,py+ph), edge, 8*u, 0, u);
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8*u);
 		ImGui::SetNextWindowPos(ImVec2(px + 12*u, py + 10*u));
 		ImGui::SetNextWindowSize(ImVec2(pw - 24*u, ph - 20*u));
 		ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0,0,0,0));
-		ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(62,44,28,255));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(109,70,32,255));
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(172,111,48,255));
+		ImGui::PushStyleColor(ImGuiCol_Button, card_bg);
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, selected_bg);
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, pressed_bg);
 		if (ImGui::Begin("##SaveSlotsOverlay", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
-			ImGui::TextColored(ImVec4(0.87f, 0.72f, 0.47f, 1.0f), online ? tr("LƯU TRẬN ONLINE TRÊN MÁY CHỦ (12 Ô)") : tr("LƯU TRẬN ĐẤU (12 Ô LƯU)"));
+			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(gold), online ? tr("LƯU TRẬN ONLINE TRÊN MÁY CHỦ (12 Ô)") : tr("LƯU TRẬN ĐẤU (12 Ô LƯU)"));
 			ImGui::Spacing();
-			float cw = std::max(140.0f, (pw - 56*u) / 3.0f);
+			const float avail = ImGui::GetContentRegionAvail().x;
+			const float gap = ImGui::GetStyle().ItemSpacing.x;
+			const int columns = avail >= 570*u ? 3 : 2;
+			const float cw = std::max(1.f, (avail-gap*(columns-1))/columns);
 			for (int s = 1; s <= bb::max_save_slots; ++s) {
-				if ((s - 1) % 3 != 0) ImGui::SameLine();
+				if ((s - 1) % columns != 0) ImGui::SameLine();
 				auto meta = online ? World::peek_save(bb::online_save_game_path(s), MatchMode::Online)
 				                   : World::peek_save(bb::save_game_path(s, true));
-				std::string slbl = tr("Ô #") + std::to_string(s) + ": ";
-				if (meta.exists) {
-					const char *mtitle = meta.map_mode == 1
-						? tr(pc_random_maps[meta.random_map % pc_random_map_count].title)
-						: pc_maps[meta.map_index % pc_map_count].title;
-					slbl += std::string(mtitle) + " (" + std::to_string(meta.width) + "x" + std::to_string(meta.height) + ")";
-				} else {
-					slbl += tr("[Trống]");
-				}
+				const std::string slot = tr("Ô #") + std::to_string(s);
+				const char *map_title = meta.map_mode == 1
+					? tr(pc_random_maps[meta.random_map % pc_random_map_count].title)
+					: pc_maps[meta.map_index % pc_map_count].title;
+				const std::string description = meta.exists ?
+					std::string(map_title) + "  ·  " + std::to_string(meta.width) + "×" + std::to_string(meta.height) :
+					tr("[Trống]");
 				ImGui::PushID(s);
-				if (ImGui::Button(slbl.c_str(), ImVec2(cw, 44*u))) {
+				const auto origin = ImGui::GetCursorScreenPos();
+				ImGui::PushStyleColor(ImGuiCol_Button, meta.exists ? selected_bg : card_bg);
+				const bool touched = ImGui::Button("##slot", ImVec2(cw, 54*u));
+				ImGui::PopStyleColor();
+				if (ImGui::IsItemVisible()) {
+					auto *list = ImGui::GetWindowDrawList();
+					ImVec2 right(origin.x+cw-9*u, origin.y+53*u);
+					list->PushClipRect(origin, right, true);
+					list->AddCircleFilled(ImVec2(origin.x+15*u,origin.y+17*u),3.5f*u,meta.exists ? mint : edge,10);
+					list->AddText(font,17*u,ImVec2(origin.x+25*u,origin.y+7*u),ivory,slot.c_str());
+					list->AddText(font,14*u,ImVec2(origin.x+12*u,origin.y+31*u),muted,description.c_str());
+					list->PopClipRect();
+				}
+				if (touched) {
 					bool ok = host->save_game(online ? bb::online_save_game_path(s) : bb::save_game_path(s, false));
 					notify(ok ? (tr("Đã lưu vào Ô #") + std::to_string(s)).c_str() : tr("Không lưu được trận đấu"), ok);
 					if (ok) mobile_panel = 0;
@@ -536,6 +594,7 @@ void UICache::show_mobile_hud() {
 			}
 		}
 		ImGui::End();
+		ImGui::PopStyleVar();
 		ImGui::PopStyleColor(4);
 		break;
 	}
@@ -545,22 +604,23 @@ void UICache::show_mobile_hud() {
 		centered(start,dock_y+88*u,4*cell-7*u,52*u,cheat_msg.empty() ? tr("Gõ hoặc bấm mã cheat — Lính cheat xuất hiện cạnh Nhà chính") : cheat_msg,16,gold);
 		bb::hud_rects(0,0,W,H,0,0,0,0);
 		float px = inset, py = top_h + 10*u, pw = W - 2*inset, ph = dock_y - 10*u - py;
-		dl->AddRectFilled(ImVec2(px,py), ImVec2(px+pw,py+ph), IM_COL32(22,17,13,246), 8*u);
-		dl->AddRect(ImVec2(px,py), ImVec2(px+pw,py+ph), gold, 8*u, 0, 1.5f*u);
+		dl->AddRectFilled(ImVec2(px,py), ImVec2(px+pw,py+ph), panel, 8*u);
+		dl->AddRect(ImVec2(px,py), ImVec2(px+pw,py+ph), edge, 8*u, 0, u);
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8*u);
 		ImGui::SetNextWindowPos(ImVec2(px + 12*u, py + 10*u));
 		ImGui::SetNextWindowSize(ImVec2(pw - 24*u, ph - 20*u));
 		ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0,0,0,0));
-		ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(62,44,28,255));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(109,70,32,255));
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(172,111,48,255));
-		ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(42,32,23,255));
+		ImGui::PushStyleColor(ImGuiCol_Button, card_bg);
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, selected_bg);
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, pressed_bg);
+		ImGui::PushStyleColor(ImGuiCol_FrameBg, canvas);
 		if (ImGui::Begin("##CheatOverlay", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
 			auto exec_cheat = [&](const char *code) {
 				cheat_msg = host->apply_cheat(player_index(), code);
 				notify(cheat_msg.c_str(), true);
 			};
 			static int cheat_page = 0;
-			ImGui::TextColored(ImVec4(0.87f, 0.72f, 0.47f, 1.0f), tr("BẢNG MÃ CHEAT ĐẾ CHẾ 1 (AoE 1 / Rise of Rome)  ·  Trang %d/2"), cheat_page + 1);
+			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(gold), tr("BẢNG MÃ CHEAT ĐẾ CHẾ 1 (AoE 1 / Rise of Rome)  ·  Trang %d/2"), cheat_page + 1);
 			ImGui::SameLine();
 			if (ImGui::Button(cheat_page == 0 ? "Trang 2 >>" : "<< Trang 1", ImVec2(120*u, 28*u))) cheat_page = 1 - cheat_page;
 			ImGui::SetNextItemWidth(std::max(180.0f, pw - 210*u));
@@ -597,6 +657,7 @@ void UICache::show_mobile_hud() {
 			}
 		}
 		ImGui::End();
+		ImGui::PopStyleVar();
 		ImGui::PopStyleColor(5);
 		break;
 	}
@@ -910,15 +971,15 @@ void UICache::show_mobile_hud() {
 		}
 		key(4,1,bb::home,tr("Nhà chính"));
 	}
-	centered(start,dock_y,width,29*u,info,16,gold);
+	centered(start,dock_y,width,29*u,info,15,muted);
 	std::string hint;
 	if (bb::selection_armed()) hint = tr("Kéo một vùng để chọn dân");
 	if (place_type >= 0) hint = tr("Chạm đất trống để đặt nhà");
 	if (!feedback.empty() && (Sint32)(feedback_until-SDL_GetTicks()) > 0) hint = feedback;
 	if (!hint.empty()) {
 		float w = std::min(W-20*u, font->CalcTextSizeA(19*u,1e6f,0,hint.c_str()).x+40*u);
-		dl->AddRectFilled(ImVec2((W-w)/2,top_h+9*u), ImVec2((W+w)/2,top_h+48*u), IM_COL32(22,17,12,225),6*u);
-		centered((W-w)/2,top_h+9*u,w,39*u,hint,19,ivory);
+		surface(ImVec2((W-w)/2,top_h+9*u), ImVec2((W+w)/2,top_h+48*u), 12*u, panel);
+		centered((W-w)/2,top_h+9*u,w,39*u,hint,18,ivory);
 	}
 	if (!e->cv.gameover) {
 		auto cd = host ? host->countdown_status() :
@@ -933,7 +994,7 @@ void UICache::show_mobile_hud() {
 		if (!timer_txt.empty()) {
 			float ty = top_h + (hint.empty() ? 9*u : 54*u);
 			float tw = std::min(W-20*u, font->CalcTextSizeA(18*u,1e6f,0,timer_txt.c_str()).x+36*u);
-			dl->AddRectFilled(ImVec2((W-tw)/2,ty), ImVec2((W+tw)/2,ty+36*u), IM_COL32(62,28,12,228),6*u);
+			dl->AddRectFilled(ImVec2((W-tw)/2,ty), ImVec2((W+tw)/2,ty+36*u), panel,6*u);
 			dl->AddRect(ImVec2((W-tw)/2,ty), ImVec2((W+tw)/2,ty+36*u), gold, 6*u);
 			centered((W-tw)/2,ty,tw,36*u,timer_txt,18,gold);
 		}
@@ -945,8 +1006,8 @@ void UICache::show_mobile_hud() {
 	}
 	if (!chat_toast.empty() && (Sint32)(chat_toast_until - SDL_GetTicks()) > 0 && mobile_panel != bb::chat_menu) {
 		float cw = std::min(W * 0.55f, font->CalcTextSizeA(17*u, 1e6f, 0, chat_toast.c_str()).x + 32*u);
-		dl->AddRectFilled(ImVec2(inset, dock_y - 40*u), ImVec2(inset + cw, dock_y - 8*u), IM_COL32(20, 16, 12, 222), 6*u);
-		dl->AddRect(ImVec2(inset, dock_y - 40*u), ImVec2(inset + cw, dock_y - 8*u), IM_COL32(160, 124, 68, 200), 6*u);
+		dl->AddRectFilled(ImVec2(inset, dock_y - 40*u), ImVec2(inset + cw, dock_y - 8*u), panel, 6*u);
+		dl->AddRect(ImVec2(inset, dock_y - 40*u), ImVec2(inset + cw, dock_y - 8*u), edge, 6*u);
 		centered(inset, dock_y - 40*u, cw, 32*u, chat_toast, 17, ivory);
 	}
 	if (e->cv.gameover) str_scream(e->cv.victory ? tr("CHIẾN THẮNG") : tr("THẤT BẠI"));

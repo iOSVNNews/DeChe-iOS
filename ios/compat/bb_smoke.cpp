@@ -373,13 +373,19 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			if (!Mix_PlayingMusic()) throw std::runtime_error("Unmute button did not restart music");
 			aoe::ui::MobileSmoke::checkMenu(true);
 			screenshot("menu.png");
-			tap(.89f,.94f);
+			tap(.63f,.94f); // existing Save Match target in the wide pause menu
 		}
 		if (game_frames == 199) {
+			auto *slots = ImGui::FindWindowByName("##SaveSlotsOverlay");
+			if (!slots || !slots->Active) throw std::runtime_error("Save slots did not open through the HUD");
+			screenshot("save-sheet.png");
+			tap(.89f,.94f);
+		}
+		if (game_frames == 204) {
 			aoe::ui::MobileSmoke::checkMenu(false);
 			tap(.91f,.048f);
 		}
-		if (game_frames == 204) {
+		if (game_frames == 209) {
 			tap(.41f,.94f);
 			stage = 2;
 			home_frames = 0;
