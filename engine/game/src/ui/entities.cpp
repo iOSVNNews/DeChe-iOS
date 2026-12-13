@@ -19,7 +19,7 @@ static io::DrsId unit_slp(const Entity &ent, EntityState state, const EntityImgI
 		if (state == ST::moving || state == ST::attack_follow) return (io::DrsId)mov;
 		return (io::DrsId)alv;
 	};
-	if (state != ST::decaying) {
+	if (state != ST::dying && state != ST::decaying) {
 		if (ent.type == ET::melee1 && ent.has(U::axeman)) return pick(311, 205, 654, 415);
 		if (ent.type == ET::swordsman) {
 			if (ent.has(U::long_sword) || ent.has(U::legion)) return pick(333, 219, 677, 436);

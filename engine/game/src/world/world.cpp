@@ -105,6 +105,7 @@ void World::create_terrain() {
 	land_regions.clear();
 	ZoneScoped;
 	this->t.resize(scn.width, scn.height, scn.seed, scn.players.size(), scn.wrap, scn.type);
+	gate_owners.assign(size_t(t.w) * t.h, 0);
 	if (map_mode == 1 && t.random_map_pc(random_map, (unsigned)std::max(2, non_gaia_players()), pc_tiles))
 		printf("[map] PC random map %u (%s) %u x %u\n", random_map, pc_random_maps[random_map].title, t.w, t.h);
 	else if (!t.campaign_map(game_root, map_index, pc_tiles)) t.generate();
@@ -121,6 +122,12 @@ NetTerrainMod World::fetch_terrain(int x, int y, unsigned &w, unsigned &h) {
 	tm.x = x; tm.y = y; tm.w = w; tm.h = h;
 
 	return tm;
+}
+
+void World::set_gate(int x, int y, unsigned pid) {
+	if (!t.w || !t.h || x < 0 || y < 0 || x >= int(t.w) || y >= int(t.h)) return;
+	if (gate_owners.size() != size_t(t.w) * t.h) gate_owners.assign(size_t(t.w) * t.h, 0);
+	gate_owners[size_t(y) * t.w + x] = pid;
 }
 
 bool WorldView::try_convert(Entity &e, Entity &aggressor) {
@@ -140,6 +147,8 @@ bool WorldView::try_convert(Entity &e, Entity &aggressor) {
 
 	e.playerid = player;
 	e.civ_tag = w.players.at(player).init.civilization();
+	if (e.type == EntityType::gate && e.is_alive() && !e.is_constructing())
+		w.set_gate(int(std::round(e.x)), int(std::round(e.y)), player);
 	w.players.at(player).new_entity(e);
 
 	return true;
@@ -191,6 +200,7 @@ const std::string &WorldView::civ_name(unsigned player) const {
 
 void WorldView::building_done(Entity &bld) {
 	w.dirty_entities.emplace(bld.ref);
+	if (bld.type == EntityType::gate) w.set_gate(int(std::round(bld.x)), int(std::round(bld.y)), bld.playerid);
 }
 
 Entity *WorldView::drop_site(const Entity &worker) {
@@ -417,6 +427,7 @@ void World::tick_entities() {
 		if (ent.is_building()) {
 			land_regions.clear();
 			t.add_building(ent.type,ent.x,ent.y,false);
+			if (ent.type == EntityType::gate) set_gate(int(std::round(ent.x)), int(std::round(ent.y)), 0);
 		}
 		players[ent.playerid].lost_entity(ref);
 	}
@@ -815,6 +826,7 @@ void World::entity_kill(WorldEvent &ev) {
 		if (is_building(ent->type)) {
 			land_regions.clear();
 			t.add_building(ent->type,ent->x,ent->y,false);
+			if (ent->type == EntityType::gate) set_gate(int(std::round(ent->x)), int(std::round(ent->y)), 0);
 			spawn_particle(ParticleType::explode2, ent->x, ent->y);
 		}
 
@@ -827,6 +839,8 @@ void World::entity_kill(WorldEvent &ev) {
 void World::nuke_ref(IdPoolRef ref) {
 	ZoneScoped;
 	land_regions.clear();
+	if (auto *e = entities.try_get(ref); e && e->type == EntityType::gate)
+		set_gate(int(std::round(e->x)), int(std::round(e->y)), 0);
 	if (auto *e = entities.try_get(ref); e && is_resource(e->type) && !is_huntable(e->type) && e->type != EntityType::fish)
 		t.block_resource(e->x,e->y,false);
 	if (!entities.try_invalidate(ref))
@@ -1129,6 +1143,7 @@ void World::add_building(EntityType t, unsigned player, int x, int y) {
 
 	auto p = entities.emplace(t, player, x, y);
 	assert(p.second);
+	if (t == EntityType::gate) set_gate(x, y, player);
 	apply_civ_bonuses(p.first->second, players.at(player).init.civilization());
 
 	players.at(player).new_entity(p.first->second);
@@ -1385,6 +1400,7 @@ void World::create_entities() {
 	entities.clear();
 	train_queues.clear();
 	strategy_ticks = 0;
+	gate_owners.assign(size_t(t.w) * t.h, 0);
 
 	/*
 	strategy:

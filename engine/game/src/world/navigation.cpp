@@ -8,14 +8,9 @@ namespace aoe {
 bool WorldView::walkable(int x, int y, bool boat, unsigned playerid) {
 	auto &t = w.t;
 	if (x<0 || y<0 || x>=int(t.w) || y>=int(t.h) || t.is_obstructed(x,y)) return false;
-	if (!boat) {
-		for (const auto &kv : w.entities) {
-			const Entity &e = kv.second;
-			if (e.type == EntityType::gate && e.is_alive() && !e.is_constructing() &&
-			    int(std::round(e.x)) == x && int(std::round(e.y)) == y) {
-				if (playerid != 0 && !is_allied(playerid, e.playerid)) return false;
-			}
-		}
+	if (!boat && playerid != 0 && !w.gate_owners.empty()) {
+		unsigned gpid = w.gate_owners[size_t(y) * t.w + x];
+		if (gpid && !is_allied(playerid, gpid)) return false;
 	}
 	if (boat) return is_water(Terrain::tile_type(t.tile_at(x,y)));
 	if (!w.pc_tiles.empty()) {

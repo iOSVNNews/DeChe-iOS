@@ -114,7 +114,9 @@ class World final {
 	uint64_t strategy_ticks = 0;
 	std::vector<unsigned char> pc_tiles;
 	std::vector<int> land_regions;
+	std::vector<unsigned> gate_owners;
 	std::vector<std::vector<uint8_t>> player_fog;
+	void set_gate(int x, int y, unsigned pid);
 	unsigned fog_ticks = 0;
 	std::string game_root, load_path;
 	unsigned ai_level = 1, map_index = 0, map_mode = 0, random_map = 3;

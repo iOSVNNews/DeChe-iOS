@@ -293,6 +293,7 @@ bool World::load_game(const std::string &path) {
 	uint32_t ecount = 0;
 	if (!read_pod(in, ecount) || ecount > 100000u) return false;
 	entities.clear();
+	gate_owners.assign(size_t(t.w) * t.h, 0);
 	std::map<IdPoolRef, IdPoolRef> ref_map;
 	for (uint32_t i = 0; i < ecount; ++i) {
 		IdPoolRef old_ref{};
@@ -322,6 +323,8 @@ bool World::load_game(const std::string &path) {
 		    !read_pod(in, e.stats.hp) || !read_pod(in, e.stats.maxhp) ||
 		    !read_pod(in, e.stats.attack) || !read_pod(in, e.stats.attack_bld))
 			return false;
+		if (e.type == EntityType::gate && e.is_alive() && !e.is_constructing())
+			set_gate(int(std::round(e.x)), int(std::round(e.y)), e.playerid);
 		players.at(e.playerid).new_entity(e);
 	}
 
