@@ -318,9 +318,9 @@ public:
 			for (unsigned y = 10; y < 18; ++y)
 				navy.t.set({Terrain::tile_id(TileType::grass, 0)}, {0}, x, y, 1, 1);
 		navy.add_building(ET::town_center, 1, 6, 10);
-		navy.add_building(ET::dock, 1, 14, 12);
-		navy.add_unit(ET::melee1, 1, 12, 12);
-		navy.add_unit(ET::transport_boat, 1, 16, 12);
+		navy.add_building(ET::dock, 1, 14, 8);
+		navy.add_unit(ET::melee1, 1, 12, 16);
+		navy.add_unit(ET::transport_boat, 1, 15, 16);
 		auto &passenger = find(navy, ET::melee1, 1);
 		auto &ship = find(navy, ET::transport_boat, 1);
 		require(passenger.task_attack(ship), "Soldier targets transport ship to board");

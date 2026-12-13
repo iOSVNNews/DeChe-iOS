@@ -546,7 +546,7 @@ std::optional<SfxId> Entity::sfxtick() noexcept {
 }
 
 bool Entity::in_range(const Entity &e) const noexcept {
-	if (can_board(e)) return std::hypot(e.x-x, e.y-y)<=2.3f;
+	if (can_board(e)) return std::hypot(e.x-x, e.y-y)<=2.6f;
 	float reach=attack_range(&e);
 	if (e.is_building() || is_resource(e.type)) {
 		int size = e.is_building() ? int(entity_info.at((unsigned)e.type).size) : 1;
