@@ -9,8 +9,12 @@ bool WorldView::walkable(int x, int y, bool boat) {
 	auto &t = w.t;
 	if (x<0 || y<0 || x>=int(t.w) || y>=int(t.h) || t.is_obstructed(x,y)) return false;
 	if (boat) return is_water(Terrain::tile_type(t.tile_at(x,y)));
-	return !is_water(Terrain::tile_type(t.tile_at(x,y))) ||
-		(!w.pc_tiles.empty() && w.pc_tiles[y*t.w+x]==4); // ford
+	if (!w.pc_tiles.empty()) {
+		auto id=w.pc_tiles[y*t.w+x];
+		if (id==4) return true; // ford
+		if (id==14 || id==16) return false;
+	}
+	return !is_water(Terrain::tile_type(t.tile_at(x,y)));
 }
 
 // A* on the simulation grid. Stop on the perimeter of a work site. Never

@@ -55,7 +55,7 @@ bool World::research(unsigned pid, bool gear) {
 }
 
 void World::equip_unit(Entity &unit, unsigned levels) {
-	if (unit.type != EntityType::melee1) return;
+	if (!is_soldier(unit.type) || unit.type==EntityType::priest || is_boat(unit.type)) return;
 	unit.stats.attack += levels;
 	unit.stats.attack_bld += levels;
 	unit.stats.maxhp += 5 * levels;
@@ -69,6 +69,8 @@ void World::tick_strategy() {
 		Player &player = players[pid];
 		if (!player.alive) continue;
 		std::vector<IdPoolRef> workers, soldiers;
+		std::map<EntityType,Entity*> buildings;
+		unsigned farms=0;
 		Entity *center = nullptr, *barracks = nullptr;
 		bool house_pending = false, barracks_pending = false, storage = false, storage_pending = false;
 		unsigned queued = 0;
@@ -80,7 +82,11 @@ void World::tick_strategy() {
 			Entity &e = kv.second;
 			if (e.playerid != pid || !e.is_alive()) continue;
 			if (is_worker(e.type)) workers.push_back(e.ref);
-			if (e.type == EntityType::melee1) soldiers.push_back(e.ref);
+			if (is_soldier(e.type) && e.type!=EntityType::priest) soldiers.push_back(e.ref);
+			if (e.is_building()) {
+				if (!buildings.count(e.type) || !e.is_constructing()) buildings[e.type]=&e;
+				if (e.type==EntityType::farm) ++farms;
+			}
 			if (e.type == EntityType::town_center && !e.is_constructing()) center = &e;
 			if (e.type == EntityType::barracks) {
 				barracks_pending = e.is_constructing();
@@ -110,7 +116,7 @@ void World::tick_strategy() {
 				Entity &worker = entities.at(ref);
 				if (worker.delivering()) continue;
 				Entity *target = entities.try_get(worker.target_ref);
-				if (target && worker.can_build(*target)) continue;
+				if (target && (worker.can_build(*target) || worker.can_farm(*target))) continue;
 				builder = &worker;
 				break;
 			}
@@ -121,6 +127,21 @@ void World::tick_strategy() {
 				ai_build(*builder, EntityType::barracks, (int)center->x, (int)center->y);
 			else if (builder && !storage && !storage_pending && dev.age >= 2)
 				ai_build(*builder, EntityType::storage_pit, (int)center->x, (int)center->y);
+			else if (builder && storage && dev.age>=2 && player.res.wood>=160) {
+				using E=EntityType;
+				auto plan=[&](E type) {
+					if (buildings.count(type) || dev.age<unlock_age(type)) return false;
+					auto need=prerequisite(type);
+					if (need!=E::max && (!buildings.count(need) || buildings[need]->is_constructing())) return false;
+					return ai_build(*builder,type,int(center->x),int(center->y));
+				};
+				if (!plan(E::granary) && !plan(E::market) && buildings.count(E::market) &&
+				    !buildings[E::market]->is_constructing()) {
+					if (farms<2+ai_level && (!farms || !buildings[E::farm]->is_constructing()))
+						ai_build(*builder,E::farm,int(center->x),int(center->y));
+					else if (!plan(E::range)) plan(E::stable);
+				}
+			}
 			// Keep jobs stable while a worker is walking. Never pull a builder
 			// off an unfinished structure or interrupt a worker defending itself.
 			std::sort(workers.begin(), workers.end());
@@ -139,9 +160,13 @@ void World::tick_strategy() {
 				    (job == EntityType::stone && player.res.stone >= 200)) job = EntityType::berries;
 				if (worker.is_attacking() && target && target->is_alive() && target->is_type(job)) continue;
 				Entity *site = view.try_get_alive(worker.x, worker.y, job);
+				if (job==EntityType::berries && (!site || std::hypot(site->x-worker.x,site->y-worker.y)>14)) {
+					auto *deer=view.try_get_alive(worker.x,worker.y,EntityType::gazelle);
+					if (deer && std::hypot(deer->x-worker.x,deer->y-worker.y)<14) site=deer;
+				}
 				if (!site && worker.state == EntityState::alive)
 					site = view.try_get_alive(worker.x, worker.y, job == EntityType::berries ? EntityType::grass_tree1 : EntityType::berries);
-				if (site && worker.task_attack(*site)) dirty_entities.emplace(ref);
+				if (site && worker.target_ref!=site->ref && worker.task_attack(*site)) dirty_entities.emplace(ref);
 			}
 			if (workers.size() >= (ai_level == 0 ? 5u : 4u) && !dev.seconds) {
 				if (dev.available(true)) { if (storage) research(pid, true); }
@@ -154,6 +179,13 @@ void World::tick_strategy() {
 				queue_unit(*center, EntityType::villager);
 			if (!saving && barracks && workers.size() >= 6 && (dev.age >= 2 || soldiers.size()<2) && train_queues[barracks->ref].units.empty())
 				queue_unit(*barracks, EntityType::melee1);
+			if (!saving && dev.age>=2 && player.res.food>150 && pop+queued<cap) {
+				for (auto type : {EntityType::archer,dev.age>=3 ? EntityType::cavalry : EntityType::scout}) {
+					auto found=buildings.find(producer_for(type));
+					if (found!=buildings.end() && train_queues[found->second->ref].units.empty() &&
+					    queue_unit(*found->second,type)) break;
+				}
+			}
 		}
 		// Defend locally from the start. Only send a developed force across the map.
 		unsigned travel = pc_tiles.empty() ? 0 : pc_maps[map_index].water_percent;

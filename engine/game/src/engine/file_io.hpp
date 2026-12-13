@@ -27,6 +27,7 @@ public:
 	int try_read(void *ptr, int &size) noexcept;
 
 	template<typename T> void read(T *ptr, int len) {
+		if (len == 0) return;
 		size_t objsize = sizeof *ptr;
 		if (len < 0 || objsize > INT_MAX || ((int)objsize > INT_MAX / len))
 			throw std::runtime_error("CI_fstream: read: len overflow");

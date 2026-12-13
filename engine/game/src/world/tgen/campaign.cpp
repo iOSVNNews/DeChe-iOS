@@ -42,8 +42,8 @@ bool Terrain::campaign_map(const std::string &root, unsigned map, std::vector<un
 			size_t at = pos+12+3*(x*h+y), j = y*w+x;
 			unsigned char id = raw[j] = data[at];
 			if (id > 35 || data[at+1] > 8) { raw.clear(); return false; }
-			TileType base = (id==1 || id==4 || id==22) ? TileType::water :
-				(id==2 || id==6 || id==13) ? TileType::desert : TileType::grass;
+			TileType base = (id==1 || id==3 || id==4 || id==15 || id==22) ? TileType::water :
+				(id==2 || id==6 || id==11 || id==13 || id==14) ? TileType::desert : TileType::grass;
 			tiles[j] = tile_id(base, base == TileType::water ? 0 : (x*17+y*31+x*y)%9);
 			hmap[j] = data[at+1];
 		}

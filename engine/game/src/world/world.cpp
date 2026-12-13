@@ -181,8 +181,22 @@ void World::tick_entities() {
 	for (auto &kv : entities) {
 		Entity &ent = kv.second;
 
-		if (is_building(ent.type) || is_resource(ent.type))
+		if (ent.type==EntityType::tower && ent.state==EntityState::alive) {
+			if (ent.cooldown) { --ent.cooldown; continue; }
+			Entity *enemy=nearest_enemy(ent,pc::tower.range);
+			ent.cooldown=enemy ? pc::tower.reload_ms*DEFAULT_TICKS_PER_SECOND/1000 : DEFAULT_TICKS_PER_SECOND/2;
+			if (enemy) {
+				enemy->hit(wv,ent);
+				dirty_entities.emplace(enemy->ref);
+				if (!enemy->is_alive()) {
+					died_entities.emplace(enemy->ref);
+					if (enemy->is_building()) players[ent.playerid].killed_building();
+					else players[ent.playerid].killed_unit();
+				}
+			}
 			continue;
+		}
+		if (is_building(ent.type) || is_resource(ent.type)) continue;
 
 		if (ent.cooldown) --ent.cooldown;
 		bool alive = ent.is_alive();
@@ -1139,7 +1153,7 @@ void World::create_entities() {
 			int size = t.w/3, best = INT_MAX;
 			// A 15x15 clearing fits even in the smallest sector. Search the
 			// full interior rather than testing only its center on small maps.
-			const int margin = 7;
+			const int margin = std::clamp((size-2)/3,7,14);
 			const int target_x = t_x, target_y = t_y;
 			for (int y=sector[1]*size+margin; y<(sector[1]+1)*size-margin-1; y+=2)
 				for (int x=sector[0]*size+margin; x<(sector[0]+1)*size-margin-1; x+=2) {
@@ -1211,14 +1225,14 @@ void World::create_entities() {
 	if (!pc_tiles.empty()) {
 		for (unsigned y=0; y<t.h; ++y) for (unsigned x=0; x<t.w; ++x) {
 			auto id = pc_tiles[y*t.w+x];
-			if (id != 10 && id != 13 && id != 20) continue;
+			if (id != 10 && id != 13 && id != 19 && id != 20) continue;
 			if (!is_dry_land(Terrain::tile_type(t.tile_at(x,y)))) continue;
 			// Sample dense forests to keep the simulation and initial network transfer bounded.
 			if ((x*37+y*71+x*y*3)%std::max(1u,t.w*t.h/4500) != 0) continue;
 			bool clearing = std::any_of(bases.begin(), bases.end(), [&](auto b) {
 				return std::abs(b.first-(int)x)<9 && std::abs(b.second-(int)y)<9;
 			});
-			if (!clearing) add_resource(id == 10 ? grass_tree(x+2*y) : desert_tree(x+2*y),x,y,0);
+			if (!clearing) add_resource((id == 10 || id==19) ? grass_tree(x+2*y) : desert_tree(x+2*y),x,y,0);
 		}
 	}
 	for (unsigned y=2;y+2<t.h;y+=5) for (unsigned x=2;x+2<t.w;x+=5)

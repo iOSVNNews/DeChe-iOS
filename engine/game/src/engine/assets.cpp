@@ -84,6 +84,7 @@ IdPoolRef ImageSet::try_at(unsigned color, unsigned index) const {
 
 void Animation::load(io::DRS &drs, const SDL_Palette *pal, io::DrsId id) {
 	Slp slp(drs.open_slp((DrsId)id));
+	if (slp.frames.empty()) throw std::runtime_error("Empty animation "+std::to_string((unsigned)id));
 
 	images.reset(new Image[all_count = image_count = slp.frames.size()]);
 	dynamic = false;
