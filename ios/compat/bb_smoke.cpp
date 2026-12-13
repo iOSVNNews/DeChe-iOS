@@ -21,6 +21,12 @@ public:
 		eng->cfg.map_size = 12; // Birth of Rome
 		if (eng->cfg.map_tiles() != 250) throw std::runtime_error("Expected a 250x250 map");
 		eng->cfg.civilization = 15;
+		eng->cfg.player_color = 2;
+		eng->cfg.team_mode = 3;
+		eng->cfg.team[2] = 1;
+		eng->cfg.team[3] = 3;
+		eng->cfg.reveal_map = true;
+		eng->cfg.fog = false;
 		eng->cfg.opponents = 7;
 		eng->cfg.difficulty = 2;
 		eng->cfg.rich_start = true;
@@ -96,6 +102,28 @@ public:
 			throw std::runtime_error("Civilization selection did not reach the match");
 		if (eng->gv.t.w != eng->cfg.map_tiles() || eng->gv.players.size() != eng->cfg.opponents + 2u)
 			throw std::runtime_error("Match configuration did not reach the client");
+		if (eng->cfg.team_mode==3) {
+			if (eng->ui.display_color(1)!=2 || eng->ui.display_color(2)!=1)
+				throw std::runtime_error("Color choice did not reach the match");
+			for (unsigned i=1;i<=8;++i)
+				if (eng->gv.players.at(i).init.team!=unsigned(eng->cfg.team[i-1]))
+					throw std::runtime_error("Custom teams did not reach the match");
+		}
+	}
+	static void checkSlots() {
+		auto &ui=eng->ui;
+		for (unsigned i=1;i<=12;++i)
+			if (bb::has_save_game(i)) return; // Never overwrite existing saves.
+		for (int i=0;i<12;++i) {
+			ui.bb_action(bb::save_game);
+			ui.bb_action(bb::save_slot_1+i);
+			if (!bb::has_save_game(i+1) || ui.mobile_panel!=0)
+				throw std::runtime_error("Unable to create a distinct save in slot "+std::to_string(i+1));
+		}
+		ui.bb_action(bb::save_game);
+		ui.bb_action(bb::save_slot_1+11);
+		if (ui.confirm_slot!=12 || ui.mobile_panel!=bb::save_game)
+			throw std::runtime_error("Missing overwrite confirmation");
 	}
 	static void checkPage(unsigned page) {
 		if (eng->ui.mobile_panel!=bb::build_menu || eng->ui.build_page!=page)
@@ -365,6 +393,10 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			if (!Mix_PlayingMusic()) throw std::runtime_error("Unmute button did not restart music");
 			aoe::ui::MobileSmoke::checkMenu(true);
 			screenshot("menu.png");
+			aoe::ui::MobileSmoke::checkSlots();
+		}
+		if (game_frames == 197) {
+			screenshot("save-slots.png");
 			tap(.89f,.94f);
 		}
 		if (game_frames == 199) {

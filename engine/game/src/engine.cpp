@@ -39,6 +39,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <random>
+#include <algorithm>
 
 #include <mutex>
 #include <memory>
@@ -321,12 +322,19 @@ void Engine::bb_quick_tick() {
 		if (cfg.death_match) match.res = Resources(20000, 20000, 10000, 5000);
 		else if (cfg.rich_start) match.res = Resources(800, 800, 300, 300);
 		c->send_scn_vars(match);
+		unsigned teams[MAX_PLAYERS]{};
+		for (unsigned i=1; i<n; ++i) {
+			if (cfg.team_mode==3) teams[i]=unsigned(cfg.team[i-1]);
+			else if (cfg.team_mode==1) teams[i]=1+(i-1)%2;
+			else if (cfg.team_mode==2) teams[i]=1+(i-1)%std::min(3u,n-1);
+			else teams[i]=i;
+		}
+		if (cfg.team_mode==2)
+			std::shuffle(teams+1, teams+n, std::mt19937(match.seed));
 		for (unsigned i=1; i<n; ++i) {
 			if (!old_lang.civ_names.empty())
 				c->send_set_player_civ(i,(cfg.civilization+i-1)%old_lang.civ_names.size());
-			unsigned team = cfg.team_mode == 3 ? unsigned(cfg.team[i-1]) : cfg.team_mode == 1 ? (1u + ((i - 1u) & 1u)) :
-				cfg.team_mode == 2 ? (1u + ((i + (match.seed & 1u)) % std::min(3u, std::max(2u, n - 1u)))) : i;
-			c->send_set_player_team(i, team);
+			c->send_set_player_team(i, teams[i]);
 		}
 		c->claim_player(1);
 		bb_quick_stage = 2;

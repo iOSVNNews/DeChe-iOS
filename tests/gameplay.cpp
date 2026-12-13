@@ -15,7 +15,7 @@
 namespace aoe {
 
 static void require(bool condition, const char *message) {
-	if (!condition) throw std::runtime_error(message);
+	if (!condition) { std::cerr << "Check failed: " << message << std::endl; throw std::runtime_error(message); }
 }
 
 class TestServer final : public IServer {
@@ -621,6 +621,16 @@ public:
 		}
 		auto progress = ai.development(2);
 		std::cout << "AI age " << progress.age << " gear " << progress.gear << " population " << ai.population(2) << std::endl;
+		if (progress.age < 2 || progress.gear < 1) {
+			auto &r=ai.players[2].res;
+			std::cerr<<"AI wood/food/gold/stone "<<r.wood<<" "<<r.food<<" "<<r.gold<<" "<<r.stone<<" buildings "<<ai.age_buildings(2,1)<<" remaining "<<progress.seconds<<std::endl;
+			for (auto &kv:ai.entities) {
+				auto &e=kv.second;
+				if (e.playerid!=2) continue;
+				auto *dest=ai.entities.try_get(e.target_ref);
+				std::cerr<<"unit "<<int(e.type)<<" at "<<e.x<<","<<e.y<<" state "<<int(e.state)<<" target "<<(dest?int(dest->type):-1)<<" returning "<<e.delivering()<<std::endl;
+			}
+		}
 		require(progress.age >= 2 && progress.gear >= 1, "AI must gather minerals, advance and equip units");
 		bool raided = false, house = false;
 		for (auto &kv : ai.entities) {
@@ -686,6 +696,11 @@ public:
 		{
 			Server srv;
 			std::thread st([&]() { srv.mainloop(39768, 1, true); });
+			struct ServerGuard {
+				Server &server;
+				std::thread &thread;
+				~ServerGuard() { server.close(); if (thread.joinable()) thread.join(); }
+			} guard{srv,st};
 			srv.wait_active(true);
 			Client c1("Host"), c2("Guest");
 			c1.start("127.0.0.1", 39768);
@@ -725,8 +740,6 @@ public:
 			require(pv2.has_value() && pv2->res.food >= 1200, "Remote client cheat syncs resources");
 			c2.stop();
 			c1.stop();
-			srv.close();
-			if (st.joinable()) st.join();
 		}
 
 		std::cout << "PASS: resources, host training, construction, population, combat, allies, AI, collision, cheats & TCP multiplayer sync\n";

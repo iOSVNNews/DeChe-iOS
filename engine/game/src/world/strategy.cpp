@@ -343,7 +343,7 @@ void World::tick_strategy() {
 			if (soldier.state != EntityState::alive || soldier.is_garrisoned()) continue;
 			Entity *enemy = nearest_enemy(soldier, raid ? -1.0f : 7.0f);
 			if (enemy && soldier.task_attack(*enemy)) { dirty_entities.emplace(soldier.ref); continue; }
-			if (cpu && !scout_unit && (soldier.type == EntityType::scout || !raid) &&
+			if (cpu && dev.age >= 2 && !scout_unit && (soldier.type == EntityType::scout || !raid) &&
 			    pid < player_fog.size() && t.w && t.h) {
 				scout_unit = &soldier;
 				int rx = int((strategy_ticks * 17u + pid * 53u) % t.w);
