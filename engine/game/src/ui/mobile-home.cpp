@@ -94,10 +94,29 @@ void Engine::show_mobile_home() {
 		sfx.play_sfx(SfxId::ui_click);
 		bb_quick_game();
 	}
-	bool has_save = bb::has_save_game();
+	bool has_save = false;
+	for (unsigned i=1;i<=12;++i) if (bb::has_save_game(i)) { has_save=true; break; }
 	if (menu_button("##continue", "TIẾP TỤC TRẬN", 1, false, assets_good && !busy && has_save, has_save ? "Đã lưu" : "Chưa lưu")) {
 		sfx.play_sfx(SfxId::ui_click);
-		bb_load_game();
+		ImGui::OpenPopup("Tải trận đã lưu");
+	}
+	ImGui::SetNextWindowSize(ImVec2(std::min(W-40,680*u),0));
+	if (ImGui::BeginPopupModal("Tải trận đã lưu",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
+		float sw = (ImGui::GetContentRegionAvail().x-2*ImGui::GetStyle().ItemSpacing.x)/3;
+		for (unsigned i=1;i<=12;++i) {
+			if ((i-1)%3) ImGui::SameLine();
+			bool saved=bb::has_save_game(i);
+			std::string title="Ô "+std::to_string(i)+(saved ? "  ·  Tải trận" : "  ·  Trống");
+			ImGui::BeginDisabled(!saved);
+			if (ImGui::Button(title.c_str(),ImVec2(sw,54*u))) {
+				bb_slot=i;
+				ImGui::CloseCurrentPopup();
+				bb_load_game();
+			}
+			ImGui::EndDisabled();
+		}
+		if (ImGui::Button("Đóng",ImVec2(-1,46*u))) ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
 	}
 	if (menu_button("##settings", "CÀI ĐẶT", 2, false, true)) ImGui::OpenPopup("Cài đặt##home");
 	{
@@ -460,7 +479,7 @@ void Engine::show_mobile_home() {
 		static int page = 0;
 		const char *rivals[] = {"1", "2", "3", "4", "5", "6", "7"};
 		const char *resources[] = {"Tiêu chuẩn", "Dồi dào", "Death Match"};
-		const char *teams[] = {"Tự do", "2 phe", "Ngẫu nhiên"};
+		const char *teams[] = {"Tự do", "2 phe", "Ngẫu nhiên", "Tự chia"};
 		const char *levels[] = {"Dễ", "Vừa", "Khó"};
 		const char *map_modes[] = {"Địa hình (64)", "Random (10)", "Chiến dịch (64)"};
 		const char *rmap_sizes[] = {"72×72", "120×120", "168×168", "250×250"};
@@ -529,7 +548,11 @@ void Engine::show_mobile_home() {
 		int pace = choices("Tốc độ", speeds, 3, cfg.pace);
 		int level = choices("Độ khó AI", levels, 3, cfg.difficulty);
 		int count = 1 + choices("Đối thủ", rivals, 7, cfg.opponents - 1);
-		int tmode = choices("Chia đội", teams, 3, cfg.team_mode);
+		int tmode = cfg.team_mode;
+		if (mode != 2) {
+			tmode = choices("Chia đội", teams, 4, cfg.team_mode);
+			if (tmode==3 && cfg.team_mode!=3) ImGui::OpenPopup("Xếp đội");
+		} else ImGui::TextUnformatted("Chiến dịch dùng quan hệ đồng minh của màn chơi.");
 		int rmode = choices("Tài nguyên", resources, 3, cfg.death_match ? 2 : (cfg.rich_start ? 1 : 0));
 		bool rich = rmode == 1, dm = rmode == 2;
 		if (pace != cfg.pace || level != cfg.difficulty || size != cfg.map_size || count != cfg.opponents ||
@@ -540,9 +563,63 @@ void Engine::show_mobile_home() {
 			cfg.map_mode = mode; cfg.random_map = rmap; cfg.random_size = rsize;
 			save();
 		}
-		bool revealed = cfg.reveal_map;
-		if (ImGui::Checkbox("Mở sẵn bản đồ (tắt sương mù)", &revealed)) { cfg.reveal_map = revealed; save(); }
+		float pair_w=(ImGui::GetContentRegionAvail().x-ImGui::GetStyle().ItemSpacing.x)*.5f;
+		const char *colors[]={"Xanh dương","Đỏ","Vàng","Nâu","Cam","Xanh lá","Trắng","Xanh ngọc"};
+		if (ImGui::Button((std::string("Màu quân  ·  ")+colors[cfg.player_color-1]).c_str(),ImVec2(pair_w,37*u)))
+			ImGui::OpenPopup("Màu quân");
 		ImGui::SameLine();
+		if (ImGui::Button("Bản đồ & ánh sáng",ImVec2(-1,37*u))) ImGui::OpenPopup("Hiển thị bản đồ");
+		if (mode!=2 && tmode==3) {
+			std::string summary="Xếp đội   ·   Bạn ở đội "+std::to_string(cfg.team[0])+"   ·   Máy";
+			for (int j=1;j<=count;++j) summary+="  "+std::to_string(cfg.team[j]);
+			if (ImGui::Button(summary.c_str(),ImVec2(-1,34*u))) ImGui::OpenPopup("Xếp đội");
+		}
+		ImGui::SetNextWindowSize(ImVec2(std::min(W-40,690*u),0));
+		if (ImGui::BeginPopupModal("Xếp đội",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
+			ImGui::TextUnformatted("Cùng số là đồng minh. Chọn ít nhất hai đội.");
+			const char *digits[]={"1","2","3","4","5","6","7","8"};
+			bool opponent=false;
+			for (int j=0;j<=count;++j) {
+				std::string label=j ? "Máy "+std::to_string(j) : "Bạn";
+				int team=1+choices(label.c_str(),digits,8,cfg.team[j]-1);
+				if (team!=cfg.team[j]) { cfg.team[j]=team; save(); }
+				opponent |= team!=cfg.team[0];
+			}
+			ImGui::BeginDisabled(!opponent);
+			if (ImGui::Button("Xong",ImVec2(-1,44*u))) ImGui::CloseCurrentPopup();
+			ImGui::EndDisabled();
+			ImGui::EndPopup();
+		}
+		if (ImGui::BeginPopupModal("Màu quân",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
+			const ImU32 swatches[]={0xffed8532,0xff4141de,0xff34ddef,0xff345e98,0xff187cf1,0xff459733,0xffefefef,0xffdfdc35};
+			for (int j=0;j<8;++j) {
+				if (j%2) ImGui::SameLine();
+				ImGui::PushID(j);
+				bool pick=ImGui::ColorButton("##mau",ImGui::ColorConvertU32ToFloat4(swatches[j]),ImGuiColorEditFlags_NoTooltip,ImVec2(40*u,44*u));
+				ImGui::SameLine();
+				if (ImGui::Button(colors[j],ImVec2(180*u,44*u)) || pick) {
+					cfg.player_color=j+1; save(); ImGui::CloseCurrentPopup();
+				}
+				ImGui::PopID();
+			}
+			if (ImGui::Button("Đóng", ImVec2(-1,42*u))) ImGui::CloseCurrentPopup();
+			ImGui::EndPopup();
+		}
+		ImGui::SetNextWindowSize(ImVec2(std::min(W-40,660*u),0));
+		if (ImGui::BeginPopupModal("Hiển thị bản đồ",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
+			const char *mapopts[]={"Tự khám phá","Mở toàn bản đồ"};
+			const char *fogopts[]={"Tắt","Bật"};
+			const char *lightopts[]={"Dịu","Chuẩn","Sáng"};
+			int known=choices("Địa hình",mapopts,2,cfg.reveal_map);
+			int fog=choices("Sương mù",fogopts,2,cfg.fog);
+			int light=choices("Ánh sáng",lightopts,3,cfg.brightness);
+			if (known!=cfg.reveal_map || fog!=cfg.fog || light!=cfg.brightness) {
+				cfg.reveal_map=known; cfg.fog=fog; cfg.brightness=light; save();
+			}
+			ImGui::TextWrapped("%s", fog ? "Quân địch ngoài tầm nhìn sẽ bị ẩn." : "Vùng đã khám phá luôn hiện rõ.");
+			if (ImGui::Button("Xong",ImVec2(-1,46*u))) ImGui::CloseCurrentPopup();
+			ImGui::EndPopup();
+		}
 		bool enabled = sfx.is_enabled_sound();
 		if (ImGui::Checkbox("Hiệu ứng âm thanh", &enabled)) { sfx.set_enable_sound(enabled); save(); }
 		float volume = sfx.get_sound_volume();
@@ -559,7 +636,12 @@ void Engine::show_mobile_home() {
 			}
 			ImGui::EndDisabled();
 		}
-		if (ImGui::Button("Đóng", ImVec2(-1, 48 * u))) ImGui::CloseCurrentPopup();
+		if (ImGui::Button("Đóng", ImVec2(-1, 48 * u))) {
+			bool foe = mode==2 || tmode!=3;
+			for (int j=1;j<=count;++j) foe |= cfg.team[0]!=cfg.team[j];
+			if (!foe) ImGui::OpenPopup("Xếp đội");
+			else ImGui::CloseCurrentPopup();
+		}
 		ImGui::EndPopup();
 	}
 	ImGui::PopFont();

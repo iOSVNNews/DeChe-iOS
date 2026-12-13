@@ -86,8 +86,12 @@ const char *kReadme =
 } // namespace
 
 const std::string &documents() { return g_docs; }
-std::string save_game_path() { return (g_docs.empty() ? "." : g_docs) + "/savegame.deche"; }
-bool has_save_game() { return is_file(save_game_path()); }
+std::string save_game_path(unsigned slot) {
+	if (slot < 1 || slot > 12) return {};
+	return (g_docs.empty() ? "." : g_docs) + std::string("/savegame") +
+		(slot==1 ? "" : "-" + std::to_string(slot)) + ".deche";
+}
+bool has_save_game(unsigned slot) { return is_file(save_game_path(slot)); }
 
 void init() {
 	const char *home = getenv("HOME");

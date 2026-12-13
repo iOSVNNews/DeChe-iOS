@@ -99,7 +99,7 @@ void UICache::load_entities() {
 			io::DrsId gif = (io::DrsId)(ent.type == EntityType::artifact ? 244 : 248);
 			if (a.has_animation(gif)) {
 				const ImageSet &s_tc = a.anim_at(gif);
-				const gfx::ImageRef &tc = a.at(s_tc.try_at(ent.playerid, 0));
+				const gfx::ImageRef &tc = a.at(s_tc.try_at(display_color(ent.playerid), 0));
 				entities.emplace_back(ent.ref, tc.ref, tpos.x - tc.hotspot_x, tpos.y - tc.hotspot_y,
 					tc.bnds.w, tc.bnds.h, tc.s0, tc.t0, tc.s1, tc.t1, tpos.y, false);
 			}
@@ -119,7 +119,7 @@ void UICache::load_entities() {
 			io::DrsId gif = info.slp_decay;
 
 			const ImageSet &s_tc = a.anim_at(gif);
-			IdPoolRef imgref = s_tc.try_at(ent.playerid, ent.subimage);
+			IdPoolRef imgref = s_tc.try_at(display_color(ent.playerid), ent.subimage);
 			const gfx::ImageRef &tc = a.at(imgref);
 
 			float x0 = tpos.x - tc.hotspot_x;
@@ -166,7 +166,7 @@ void UICache::load_entities() {
 				const ImageSet &s_c = a.anim_at(ei.size <= 2 ? io::DrsId::bld_construct2 : io::DrsId::bld_construct3);
 				unsigned n = (unsigned)std::max<size_t>(1, s_c.dynamic ? s_c.imgs.size() / MAX_PLAYERS : s_c.imgs.size());
 				unsigned frame = std::min<unsigned>(n - 1, (unsigned)(n * ent.stats.hp / std::max(1u, ent.stats.maxhp)));
-				IdPoolRef imgref = s_c.try_at(ent.playerid, frame);
+				IdPoolRef imgref = s_c.try_at(display_color(ent.playerid), frame);
 				const gfx::ImageRef &img = a.at(imgref);
 
 				x0 = tpos.x - img.hotspot_x;
@@ -190,7 +190,7 @@ void UICache::load_entities() {
 			if (!a.has_animation(color)) color = base;
 			if (color != base) {
 				const ImageSet &s_tc = a.anim_at(base);
-				IdPoolRef imgref = s_tc.try_at(ent.playerid, model.frame);
+				IdPoolRef imgref = s_tc.try_at(display_color(ent.playerid), model.frame);
 				const gfx::ImageRef &tc = a.at(imgref);
 
 				x0 = tpos.x - tc.hotspot_x;
@@ -200,7 +200,7 @@ void UICache::load_entities() {
 			}
 
 			const ImageSet &s_tcp = a.anim_at(color);
-			IdPoolRef imgref = s_tcp.try_at(ent.playerid, model.frame);
+			IdPoolRef imgref = s_tcp.try_at(display_color(ent.playerid), model.frame);
 			const gfx::ImageRef &tcp = a.at(imgref);
 
 			x0 = tpos.x - tcp.hotspot_x;
@@ -234,7 +234,7 @@ void UICache::load_entities() {
 			io::DrsId gif = (io::DrsId)(ent.type == EntityType::artifact ? 244 : 248);
 			if (a.has_animation(gif)) {
 				const ImageSet &s_tc = a.anim_at(gif);
-				const gfx::ImageRef &tc = a.at(s_tc.try_at(ent.playerid, 0));
+				const gfx::ImageRef &tc = a.at(s_tc.try_at(display_color(ent.playerid), 0));
 				entities.emplace_back(ent.ref, tc.ref, tpos.x - tc.hotspot_x, tpos.y - tc.hotspot_y,
 					tc.bnds.w, tc.bnds.h, tc.s0, tc.t0, tc.s1, tc.t1, tpos.y, false);
 			}
@@ -349,7 +349,7 @@ void UICache::load_entities() {
 			if (!a.has_animation(gif)) gif = info.slp_alive;
 
 			const ImageSet &s_tc = a.anim_at(gif);
-			IdPoolRef imgref = s_tc.try_at(ent.playerid, ent.subimage);
+			IdPoolRef imgref = s_tc.try_at(display_color(ent.playerid), ent.subimage);
 			const gfx::ImageRef &tc = a.at(imgref);
 
 			float x0 = tpos.x - tc.hotspot_x;

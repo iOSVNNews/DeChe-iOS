@@ -65,12 +65,17 @@ ipStatus Config::load(const std::string &path) {
 	if (ini.try_clamp("match", "map_mode", choice, 0, 2) == ipStatus::ok) map_mode = (int)choice;
 	if (ini.try_clamp("match", "random_map", choice, 0, 9) == ipStatus::ok) random_map = (int)choice;
 	if (ini.try_clamp("match", "random_size", choice, 0, 3) == ipStatus::ok) random_size = (int)choice;
-	if (ini.try_clamp("match", "team_mode", choice, 0, 2) == ipStatus::ok) team_mode = (int)choice;
+	if (ini.try_clamp("match", "team_mode", choice, 0, 3) == ipStatus::ok) team_mode = (int)choice;
 	if (ini.try_clamp("match", "opponents", choice, 1, 7) == ipStatus::ok) opponents = (int)choice;
 	if (ini.try_clamp("match", "difficulty", choice, 0, 2) == ipStatus::ok) difficulty = (int)choice;
 	if (ini.try_clamp("match", "civ", choice, 0, 15) == ipStatus::ok) civilization = (int)choice;
 	rich_start = ini.get_or_default("match", "rich_start", false);
 	reveal_map = ini.get_or_default("match", "reveal_map", false);
+	fog = ini.get_or_default("match", "fog", !reveal_map);
+	if (ini.try_clamp("match","color",choice,1,8)==ipStatus::ok) player_color=int(choice);
+	if (ini.try_clamp("match","brightness",choice,0,2)==ipStatus::ok) brightness=int(choice);
+	for (int i=0;i<8;++i)
+		if (ini.try_clamp("match",("team_"+std::to_string(i)).c_str(),choice,1,8)==ipStatus::ok) team[i]=int(choice);
 	death_match = ini.get_or_default("match", "death_match", false);
 
 
@@ -114,6 +119,10 @@ void Config::save(const std::string &path) {
 	ini.add_cache("match", "rich_start", rich_start);
 	ini.add_cache("match", "reveal_map", reveal_map);
 	ini.add_cache("match", "death_match", death_match);
+	ini.add_cache("match","color",double(player_color));
+	ini.add_cache("match","brightness",double(brightness));
+	ini.add_cache("match","fog",fog);
+	for (int i=0;i<8;++i) ini.add_cache("match","team_"+std::to_string(i),double(team[i]));
 	ini.add_cache("match", "difficulty", (double)difficulty);
 
 	const char *section = "audio";

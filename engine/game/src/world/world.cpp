@@ -594,9 +594,9 @@ void World::tick_players() {
 		if (!players[1].alive) { stop(0); return; }
 		unsigned villagers=0;
 		bool granary=false, pit=false, dock=false;
-		for (auto ref : players[1].entities) {
-			auto *e=entities.try_get(ref);
-			if (!e || !e->is_alive() || e->is_constructing()) continue;
+		for (auto &kv : entities) {
+			auto *e=&kv.second;
+			if (e->playerid!=1 || !e->is_alive() || e->is_constructing()) continue;
 			villagers += is_worker(e->type);
 			granary |= e->type==EntityType::granary;
 			pit |= e->type==EntityType::storage_pit;

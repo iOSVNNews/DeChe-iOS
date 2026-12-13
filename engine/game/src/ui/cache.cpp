@@ -35,6 +35,12 @@ unsigned UICache::player_index() const {
 	return e->cv.playerindex;
 }
 
+unsigned UICache::display_color(unsigned pid) const {
+	unsigned mine=player_index(), chosen=unsigned(e->cfg.player_color);
+	if (!mine || !pid) return pid;
+	return pid==mine ? chosen : pid==chosen ? mine : pid;
+}
+
 void UICache::mouse_left_process() {
 	ZoneScoped;
 
@@ -282,9 +288,22 @@ bool UICache::bb_action(int action) {
 		return true;
 	}
 	if (action == bb::save_game) {
+		confirm_slot = 0;
+		mobile_panel = bb::save_game;
+		return true;
+	}
+	if (mobile_panel == bb::save_game && action>=bb::save_slot_1 && action<bb::save_slot_1+12) {
 		auto *host = dynamic_cast<Server *>(e->server.get());
-		if (!host) return notify("Chỉ lưu được trận trên máy");
-		return host->save_game(bb::save_game_path()) ? notify("Đã lưu trận đấu", true) : notify("Không lưu được trận đấu");
+		if (!host) return notify("Chỉ chủ trận có thể lưu");
+		unsigned slot = unsigned(action-bb::save_slot_1)+1;
+		if (bb::has_save_game(slot) && confirm_slot!=slot) {
+			confirm_slot=slot;
+			return notify("Chạm lại ô đã chọn để ghi đè");
+		}
+		if (!host->save_game(bb::save_game_path(slot))) return notify("Không lưu được trận đấu");
+		confirm_slot=0;
+		mobile_panel=0;
+		return notify(("Đã lưu trận vào ô "+std::to_string(slot)).c_str(), true);
 	}
 	if (action==bb::more_buildings) {
 		place_type=-1;
@@ -304,6 +323,7 @@ bool UICache::bb_action(int action) {
 		train_page = 0;
 		tech_page = 0;
 		cam_centered = false;
+		ui_fog.clear(); ui_fog_tick=0;
 		cheat_msg.clear();
 		chat_toast.clear();
 		last_chat_seen = e ? e->chat.size() : 0;

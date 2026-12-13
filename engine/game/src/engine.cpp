@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <cstddef>
 #include <cstdint>
+#include <random>
 
 #include <mutex>
 #include <memory>
@@ -278,7 +279,7 @@ void Engine::bb_quick_game() {
 }
 
 void Engine::bb_load_game() {
-	if (bb_quick_stage || !bb::has_save_game())
+	if (bb_quick_stage || !bb::has_save_game(bb_slot))
 		return;
 	bb_loading_save = true;
 	if (username.find_first_not_of(" \t") == std::string::npos)
@@ -315,15 +316,15 @@ void Engine::bb_quick_tick() {
 		scn.players.resize(n);
 		ScenarioSettings match;
 		match.width = match.height = cfg.map_tiles();
-		match.seed = SDL_GetTicks() | 1u;
-		match.explored = cfg.reveal_map;
+		match.seed = (std::random_device{}() ^ unsigned(SDL_GetPerformanceCounter())) | 1u;
+		match.explored = cfg.reveal_map && !cfg.fog;
 		if (cfg.death_match) match.res = Resources(20000, 20000, 10000, 5000);
 		else if (cfg.rich_start) match.res = Resources(800, 800, 300, 300);
 		c->send_scn_vars(match);
 		for (unsigned i=1; i<n; ++i) {
 			if (!old_lang.civ_names.empty())
 				c->send_set_player_civ(i,(cfg.civilization+i-1)%old_lang.civ_names.size());
-			unsigned team = cfg.team_mode == 1 ? (1u + ((i - 1u) & 1u)) :
+			unsigned team = cfg.team_mode == 3 ? unsigned(cfg.team[i-1]) : cfg.team_mode == 1 ? (1u + ((i - 1u) & 1u)) :
 				cfg.team_mode == 2 ? (1u + ((i + (match.seed & 1u)) % std::min(3u, std::max(2u, n - 1u)))) : i;
 			c->send_set_player_team(i, team);
 		}
@@ -653,9 +654,10 @@ void Engine::start_server(uint16_t port) {
 				auto *host = new Server;
 				server.reset(host);
 #ifdef BB_IOS
+				host->set_visibility(cfg.reveal_map, cfg.fog);
 				host->configure_match(game_dir, cfg.difficulty, cfg.map_size, cfg.pace,
 					(unsigned)cfg.map_mode, (unsigned)cfg.random_map,
-					bb_loading_save ? bb::save_game_path() : "");
+					bb_loading_save ? bb::save_game_path(bb_slot) : "");
 #endif
 			}
 

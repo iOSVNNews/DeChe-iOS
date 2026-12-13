@@ -222,7 +222,7 @@ void UICache::show_hud_selection(float menubar_left, float top, float menubar_h)
 
 	Assets &a = *e->assets.get();
 	const ImageSet &s_bld = a.anim_at(is_building(ent->type) ? io::DrsId::gif_building_icons : io::DrsId::gif_unit_icons);
-	const gfx::ImageRef &img = a.at(s_bld.try_at(ent->playerid, icon));
+	const gfx::ImageRef &img = a.at(s_bld.try_at(display_color(ent->playerid), icon));
 
 	// 8,679 -> 8,37
 	float x0 = menubar_left + 10 * scale, y0 = top + 37 * scale;
@@ -259,7 +259,7 @@ void UICache::show_hud_selection(float menubar_left, float top, float menubar_h)
 		switch (info.type) {
 			case EntityType::town_center: {
 				const EntityInfo &i_vil = entity_info.at((unsigned)EntityType::villager);
-				const gfx::ImageRef &img_vil = a.at(s_units.try_at(ent->playerid, i_vil.icon));
+				const gfx::ImageRef &img_vil = a.at(s_units.try_at(display_color(ent->playerid), i_vil.icon));
 
 				if (frame_btn(col, "train 1", x0 - 2, y0 - 2, img_vil.bnds.w * scale + 4, img_vil.bnds.h * scale + 4, 1)) {
 					play_sfx(SfxId::hud_click);
@@ -272,7 +272,7 @@ void UICache::show_hud_selection(float menubar_left, float top, float menubar_h)
 			case EntityType::barracks: {
 				// TODO determine image based on age
 				const EntityInfo &i_melee = entity_info.at((unsigned)EntityType::melee1);
-				const gfx::ImageRef &img_melee = a.at(s_units.try_at(ent->playerid, i_melee.icon));
+				const gfx::ImageRef &img_melee = a.at(s_units.try_at(display_color(ent->playerid), i_melee.icon));
 
 				if (frame_btn(col, "train 1", x0 - 2, y0 - 2, img_melee.bnds.w * scale + 4, img_melee.bnds.h * scale + 4, 1)) {
 					play_sfx(SfxId::hud_click);

@@ -258,6 +258,7 @@ class UICache final {
 	int build_menu;
 	int place_type = -1; // building chosen in the build menu, waiting for a tap on the map
 	int mobile_panel = 0;
+	unsigned confirm_slot = 0;
 	size_t portrait_start = 0;
 	unsigned build_page = 0;
 	unsigned train_page = 0;
@@ -346,6 +347,7 @@ private:
 	void image(const gfx::ImageRef &ref, float x, float y, float scale);
 
 	unsigned player_index() const;
+	unsigned display_color(unsigned pid) const;
 };
 
 }

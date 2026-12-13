@@ -123,7 +123,7 @@ void UICache::show_mobile_hud() {
 				ent.type==EntityType::fish ? IM_COL32(112,189,209,255) : IM_COL32(179,173,148,255));
 		}
 		const ImU32 colors[] = {0, IM_COL32(99,193,255,255), IM_COL32(255,95,72,255), IM_COL32(255,231,71,255),
-			IM_COL32(196,136,255,255), IM_COL32(255,159,66,255), IM_COL32(68,234,178,255), IM_COL32(255,156,202,255), IM_COL32(245,245,245,255)};
+			IM_COL32(181,118,74,255), IM_COL32(255,159,66,255), IM_COL32(68,234,112,255), IM_COL32(245,245,245,255), IM_COL32(55,225,235,255)};
 		for (const Entity &ent : e->gv.entities) {
 			if (!ent.is_alive() || ent.is_garrisoned() || !ent.playerid || is_resource(ent.type)) continue;
 			if (ent.playerid != player_index() && fog_at(int(ent.x), int(ent.y)) < (is_building(ent.type) ? 1 : 2)) continue;
@@ -132,7 +132,7 @@ void UICache::show_mobile_hud() {
 				dl->AddCircleFilled(pt,10*u,IM_COL32(30,22,16,255),16);
 				dl->AddCircle(pt,10*u,ivory,16,1.4f*u);
 			}
-			dl->AddCircleFilled(pt, (expanded && ent.type==EntityType::town_center ? 7 : ent.type == EntityType::town_center ? 4 : 2)*u, colors[ent.playerid%9], 8);
+			dl->AddCircleFilled(pt, (expanded && ent.type==EntityType::town_center ? 7 : ent.type == EntityType::town_center ? 4 : 2)*u, colors[display_color(ent.playerid%9)], 8);
 		}
 		auto point = [&](float x, float y) {
 			float sum = (x-left)/(e->tw/2), diff = (y-top)/(e->th/2);
@@ -143,9 +143,10 @@ void UICache::show_mobile_hud() {
 		dl->AddRect(ImVec2(mx,my), ImVec2(mx+side,my+side), gold);
 		if (expanded) {
 			float x=mx+side+22*u, w=W-mx-x;
-			const char *map_title = e->cfg.map_mode == 1 ?
-				pc_random_maps[unsigned(e->cfg.random_map) % pc_random_map_count].title :
-				pc_maps[e->cfg.map_size].title;
+			const auto &hud = e->gv.hud;
+			const char *map_title = hud.map_mode == 1 ?
+				pc_random_maps[hud.random_map % pc_random_map_count].title :
+				pc_maps[hud.map_size % pc_map_count].title;
 			centered(x,my,w,40*u,map_title,26,ivory);
 			centered(x,my+40*u,w,30*u,std::to_string(map.w)+" × "+std::to_string(map.h)+" ô   ·   "+
 				std::to_string(e->gv.players.size()-1)+" người chơi",18,gold);
@@ -153,10 +154,10 @@ void UICache::show_mobile_hud() {
 				const auto &player = e->gv.players[i];
 				float y=my+(83+41*(i-1))*u;
 				dl->AddRectFilled(ImVec2(x,y),ImVec2(x+w,y+36*u),IM_COL32(60,45,30,255),4*u);
-				dl->AddCircleFilled(ImVec2(x+17*u,y+18*u),7*u,colors[i],16);
+				dl->AddCircleFilled(ImVec2(x+17*u,y+18*u),7*u,colors[display_color(i)],16);
 				label(x+35*u,y+7*u,player.init.civilization().c_str(),19,ivory);
 				const std::string role = i==player_index() ? "Bạn" : "AI "+std::to_string(i-1);
-				centered(x+w-66*u,y,62*u,36*u,role,17,colors[i]);
+				centered(x+w-66*u,y,62*u,36*u,role,17,colors[display_color(i)]);
 			}
 			centered(x,my+417*u,w,28*u,"Chạm bản đồ để chuyển góc nhìn",16,gold);
 			button(bb::back,x,my+452*u,w,50*u,"Trở lại trận");
@@ -222,7 +223,7 @@ void UICache::show_mobile_hud() {
 	auto portrait = [&](ET type, float x, float y, float w, float h, unsigned owner) {
 		const auto &sheet = e->assets->anim_at(is_building(type) ? aoe::io::DrsId::gif_building_icons : aoe::io::DrsId::gif_unit_icons);
 		unsigned bidx = type == ET::gate ? unsigned(ET::wall) : unsigned(type);
-		const auto &img = e->assets->at(sheet.try_at(owner, is_building(type) ? models[bidx].icon : entity_info.at((unsigned)type).icon));
+		const auto &img = e->assets->at(sheet.try_at(display_color(owner), is_building(type) ? models[bidx].icon : entity_info.at((unsigned)type).icon));
 		float scale = std::min(w/img.bnds.w,h/img.bnds.h);
 		float px=x+(w-img.bnds.w*scale)/2, py=y+(h-img.bnds.h*scale)/2;
 		image(img,px,py,scale);
@@ -283,7 +284,7 @@ void UICache::show_mobile_hud() {
 			auto need=build_requirement(choice.type,dev,player_index(),e->gv.entities,p.init.civilization());
 			auto cost=p.init.cost(choice.type);
 			const auto &data = models[choice.type == ET::gate ? unsigned(ET::wall) : unsigned(choice.type)];
-			const auto &icon = e->assets->at(icons.try_at(player_index(), data.icon));
+			const auto &icon = e->assets->at(icons.try_at(display_color(player_index()), data.icon));
 			float px,py;
 			if (bb::building_preview(px,py) == choice.action) {
 				int tx,ty;
@@ -303,7 +304,7 @@ void UICache::show_mobile_hud() {
 					for (unsigned layer : {data.base,data.color}) {
 						auto id = (aoe::io::DrsId)layer;
 						if (!e->assets->has_animation(id)) continue;
-						const auto &sprite = e->assets->at(e->assets->anim_at(id).try_at(player_index(),data.frame));
+						const auto &sprite = e->assets->at(e->assets->anim_at(id).try_at(display_color(player_index()),data.frame));
 						ImVec2 origin(at.x-sprite.hotspot_x,at.y-sprite.hotspot_y);
 						dl->AddImage(e->image_texture(sprite.ref), origin, ImVec2(origin.x+sprite.bnds.w,origin.y+sprite.bnds.h),
 							ImVec2(sprite.s0,sprite.t0),ImVec2(sprite.s1,sprite.t1),
@@ -361,13 +362,13 @@ void UICache::show_mobile_hud() {
 			int row_idx = 0;
 			const char *rkinds[] = {"+100 Thực", "+100 Gỗ", "+100 Vàng", "+100 Đá"};
 			const ImU32 colors[] = {0, IM_COL32(99,193,255,255), IM_COL32(255,95,72,255), IM_COL32(255,231,71,255),
-				IM_COL32(196,136,255,255), IM_COL32(255,159,66,255), IM_COL32(68,234,178,255), IM_COL32(255,156,202,255), IM_COL32(245,245,245,255)};
+				IM_COL32(181,118,74,255), IM_COL32(255,159,66,255), IM_COL32(68,234,112,255), IM_COL32(245,245,245,255), IM_COL32(55,225,235,255)};
 			for (const auto &r : rows) {
 				if (r.pid == player_index()) continue;
 				float ry = py + 36*u + row_idx * 47*u;
 				if (ry + 43*u > py + ph) break;
 				dl->AddRectFilled(ImVec2(px+10*u,ry), ImVec2(px+pw-10*u,ry+42*u), IM_COL32(44,33,24,235), 5*u);
-				dl->AddCircleFilled(ImVec2(px+24*u,ry+21*u), 6*u, colors[r.pid % 9], 12);
+				dl->AddCircleFilled(ImVec2(px+24*u,ry+21*u), 6*u, colors[display_color(r.pid % 9)], 12);
 				unsigned rteam = r.team ? r.team : r.pid;
 				bool allied = rteam == my_team;
 				std::string lbl = r.civ + (r.alive ? (" · Đ#" + std::to_string(rteam)) : " · Đã bại");
@@ -404,14 +405,14 @@ void UICache::show_mobile_hud() {
 					pv.kills, pv.losses, pv.razings, uint32_t(std::max<int32_t>(0, pv.economy)), pv.religion, pv.tech});
 			}
 			const ImU32 colors[] = {0, IM_COL32(99,193,255,255), IM_COL32(255,95,72,255), IM_COL32(255,231,71,255),
-				IM_COL32(196,136,255,255), IM_COL32(255,159,66,255), IM_COL32(68,234,178,255), IM_COL32(255,156,202,255), IM_COL32(245,245,245,255)};
+				IM_COL32(181,118,74,255), IM_COL32(255,159,66,255), IM_COL32(68,234,112,255), IM_COL32(245,245,245,255), IM_COL32(55,225,235,255)};
 			for (size_t i=0; i<rows.size(); ++i) {
 				const auto &r = rows[i];
 				float ry = py + 36*u + float(i) * 41*u;
 				if (ry + 38*u > py + ph) break;
 				dl->AddRectFilled(ImVec2(px+10*u,ry), ImVec2(px+pw-10*u,ry+37*u),
 					r.pid == player_index() ? IM_COL32(78,56,34,240) : IM_COL32(42,32,23,230), 4*u);
-				dl->AddCircleFilled(ImVec2(px+pw*cols_x[0]+8*u, ry+18*u), 6*u, colors[r.pid%9], 12);
+				dl->AddCircleFilled(ImVec2(px+pw*cols_x[0]+8*u, ry+18*u), 6*u, colors[display_color(r.pid%9)], 12);
 				std::string nm = r.civ + (r.pid == player_index() ? " (Bạn)" : r.alive ? "" : " (Bại)");
 				label(px+pw*cols_x[0]+20*u, ry+9*u, nm.c_str(), 17, r.alive ? ivory : IM_COL32(150,140,125,255));
 				label(px+pw*cols_x[1], ry+9*u, std::to_string(r.team ? r.team : r.pid).c_str(), 17, gold);
@@ -421,6 +422,19 @@ void UICache::show_mobile_hud() {
 				label(px+pw*cols_x[5], ry+9*u, std::to_string(r.tech).c_str(), 17, ivory);
 				label(px+pw*cols_x[6], ry+9*u, std::to_string(r.score).c_str(), 18, gold);
 			}
+		}
+		break;
+	}
+	case bb::save_game: {
+		info = "Lưu trận   ·   Chọn một trong 12 ô";
+		bb::hud_rects(0,0,W,H,0,0,0,0);
+		const float width=std::min(W-48*u,760*u), x=(W-width)*.5f, y=top_h+30*u;
+		dl->AddRectFilled(ImVec2(x-10*u,y-12*u), ImVec2(x+width+10*u,y+300*u), IM_COL32(25,18,13,248),9*u);
+		centered(x,y,width,42*u,"CHỌN Ô LƯU",22,gold);
+		for (int i=0;i<12;++i) {
+			unsigned slot=i+1;
+			std::string title=std::to_string(slot)+"  ·  "+(confirm_slot==slot ? "Ghi đè?" : bb::has_save_game(slot) ? "Đã lưu" : "Trống");
+			button(bb::save_slot_1+i,x+i%3*width/3,y+(48+60*(i/3))*u,width/3-5*u,54*u,title.c_str(),confirm_slot==slot);
 		}
 		break;
 	}
@@ -702,7 +716,7 @@ void UICache::show_mobile_hud() {
 					float x = start + cell * col++, w = cell - 7 * u;
 					button(bb::research_tech + int(j), x, row, w, 110 * u, "", dev.project == t);
 					const auto &sheet = e->assets->anim_at(aoe::io::DrsId::gif_tech_icons);
-					const auto &pic = e->assets->at(sheet.try_at(player_index(), rule.icon));
+					const auto &pic = e->assets->at(sheet.try_at(display_color(player_index()), rule.icon));
 					float scale = std::min(54 * u / pic.bnds.h, (w - 8 * u) / pic.bnds.w);
 					image(pic, x + (w - pic.bnds.w * scale) * .5f, row + 6 * u, scale);
 					centered(x, row + 63 * u, w, 23 * u, tech_name(t), 18, ivory);

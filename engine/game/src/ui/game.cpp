@@ -8,6 +8,9 @@ namespace aoe {
 using namespace ui;
 
 void UICache::draw_tile(uint8_t id, uint8_t h, int x, int y, const ImVec2 &size, ImU32 col) {
+	if (e->cfg.brightness==1 && col==IM_COL32_WHITE) col=IM_COL32(235,235,235,255);
+	if (e->cfg.brightness==0 && col==IM_COL32_WHITE) col=IM_COL32(194,200,213,255);
+	if (e->cfg.brightness==2 && col==IM_COL32(128,128,134,255)) col=IM_COL32(168,169,175,255);
 	auto terrain=Terrain::tile_type(id);
 	if (terrain==TileType::water || terrain==TileType::deepwater) {
 		unsigned seed=unsigned(x)*73856093u ^ unsigned(y)*19349663u;
@@ -116,10 +119,10 @@ void UICache::show_terrain() {
 }
 
 uint8_t UICache::fog_at(int x, int y) const {
-	if (e->cv.scn.explored || ui_fog.empty()) return 2;
+	if (e->cv.scn.explored) return 2;
 	if (x < 0 || y < 0 || x >= int(e->gv.t.w) || y >= int(e->gv.t.h)) return 0;
 	size_t idx = size_t(y) * e->gv.t.w + size_t(x);
-	return idx < ui_fog.size() ? ui_fog[idx] : 2;
+	return idx < ui_fog.size() ? ui_fog[idx] : 0;
 }
 
 void UICache::show_world() {
@@ -142,7 +145,7 @@ void UICache::show_world() {
 	}
 #endif
 	unsigned now = SDL_GetTicks();
-	if (now - ui_fog_tick >= 180) {
+	if (ui_fog.empty() || now - ui_fog_tick >= 180) {
 		ui_fog_tick = now;
 		if (auto *host = dynamic_cast<Server *>(e->server.get()))
 			host->fog_snapshot(player_index(), ui_fog);
