@@ -24,7 +24,16 @@ Vào **Cài đặt** để chọn một trong 64 địa hình lấy từ các t�
 | Xin dân, lên đời | Chọn **Nhà chính**. Có bốn đời, mỗi lần lên đời tăng sản lượng thu thập thêm 25% so với đời đầu. |
 | Xin lính, nâng trang bị | Chọn **Nhà lính** để xin lính. Từ đời 2, chọn **Kho chứa** để nâng trang bị. Mỗi cấp cộng 5 máu và 1 công cho lính hiện có và lính mới. |
 | Xem bản đồ | Vuốt để di chuyển, dùng hai ngón để thu phóng, chạm hoặc kéo trên bản đồ nhỏ để chuyển vị trí. |
+| Xem 8 bên | Bấm **Bản đồ** trên thanh trên cùng. Chạm một điểm rồi bấm **Trở lại trận** để xem khu vực đó. |
+
+Để thử địa hình lớn nhất, vào **Cài đặt**, chạm tên bản đồ và chọn **Birth of Rome** ở trang 2/8. Bản đồ này rộng 250 × 250 ô. Đặt số đối thủ là 7 để chơi với đủ 8 bên.
 | Kết thúc trận | **Menu → Kết thúc trận và về menu**. **Quay lại** sẽ đóng bảng mà vẫn giữ trận. |
+
+Ảnh từ bản chạy thử trên Linux với dữ liệu nhúng trong IPA, 1 người chơi và 7 máy.
+
+<img src="docs/screenshots/rome-wide.png" width="960" alt="Căn cứ Yamato trên bản đồ Birth of Rome sau khi thu nhỏ bằng hai ngón">
+
+<img src="docs/screenshots/rome-map.png" width="960" alt="Toàn bản đồ 250 × 250 ô và vị trí của 8 bên">
 
 ### Phạm vi bản port
 
@@ -50,7 +59,7 @@ Mở lại app; nếu gặp lỗi, vào **Cài đặt → Thử lại dữ liệ
 
 Mã nguồn không chứa bộ cài game. GitHub Actions lấy gói tài nguyên [assets-ror-v3](https://github.com/iOSVNNews/DeChe-iOS/releases/tag/assets-ror-v3), kiểm tra SHA-256 rồi nhúng vào IPA. Gói v3 có **629 tệp, 244,3 MB sau giải nén**. Bộ chính AOE1 có 382 tệp. Thư mục AOEFULL có 247 tệp, giữ riêng các phiên bản trùng tên và bổ sung bản đồ. Tệp ngôn ngữ được đọc như bảng dữ liệu. Không kèm chương trình Windows, plugin hay savegame cá nhân.
 
-Bản mới tự nâng cấp dữ liệu đã giải nén khi gói nhúng thay đổi. File tùy chỉnh không bị pack mới thay thế được giữ lại. Bộ đọc ghép dữ liệu theo loại tài nguyên và ID; `data2` ưu tiên hơn `data`, bao gồm ảnh Granary **723** của Rise of Rome.
+Bản mới tự nâng cấp dữ liệu đã giải nén khi gói nhúng thay đổi. File tùy chỉnh không bị pack mới thay thế được giữ lại. Bộ đọc ghép dữ liệu theo loại tài nguyên và ID; `data2` ưu tiên hơn `data`, bao gồm hình kho lương **722** và nhà ở **723** của nhóm kiến trúc La Mã.
 
 Chữ trong game dùng font Open Sans (đi kèm app, đủ dấu tiếng Việt).
 
@@ -58,7 +67,7 @@ Chữ trong game dùng font Open Sans (đi kèm app, đủ dấu tiếng Việt)
 
 - `engine/` chứa engine gốc cùng các thay đổi gameplay; `ios/compat/` nối OpenGL ES 3, poll thay epoll, thư mục Documents, giải nén dữ liệu và điều khiển cảm ứng.
 - `ios/CMakeLists.txt` build SDL2 + SDL2_mixer từ mã nguồn, xuất app iOS (CMake → Xcode). Trên Linux cùng file này build được bản thử dùng OpenGL ES 3.
-- GitHub Actions kiểm tra gameplay, đọc 64 bản đồ, mở Cài đặt, chọn dân, xây nhà, luyện quân, lên đời, thoát về menu và vào trận lần nữa trên Linux trước khi build. Bố cục được kiểm tra ở 1280×600 và 800×600. Push lên `main` tự phát hành `DeChe.ipa`; nhánh khác tạo ảnh/log kiểm tra và không phát hành IPA.
+- GitHub Actions kiểm tra gameplay, thử 64 bản đồ với 2 và 8 bên, mở Cài đặt, chọn dân, xây nhà, luyện quân, lên đời, thoát về menu và vào trận lần nữa trên Linux trước khi build. Bố cục được kiểm tra ở 1280×600, 800×600 và 1920×900. Push lên `main` tự phát hành `DeChe.ipa`; nhánh khác tạo ảnh/log kiểm tra và không phát hành IPA.
 
 Build iOS có dữ liệu: thêm `-DBB_DATA_ZIP=/path/to/DeChe-data.zip -DBB_DATA_SHA256=<SHA-256>` vào lệnh CMake. Dữ liệu phải nằm ở gốc ZIP theo cấu trúc `data/`, `data2/`, `sound/`, `language.dll`, `languagex.dll`.
 
