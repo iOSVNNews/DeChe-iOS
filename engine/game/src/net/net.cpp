@@ -23,6 +23,7 @@ static int close(SOCKET sock)
 #include <netdb.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <unistd.h>
 #endif
 
@@ -364,8 +365,19 @@ int TcpSocket::recv(void *dst, int len, unsigned tries) {
 	return in;
 }
 #else
-Net::Net() {}
+Net::Net() {
+	::signal(SIGPIPE, SIG_IGN);
+}
 Net::~Net() {}
+
+static void disable_sigpipe(int sock) {
+#ifdef SO_NOSIGPIPE
+	int yes = 1;
+	::setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof yes);
+#else
+	(void)sock;
+#endif
+}
 
 void set_nonblocking(int fd, bool nonbl) {
 	int flags = fcntl(fd, F_GETFL, 0);
@@ -383,6 +395,7 @@ TcpSocket::TcpSocket() : s(INVALID_SOCKET) {
 	if ((sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) == -1)
 		throw std::runtime_error(std::string("socket failed: ") + strerror(errno));
 
+	disable_sigpipe(sock);
 	s.store(sock);
 
 }
@@ -397,6 +410,7 @@ void TcpSocket::open() {
 	if ((sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) == -1)
 		throw std::runtime_error(std::string("socket failed: ") + strerror(errno));
 
+	disable_sigpipe(sock);
 	::close(s.load());
 	s.store(sock);
 }
@@ -563,7 +577,11 @@ int TcpSocket::try_send(const void *ptr, int len, unsigned tries) noexcept {
 
 	while (written < len) {
 		int rem = len - written;
+#ifdef MSG_NOSIGNAL
+		int out = ::send(sock, (const char *)ptr + written, rem, MSG_NOSIGNAL);
+#else
 		int out = ::send(sock, (const char *)ptr + written, rem, 0);
+#endif
 
 		if (out <= 0) {
 			if (!written)
@@ -758,6 +776,9 @@ void ServerSocket::incoming() {
 
 		// set up peer
 		printf("%s: descriptor %u: %s:%s\n", __func__, (unsigned)infd, hbuf, sbuf);
+#ifndef _WIN32
+		disable_sigpipe(infd);
+#endif
 		set_nonblocking(infd);
 		if (add_fd(infd))
 			throw std::runtime_error("ssock: add_fd failed");
@@ -901,7 +922,11 @@ bool ServerSocket::send_step(SOCKET s) {
 		// s may be closed after this unlock, but this way, we give a brief moment for other threads to kick in
 		lk.unlock();
 
+#ifdef MSG_NOSIGNAL
+		count = ::send(s, sendbuf.data(), out, MSG_NOSIGNAL);
+#else
 		count = ::send(s, sendbuf.data(), out, 0);
+#endif
 		if (count < 0) {
 #if _WIN32
 			int r = WSAGetLastError();
