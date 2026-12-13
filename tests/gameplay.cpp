@@ -662,10 +662,10 @@ public:
 			}
 			require(!gv2.entities.empty(), "Remote client receives entities");
 			require(!gv2.fog.empty(),
-				"Remote client receives fog_sync (fog=" + std::to_string(gv2.fog.size()) +
+				(std::string("Remote client receives fog_sync (fog=") + std::to_string(gv2.fog.size()) +
 				", ent=" + std::to_string(gv2.entities.size()) +
 				", running=" + std::to_string(c2.is_running()) +
-				", conn=" + std::to_string(c2.connected()) + ")");
+				", conn=" + std::to_string(c2.connected()) + ")").c_str());
 			require(gv2.hud.ages[1] == 1, "Remote client receives hud_sync");
 			NetMatchCmd cheat;
 			cheat.cmd = MatchCmdType::cheat;
