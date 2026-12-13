@@ -565,10 +565,6 @@ public:
 
 	/** Try to destroy entity. */
 	void entity_kill(IdPoolRef) override;
-	void entity_advance(IdPoolRef) override;
-	void entity_equip(IdPoolRef) override;
-	void entity_upgrade(IdPoolRef, Upgrade) override;
-	void send_match_cmd(const NetMatchCmd&) override;
 private:
 	void set_scn_vars(const ScenarioSettings &scn);
 };
