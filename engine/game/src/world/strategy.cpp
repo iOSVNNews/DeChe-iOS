@@ -1,5 +1,6 @@
 #include "../server.hpp"
 #include "pc_maps.hpp"
+#include "pc_random_maps.hpp"
 
 #include <cmath>
 #include <limits>
@@ -240,7 +241,9 @@ void World::tick_strategy() {
 			}
 		}
 		// Defend locally from the start. Only send a developed force across the map.
-		unsigned travel = pc_tiles.empty() ? 0 : pc_maps[map_index].water_percent;
+		unsigned travel = pc_tiles.empty() ? 0 :
+			map_mode == 1 ? (100u - pc_random_maps[random_map % pc_random_map_count].land_pct) :
+			pc_maps[map_index].water_percent;
 		bool raid = cpu && dev.age >= 2 && soldiers.size() >= 4 - ai_level &&
 			strategy_ticks >= ((ai_level == 0 ? 240 : ai_level == 1 ? 150 : 105) + travel) * DEFAULT_TICKS_PER_SECOND;
 		for (IdPoolRef ref : soldiers) {

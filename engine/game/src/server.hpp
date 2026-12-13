@@ -111,8 +111,10 @@ class World final {
 	uint64_t strategy_ticks = 0;
 	std::vector<unsigned char> pc_tiles;
 	std::vector<int> land_regions;
-	std::string game_root;
-	unsigned ai_level = 1, map_index = 0;
+	std::vector<std::vector<uint8_t>> player_fog;
+	unsigned fog_ticks = 0;
+	std::string game_root, load_path;
+	unsigned ai_level = 1, map_index = 0, map_mode = 0, random_map = 3;
 	friend class Server;
 	IServer *s;
 	bool gameover;
@@ -130,6 +132,9 @@ public:
 	World();
 	ProductionStatus production(IdPoolRef building);
 	Development development(unsigned player);
+	bool save_game(const std::string &path);
+	bool load_game(const std::string &path);
+	void update_fog();
 
 	void load_scn(const ScenarioSettings &scn);
 	void load_sp_players();
@@ -259,11 +264,21 @@ class Server final : public ServerSocketController, public IServer {
 public:
 	static constexpr unsigned max_peers = 255; // could be more. it's just to prevent DoS
 	Server();
-	void configure_match(const std::string &root, unsigned level, unsigned map, int pace) {
+	void configure_match(const std::string &root, unsigned level, unsigned map, int pace,
+	                     unsigned mode = 0, unsigned rmap = 3, const std::string &save_in = "") {
 		w.logic_gamespeed = pace == 0 ? 3 : pace == 1 ? 4 : 6;
 		w.map_index = map;
+		w.map_mode = mode;
+		w.random_map = rmap;
 		w.game_root = root;
+		w.load_path = save_in;
 		w.ai_level = std::min(2u, level);
+	}
+	bool save_game(const std::string &path) { return w.save_game(path); }
+	void fog_snapshot(unsigned player, std::vector<uint8_t> &out) {
+		std::lock_guard<std::mutex> guard(w.m);
+		if (w.scn.explored || player >= w.player_fog.size()) { out.clear(); return; }
+		out = w.player_fog[player];
 	}
 	double match_speed() const { return w.logic_gamespeed.load() * World::gamespeed_step; }
 	IdPoolRef gather_site(float x,float y,EntityType type) {

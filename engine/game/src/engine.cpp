@@ -268,6 +268,19 @@ void Engine::verify_game_data(const std::string &path) {
 void Engine::bb_quick_game() {
 	if (bb_quick_stage)
 		return;
+	bb_loading_save = false;
+	if (username.find_first_not_of(" \t") == std::string::npos)
+		username = "Player";
+	connection_mode = 0;
+	start_server(connection_port);
+	bb_quick_stage = 1;
+	bb_quick_frames = 0;
+}
+
+void Engine::bb_load_game() {
+	if (bb_quick_stage || !bb::has_save_game())
+		return;
+	bb_loading_save = true;
 	if (username.find_first_not_of(" \t") == std::string::npos)
 		username = "Player";
 	connection_mode = 0;
@@ -281,6 +294,7 @@ void Engine::bb_quick_tick() {
 		return;
 	if (menu_state == MenuState::multiplayer_game || ++bb_quick_frames > 900) {
 		bb_quick_stage = 0;
+		bb_loading_save = false;
 		return;
 	}
 	IClient *c = client.get();
@@ -289,12 +303,20 @@ void Engine::bb_quick_tick() {
 	ScenarioSettings &scn = cv.scn;
 	switch (bb_quick_stage) {
 	case 1: {
+		if (bb_loading_save) {
+			c->send_players_resize(2);
+			c->claim_player(1);
+			bb_quick_stage = 2;
+			bb_quick_frames = 0;
+			break;
+		}
 		unsigned n = std::max(2u, std::min<unsigned>(sp_player_ui_count, MAX_PLAYERS - 1)) + 1;
 		c->send_players_resize(n);
 		scn.players.resize(n);
 		ScenarioSettings match;
 		match.width = match.height = cfg.map_tiles();
 		match.seed = SDL_GetTicks() | 1u;
+		match.explored = cfg.reveal_map;
 		if (cfg.rich_start) match.res = Resources(800, 800, 300, 300);
 		c->send_scn_vars(match);
 		for (unsigned i=1; i<n && !old_lang.civ_names.empty(); ++i)
@@ -621,7 +643,9 @@ void Engine::start_server(uint16_t port) {
 				auto *host = new Server;
 				server.reset(host);
 #ifdef BB_IOS
-				host->configure_match(game_dir, cfg.difficulty, cfg.map_size, cfg.pace);
+				host->configure_match(game_dir, cfg.difficulty, cfg.map_size, cfg.pace,
+					(unsigned)cfg.map_mode, (unsigned)cfg.random_map,
+					bb_loading_save ? bb::save_game_path() : "");
 #endif
 			}
 

@@ -1,4 +1,5 @@
 #include "../server.hpp"
+#include "pc_random_maps.hpp"
 
 #include "../legacy/legacy.hpp"
 
@@ -103,7 +104,9 @@ void World::create_terrain() {
 	land_regions.clear();
 	ZoneScoped;
 	this->t.resize(scn.width, scn.height, scn.seed, scn.players.size(), scn.wrap, scn.type);
-	if (!t.campaign_map(game_root, map_index, pc_tiles)) t.generate();
+	if (map_mode == 1 && t.random_map_pc(random_map, (unsigned)std::max(2, non_gaia_players()), pc_tiles))
+		printf("[map] PC random map %u (%s) %u x %u\n", random_map, pc_random_maps[random_map].title, t.w, t.h);
+	else if (!t.campaign_map(game_root, map_index, pc_tiles)) t.generate();
 	else printf("[map] PC campaign terrain %u x %u\n", t.w,t.h);
 }
 
@@ -458,6 +461,44 @@ void World::stop(unsigned team) {
 	send_scores();
 }
 
+void World::update_fog() {
+	if (player_fog.size() != players.size()) {
+		player_fog.assign(players.size(), std::vector<uint8_t>(size_t(t.w) * t.h, scn.explored ? 2 : 0));
+	}
+	if (scn.explored || !t.w || !t.h) return;
+	for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
+		for (auto &v : player_fog[pid]) if (v == 2) v = 1;
+	}
+	for (const auto &kv : entities) {
+		const Entity &e = kv.second;
+		if (e.playerid < first_player_idx || e.playerid >= players.size() || !e.is_alive() || e.is_garrisoned()) continue;
+		int r = 4;
+		if (e.is_building()) {
+			r = e.is_constructing() ? 3 :
+				e.type == EntityType::town_center ? 7 :
+				e.type == EntityType::tower ? (8 + (e.civ_tag == "Choson" ? 2 : 0)) : 5;
+		} else {
+			switch (e.type) {
+			case EntityType::ballista: r = 9; break;
+			case EntityType::scout: case EntityType::horse_archer: case EntityType::warship: r = 7; break;
+			case EntityType::fishing_boat: case EntityType::transport_boat: r = 6; break;
+			case EntityType::archer: case EntityType::cavalry: case EntityType::camel: r = 5; break;
+			default: r = 4; break;
+			}
+		}
+		int cx = int(std::round(e.x)), cy = int(std::round(e.y));
+		int y0 = std::max(0, cy - r), y1 = std::min(int(t.h) - 1, cy + r);
+		int x0 = std::max(0, cx - r), x1 = std::min(int(t.w) - 1, cx + r);
+		auto &fog = player_fog[e.playerid];
+		for (int yy = y0; yy <= y1; ++yy) {
+			for (int xx = x0; xx <= x1; ++xx) {
+				int dx = xx - cx, dy = yy - cy;
+				if (dx * dx + dy * dy <= r * r) fog[size_t(yy) * t.w + xx] = 2;
+			}
+		}
+	}
+}
+
 void World::tick() {
 	ZoneScoped;
 	std::lock_guard<std::mutex> lk(m);
@@ -466,6 +507,7 @@ void World::tick() {
 	tick_strategy();
 	tick_particles();
 	tick_players();
+	if (++fog_ticks % 4 == 0) update_fog();
 }
 
 void World::save_scores() {
@@ -993,6 +1035,7 @@ void World::create_players() {
 			views.emplace(kv.second.ref, NetCamSet());
 		// TODO send view to client
 	}
+	player_fog.assign(players.size(), std::vector<uint8_t>(size, scn.explored ? 2 : 0));
 }
 
 static void apply_civ_bonuses(Entity &e, const std::string &civ) {
@@ -1444,11 +1487,14 @@ void World::create_entities() {
 			}
 		}
 	}
+	update_fog();
 }
 
 void World::startup(UI_TaskInfo *info) {
 	ZoneScoped;
 	NetPkg pkg;
+
+	bool loaded = !load_path.empty() && load_game(load_path);
 
 	// announce server is starting
 	pkg.set_start_game(NetStartGameType::announce);
@@ -1457,12 +1503,18 @@ void World::startup(UI_TaskInfo *info) {
 	pkg.set_scn_vars(scn);
 	s->broadcast(pkg);
 
-	if (info) info->next("Creating terrain data");
-	create_terrain();
-	if (info) info->next("Creating players");
-	create_players();
-	if (info) info->next("Creating entities");
-	create_entities();
+	if (loaded) {
+		if (info) info->next("Loading saved game");
+		for (unsigned i = 0; i < scn.players.size(); ++i)
+			send_initial_player_data(i, scn.players[i]);
+	} else {
+		if (info) info->next("Creating terrain data");
+		create_terrain();
+		if (info) info->next("Creating players");
+		create_players();
+		if (info) info->next("Creating entities");
+		create_entities();
+	}
 
 	// now send all entities to each client
 	for (auto &kv : entities) {

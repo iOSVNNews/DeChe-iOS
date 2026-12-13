@@ -365,6 +365,39 @@ public:
 				++damaged_archers;
 		require(damaged_archers == 2, "Catapult deals splash damage to nearby enemies");
 
+		// Fog of war, 10 PC random maps, and binary Save/Load round-trip.
+		World fow;
+		TestServer fowServer;
+		setup(fow, fowServer);
+		fow.scn.width = fow.scn.height = 72;
+		fow.map_mode = 1;
+		for (unsigned s = 0; s < unsigned(pc_random_map_count); ++s) {
+			fow.random_map = s;
+			fow.scn.seed = 100 + s;
+			fow.create_terrain();
+			fow.create_players();
+			fow.create_entities();
+			require(find(fow, ET::town_center, 1).is_alive() && fow.population(1) == 3, "PC random map base and villagers");
+		}
+		auto &tc1 = find(fow, ET::town_center, 1);
+		require(fow.player_fog[1][size_t(tc1.y) * fow.t.w + size_t(tc1.x)] == 2, "Fog reveals player base");
+		bool has_unexplored = false;
+		for (uint8_t v : fow.player_fog[1]) if (v == 0) { has_unexplored = true; break; }
+		require(has_unexplored, "Fog keeps distant map unexplored");
+
+		std::string save_file = (std::filesystem::temp_directory_path() / "deche-test-save.deche").string();
+		fow.players[1].res.gold = 777;
+		require(fow.save_game(save_file), "Save game to disk");
+		World loaded;
+		TestServer loadedServer;
+		loaded.s = &loadedServer;
+		require(loaded.load_game(save_file), "Load saved game from disk");
+		std::filesystem::remove(save_file);
+		require(loaded.players[1].res.gold == 777 && loaded.entities.size() == fow.entities.size() &&
+		        loaded.t.w == fow.t.w && loaded.player_fog[1] == fow.player_fog[1],
+		        "Loaded game preserves resources, entities, terrain and fog");
+		loaded.tick();
+
 		World large;
 		TestServer largeServer;
 		setup(large,largeServer,true);

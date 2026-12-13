@@ -263,6 +263,9 @@ class UICache final {
 	unsigned train_page = 0;
 	std::string feedback;
 	unsigned feedback_until = 0;
+	std::vector<uint8_t> ui_fog;
+	unsigned ui_fog_tick = 0;
+	uint8_t fog_at(int x, int y) const;
 	bool notify(const char *message, bool ok = false);
 	float start_x, start_y;
 public:
