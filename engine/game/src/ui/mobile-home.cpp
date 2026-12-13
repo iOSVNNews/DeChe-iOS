@@ -110,7 +110,8 @@ void Engine::show_mobile_home() {
 		text(status, 15, ImVec2(origin.x + (W - ts.x) / 2, y + 3 * (bh + gap) + 7 * u), IM_COL32(255, 224, 175, 255));
 	}
 	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.10f, 0.075f, 0.055f, 0.99f));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24 * u, 14 * u));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24 * u, 12 * u));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * u, 5 * u));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6 * u);
 	ImGui::SetNextWindowPos(ImVec2(origin.x + W / 2, origin.y + H / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSize(ImVec2(std::min(742 * u, W - 50), 0));
@@ -127,7 +128,7 @@ void Engine::show_mobile_home() {
 			for (int i = 0; i < n; ++i) {
 				if (i) ImGui::SameLine();
 				ImGui::PushStyleColor(ImGuiCol_Button, i == value ? ImVec4(.61f,.36f,.13f,1) : ImVec4(.2f,.14f,.1f,1));
-				if (ImGui::Button(labels[i], ImVec2(width, 38 * u))) value = i;
+				if (ImGui::Button(labels[i], ImVec2(width, 34 * u))) value = i;
 				ImGui::PopStyleColor();
 			}
 			ImGui::PopID();
@@ -144,10 +145,11 @@ void Engine::show_mobile_home() {
 		int rmap = cfg.random_map;
 		int rsize = cfg.random_size;
 		int size = cfg.map_size;
+		float half_w = !old_lang.civ_names.empty() ? (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f : -1.0f;
 		if (mode == 1) {
 			const auto &rm = pc_random_maps[unsigned(rmap) % pc_random_map_count];
-			std::string rtitle = std::string(rm.title) + "   ·   " + rmap_sizes[unsigned(rsize) % 4];
-			if (ImGui::Button(rtitle.c_str(), ImVec2(-1, 50 * u))) ImGui::OpenPopup("Random Map PC");
+			std::string rtitle = std::string(rm.title) + "  ·  " + rmap_sizes[unsigned(rsize) % 4];
+			if (ImGui::Button(rtitle.c_str(), ImVec2(half_w, 42 * u))) ImGui::OpenPopup("Random Map PC");
 			ImGui::SetNextWindowSize(ImVec2(std::min(W - 40, 730 * u), 0));
 			if (ImGui::BeginPopupModal("Random Map PC", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
 				for (int i = 0; i < pc_random_map_count; ++i) {
@@ -159,11 +161,10 @@ void Engine::show_mobile_home() {
 				if (ImGui::Button("Đóng", ImVec2(-1, 48 * u))) ImGui::CloseCurrentPopup();
 				ImGui::EndPopup();
 			}
-			rsize = choices("Kích thước", rmap_sizes, 4, rsize);
 		} else {
 			const auto &map = pc_maps[size];
-			std::string title = std::string(map.title)+"   ·   "+std::to_string(map.size)+" × "+std::to_string(map.size);
-			if (ImGui::Button(title.c_str(),ImVec2(-1,50*u))) {
+			std::string title = std::string(map.title)+"  ·  "+std::to_string(map.size)+"×"+std::to_string(map.size);
+			if (ImGui::Button(title.c_str(),ImVec2(half_w,42*u))) {
 				page = size/8;
 				ImGui::OpenPopup("Bản đồ PC");
 			}
@@ -185,9 +186,10 @@ void Engine::show_mobile_home() {
 			}
 		}
 		if (!old_lang.civ_names.empty()) {
+			ImGui::SameLine();
 			const auto &names = old_lang.civ_names;
 			cfg.civilization %= (int)names.size();
-			if (ImGui::Button(("Nền văn minh   ·   "+names[cfg.civilization]).c_str(),ImVec2(-1,48*u))) ImGui::OpenPopup("Nền văn minh");
+			if (ImGui::Button(("Văn minh  ·  "+names[cfg.civilization]).c_str(),ImVec2(-1,42*u))) ImGui::OpenPopup("Nền văn minh");
 			if (ImGui::BeginPopupModal("Nền văn minh",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
 				for (unsigned i=0; i<names.size(); ++i) {
 					if (i%4) ImGui::SameLine();
@@ -199,6 +201,7 @@ void Engine::show_mobile_home() {
 				ImGui::EndPopup();
 			}
 		}
+		if (mode == 1) rsize = choices("Kích thước", rmap_sizes, 4, rsize);
 		const char *speeds[] = {"Chậm 0,75×","Chuẩn 1×","Nhanh 1,5×"};
 		int pace = choices("Tốc độ", speeds, 3, cfg.pace);
 		int level = choices("Độ khó AI", levels, 3, cfg.difficulty);
@@ -233,12 +236,11 @@ void Engine::show_mobile_home() {
 			}
 			ImGui::EndDisabled();
 		}
-		ImGui::Spacing();
-		if (ImGui::Button("Đóng", ImVec2(-1, 52 * u))) ImGui::CloseCurrentPopup();
+		if (ImGui::Button("Đóng", ImVec2(-1, 48 * u))) ImGui::CloseCurrentPopup();
 		ImGui::EndPopup();
 	}
 	ImGui::PopFont();
-	ImGui::PopStyleVar(2);
+	ImGui::PopStyleVar(3);
 	ImGui::PopStyleColor();
 	ImGui::End();
 	ImGui::PopStyleVar(2);
