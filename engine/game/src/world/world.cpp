@@ -845,7 +845,7 @@ bool World::can_place(EntityType type, int x, int y) {
 
 	for (int yy = y0; yy < y1; ++yy)
 		for (int xx = x0; xx < x1; ++xx) {
-			if (t.is_obstructed(xx, yy) || is_water(Terrain::tile_type(t.tile_at(xx, yy)))) {
+			if (t.is_obstructed(xx, yy) || !is_dry_land(Terrain::tile_type(t.tile_at(xx, yy)))) {
 				return false;
 			}
 		}
@@ -1065,6 +1065,7 @@ void World::create_entities() {
 
 	const double villager_radius = 4.0;
 	std::vector<std::pair<int,int>> bases;
+	bool changed_coast = false;
 
 	// create player stuff
 	for (unsigned pid = first_player_idx; pid < this->players.size(); ++pid) {
@@ -1078,13 +1079,15 @@ void World::create_entities() {
 			const int sectors[][2] = {{0,0},{2,2},{2,0},{0,2},{1,0},{1,2},{0,1},{2,1}};
 			const auto &sector = sectors[pid-first_player_idx];
 			int size = t.w/3, best = INT_MAX;
-			const int margin = std::min(18, (size-2)/2);
+			// A 15x15 clearing fits even in the smallest sector. Search the
+			// full interior rather than testing only its center on small maps.
+			const int margin = 7;
 			const int target_x = t_x, target_y = t_y;
 			for (int y=sector[1]*size+margin; y<(sector[1]+1)*size-margin-1; y+=2)
 				for (int x=sector[0]*size+margin; x<(sector[0]+1)*size-margin-1; x+=2) {
 					int score = std::abs(x-target_x) + std::abs(y-target_y);
 					for (int yy=y-6; yy<=y+8; ++yy) for (int xx=x-6; xx<=x+8; ++xx) {
-						if (is_water(Terrain::tile_type(t.tile_at(xx,yy)))) score+=100;
+						if (!is_dry_land(Terrain::tile_type(t.tile_at(xx,yy)))) score+=1000;
 						if (t.h_at(xx,yy)!=t.h_at(x,y)) score+=4;
 						if (!pc_tiles.empty() && pc_tiles[yy*t.w+xx]==10) score+=2;
 					}
@@ -1095,9 +1098,12 @@ void World::create_entities() {
 			t_y = std::clamp(t_y, 12, (int)t.h - 13);
 		}
 		bases.emplace_back(t_x,t_y);
-		for (int y=t_y-6; y<=t_y+8; ++y) for (int x=t_x-6; x<=t_x+8; ++x) {
-			if (is_water(Terrain::tile_type(t.tile_at(x,y))))
-				t.set({Terrain::tile_id(TileType::desert,re()%9)}, {0}, x,y,1,1);
+		// Leave one tile for shore transitions around every resource patch.
+		for (int y=t_y-7; y<=t_y+9 && y<(int)t.h; ++y) for (int x=t_x-7; x<=t_x+9 && x<(int)t.w; ++x) {
+			if (is_water(Terrain::tile_type(t.tile_at(x,y)))) {
+				t.set({Terrain::tile_id(TileType::desert,(x*17+y*31)%9)}, {0}, x,y,1,1);
+				changed_coast = true;
+			}
 		}
 
 		add_building(EntityType::town_center, pid, t_x, t_y);
@@ -1142,10 +1148,12 @@ void World::create_entities() {
 		}
 	}
 
+	if (changed_coast) t.refresh_shores();
 	if (!pc_tiles.empty()) {
 		for (unsigned y=0; y<t.h; ++y) for (unsigned x=0; x<t.w; ++x) {
 			auto id = pc_tiles[y*t.w+x];
 			if (id != 10 && id != 13 && id != 20) continue;
+			if (!is_dry_land(Terrain::tile_type(t.tile_at(x,y)))) continue;
 			// Sample dense forests to keep the simulation and initial network transfer bounded.
 			if ((x*37+y*71+x*y*3)%std::max(1u,t.w*t.h/4500) != 0) continue;
 			bool clearing = std::any_of(bases.begin(), bases.end(), [&](auto b) {

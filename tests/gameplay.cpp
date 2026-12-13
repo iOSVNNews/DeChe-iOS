@@ -43,6 +43,34 @@ class GameplayTest {
 		throw std::runtime_error("Entity not found");
 	}
 public:
+	static void check_map(const std::string &root, unsigned id, unsigned count) {
+		TestServer server;
+		World world;
+		world.s = &server;
+		world.game_root = root;
+		world.map_index = id;
+		world.scn.width = world.scn.height = pc_maps[id].size;
+		world.scn.seed = 1;
+		world.scn.villagers = 3;
+		for (unsigned i = 1; i <= count; ++i)
+			world.scn.players.emplace_back("Player", 0, i, Resources());
+		world.create_terrain();
+		require(world.pc_tiles.size() == pc_maps[id].size * pc_maps[id].size, pc_maps[id].title);
+		world.create_players();
+		world.create_entities();
+		for (unsigned i = 1; i <= count; ++i) {
+			for (auto type : {EntityType::town_center, EntityType::barracks}) {
+				auto &b = find(world, type, i);
+				for (int y = int(b.y)-1; y <= int(b.y)+1; ++y)
+					for (int x = int(b.x)-1; x <= int(b.x)+1; ++x)
+						require(is_dry_land(Terrain::tile_type(world.t.tile_at(x,y))), "Building on shoreline");
+			}
+			require(world.population(i) == 3, "Missing starting workers");
+		}
+		unsigned w=16, h=16, edge=world.t.w-1;
+		auto last = world.fetch_terrain(edge,edge,w,h);
+		require(w==1 && h==1 && last.tiles.at(0)==world.t.tile_at(edge,edge), "Last PC tile");
+	}
 	static void run() {
 		old_lang.civ_names = {"Shang","Palmyran","Roman"};
 		PlayerSetting variant;
@@ -198,19 +226,14 @@ int main(int argc, char **argv) {
 			std::string error;
 			if (!bb::extract_game_zip(zip, out.string(), error)) throw std::runtime_error(error);
 			for (int i=0; i<aoe::pc_map_count; ++i) {
-				aoe::Terrain terrain;
-				auto size=aoe::pc_maps[i].size;
-				terrain.resize(size,size,1,8,false,aoe::TerrainType::normal);
-				std::vector<unsigned char> data;
-				if (!terrain.campaign_map(out.string(),i,data) || data.size()!=size*size)
-					throw std::runtime_error(std::string("Invalid PC map: ")+aoe::pc_maps[i].title);
+				for (unsigned count : {2u, 8u}) aoe::GameplayTest::check_map(out.string(),i,count);
 			}
-			std::cout << "PASS: " << aoe::pc_map_count << " PC maps" << std::endl;
+			std::cout << "PASS: " << aoe::pc_map_count << " PC maps with 2 and 8 players" << std::endl;
 			aoe::io::DRS graphics((out / "data/graphics.drs").string());
 			auto villager = graphics.open_slp(aoe::io::DrsId::gif_villager_stand);
 			if (villager.frames.empty()) throw std::runtime_error("Missing villager sprite");
 			auto granary = graphics.open_slp(aoe::io::DrsId::bld_granary);
-			if (granary.frames.empty()) throw std::runtime_error("Missing Rise of Rome Granary 723");
+			if (granary.frames.empty()) throw std::runtime_error("Missing granary sprite");
 			std::filesystem::remove_all(out);
 			std::cout << "PASS: bundled ZIP CRC checks and original villager sprite decoding\n";
 		}

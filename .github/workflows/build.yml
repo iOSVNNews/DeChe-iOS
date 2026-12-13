@@ -50,7 +50,7 @@ jobs:
         run: |
           cp DeChe-data.zip build-tests/DeChe-data.zip
           mkdir -p "$RUNNER_TEMP/deche-render"
-          HOME="$RUNNER_TEMP/deche-render" timeout 100 xvfb-run -a -s '-screen 0 1280x720x24' build-tests/DeChe --render-smoke || {
+          HOME="$RUNNER_TEMP/deche-render" timeout 100 xvfb-run -a -s '-screen 0 1920x1080x24' build-tests/DeChe --render-smoke || {
             cat "$RUNNER_TEMP/deche-render/DeCheDocuments/log.txt"
             exit 1
           }

@@ -17,7 +17,8 @@ namespace aoe::ui {
 class MobileSmoke {
 public:
 	static void largeMatch() {
-		eng->cfg.map_size = 31;
+		eng->cfg.map_size = 12; // Birth of Rome
+		if (eng->cfg.map_tiles() != 250) throw std::runtime_error("Expected a 250x250 map");
 		eng->cfg.civilization = 15;
 		eng->cfg.opponents = 7;
 		eng->cfg.difficulty = 2;
@@ -66,6 +67,14 @@ public:
 		auto *host = dynamic_cast<Server *>(eng->server.get());
 		if (!host || !host->development(eng->cv.playerindex).seconds)
 			throw std::runtime_error("Research button did not start a project");
+	}
+	static void checkOverview(bool open) {
+		if ((eng->ui.mobile_panel == bb::overview) != open) throw std::runtime_error("Overview state mismatch");
+		if (eng->gv.t.w != 250 || eng->gv.t.h != 250 || eng->gv.players.size() != 9)
+			throw std::runtime_error("Expected Birth of Rome with eight players");
+		for (unsigned y=0; y<250; ++y) for (unsigned x=0; x<250; ++x)
+			if (Terrain::tile_type(eng->gv.t.tile_at(x,y)) == TileType::unexplored)
+				throw std::runtime_error("Map transfer incomplete");
 	}
 	static void checkMenu(bool open) {
 		if ((eng->ui.mobile_panel == bb::leave_menu) != open) throw std::runtime_error("Match menu state mismatch");
@@ -161,10 +170,10 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	}
 	if (in_game && (stage == 1 || stage == 3)) {
 		++game_frames;
-		auto finger = [](Uint32 type, float x, float y) {
+		auto finger = [](Uint32 type, float x, float y, SDL_FingerID id=1) {
 			SDL_Event ev{};
 			ev.type = type;
-			ev.tfinger.fingerId = 1;
+			ev.tfinger.fingerId = id;
 			ev.tfinger.x = x;
 			ev.tfinger.y = y;
 			if (SDL_PushEvent(&ev) < 0) throw std::runtime_error("Touch injection failed");
@@ -228,6 +237,35 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			if (game_frames == 225) {
 				aoe::ui::MobileSmoke::checkQueue();
 				screenshot("barracks.png");
+				SDL_SetWindowSize(SDL_GL_GetCurrentWindow(),1920,900);
+			}
+			if (game_frames == 231) tap(.90f,.84f);
+			if (game_frames == 236) tap(.78f,.85f); // center on the town
+			if (game_frames == 242) {
+				screenshot("rome-base.png");
+				tap(.74f,.045f);
+			}
+			if (game_frames == 248) {
+				aoe::ui::MobileSmoke::checkOverview(true);
+				screenshot("rome-map.png");
+				tap(.74f,.045f);
+			}
+			if (game_frames == 254) {
+				aoe::ui::MobileSmoke::checkOverview(false);
+				finger(SDL_FINGERDOWN,.22f,.42f);
+				finger(SDL_FINGERDOWN,.78f,.42f,2);
+				finger(SDL_FINGERMOTION,.38f,.42f);
+				finger(SDL_FINGERMOTION,.62f,.42f,2);
+				finger(SDL_FINGERUP,.38f,.42f);
+				finger(SDL_FINGERUP,.62f,.42f,2);
+			}
+			if (game_frames == 261) {
+				if (io.DisplaySize.y < 1400) throw std::runtime_error("Pinch zoom failed");
+				screenshot("rome-wide.png");
+				tap(.102f,.865f); // center of minimap
+			}
+			if (game_frames == 268) {
+				screenshot("rome-center.png");
 				return true;
 			}
 			return false;

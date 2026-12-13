@@ -36,6 +36,10 @@ static constexpr bool is_water(TileType t) {
 	return t == TileType::water || t == TileType::deepwater || t == TileType::deepwater_water;
 }
 
+static constexpr bool is_dry_land(TileType t) {
+	return t == TileType::grass || t == TileType::grass_desert || t == TileType::desert;
+}
+
 extern std::array<unsigned, 8> heights(const std::vector<uint8_t> &hmap, size_t w, size_t h, size_t x, size_t y, unsigned f);
 extern std::array<unsigned, 4> hhvn(const std::vector<uint8_t> &hmap, size_t w, size_t h, size_t x, size_t y, unsigned hdef);
 extern std::array<unsigned, 4> hdn(const std::vector<uint8_t> &hmap, size_t w, size_t h, size_t x, size_t y, unsigned hdef);
@@ -62,6 +66,7 @@ public:
 	void resize(unsigned width, unsigned height, unsigned seed, unsigned players, bool wrap, TerrainType type);
 
 	void generate();
+	void refresh_shores();
 	bool campaign_map(const std::string &root, unsigned map, std::vector<unsigned char> &raw);
 
 	static constexpr tile_t tile_id(TileType type, unsigned subimage) noexcept {

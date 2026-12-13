@@ -63,6 +63,18 @@ void Terrain::generate() {
 	fix_heightmap();
 }
 
+// Coast graphics encode the direction of nearby water. A starting clearing
+// can remove that water, leaving an isolated strip of beach across the base.
+void Terrain::refresh_shores() {
+	for (size_t i = 0; i < tiles.size(); ++i) {
+		auto type = tile_type(tiles[i]);
+		if (type == TileType::water_desert) tiles[i] = tile_id(TileType::desert, i % 9);
+		if (type == TileType::grass_desert) tiles[i] = tile_id(TileType::grass, tile_img(tiles[i]) & 511);
+	}
+	fix_tile_transitions();
+	fix_heightmap();
+}
+
 void Terrain::fix_tile_transitions() {
 	fix_water_desert();
 	smooth_water();

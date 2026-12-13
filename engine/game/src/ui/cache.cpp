@@ -389,7 +389,7 @@ bool UICache::valid_site(EntityType type, int tx, int ty) {
 
 	for (int yy = y0; ok && yy < y1; ++yy)
 		for (int xx = x0; ok && xx < x1; ++xx)
-			if (is_water(Terrain::tile_type(e->gv.t.tile_at(xx, yy))))
+			if (!is_dry_land(Terrain::tile_type(e->gv.t.tile_at(xx, yy))))
 				ok = false;
 
 	for (const Entity &o : e->gv.entities) {

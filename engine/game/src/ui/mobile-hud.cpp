@@ -36,7 +36,7 @@ void UICache::show_mobile_hud() {
 	auto *host = dynamic_cast<Server *>(e->server.get());
 	Development dev = host ? host->development(player_index()) : Development{};
 	const float inset = W > 1.95f * H ? 66 * u : 12 * u;
-	const float chip_w = (W - 2 * inset - 212 * u) / 6;
+	const float chip_w = (W - 2 * inset - 316 * u) / 6;
 	for (int i = 0; i < 6; ++i) {
 		float x = inset + i * chip_w;
 		label(x, 6 * u, i == 5 ? "ĐỜI" : names[i], 14, gold);
@@ -63,45 +63,87 @@ void UICache::show_mobile_hud() {
 		centered(x,y,w,h,name,19,ivory);
 	};
 	bool paused = e->client && !e->client->is_running();
+	const bool expanded = mobile_panel == bb::overview;
+	button(bb::overview, W-inset-316*u, 4*u, 96*u, 50*u, expanded ? "Đóng" : "Bản đồ", expanded);
 	if (!e->cv.gameover) button(bb::pause, W-inset-212*u, 4*u, 113*u, 50*u, paused ? "Tiếp tục" : "Tạm dừng", paused);
 	button(bb::leave_menu, W-inset-91*u, 4*u, 91*u, 50*u, "Menu", mobile_panel == bb::leave_menu);
 	dl->AddRectFilled(ImVec2(0,dock_y), ImVec2(W,H), IM_COL32(25,20,15,247));
 	dl->AddLine(ImVec2(0,dock_y), ImVec2(W,dock_y), gold, u);
 
 	// The minimap uses map axes, independent of camera zoom and elevation.
-	const float side = 130*u, my = dock_y + 8*u;
+	const float side = expanded ? std::min(502*u, W-2*inset-242*u) : 130*u;
+	const float my = expanded ? top_h+18*u : dock_y+8*u;
+	const float mx = expanded ? (W-side-std::min(370*u,W-side-2*inset))/2 : inset;
+	if (expanded) {
+		bb::hud_rects(0,0,W,H,0,0,0,0);
+		dl->AddRectFilled(ImVec2(0,top_h), ImVec2(W,H), IM_COL32(24,19,15,246));
+	}
 	Terrain &map = e->gv.t;
 	if (map.w > 1 && map.h > 1) {
-		bb::map_target(inset, my, side, side);
-		dl->AddRectFilled(ImVec2(inset,my), ImVec2(inset+side,my+side), IM_COL32(60,78,45,255));
+		bb::map_target(mx, my, side, side);
+		dl->AddRectFilled(ImVec2(mx,my), ImVec2(mx+side,my+side), IM_COL32(60,78,45,255));
 		float sx = side/(map.w-1), sy = side/(map.h-1);
-		dl->PushClipRect(ImVec2(inset,my), ImVec2(inset+side,my+side),true);
-		for (unsigned y=0; y<map.h; y+=2) for (unsigned x=0; x<map.w; x+=2) {
-			auto terrain = Terrain::tile_type(map.tile_at(x,y));
-			if (terrain != TileType::desert && !is_water(terrain)) continue;
-			dl->AddRectFilled(ImVec2(inset+x*sx,my+y*sy), ImVec2(inset+(x+2)*sx,my+(y+2)*sy),
-				is_water(terrain) ? IM_COL32(47,93,122,255) : IM_COL32(156,122,74,255));
+		dl->PushClipRect(ImVec2(mx,my), ImVec2(mx+side,my+side),true);
+		// Batch runs of the same terrain to stay within the GLES draw list on large maps.
+		auto terrain_color = [&](unsigned x, unsigned y) -> ImU32 {
+			auto t = Terrain::tile_type(map.tile_at(x,y));
+			if (is_water(t)) return IM_COL32(42,91,128,255);
+			if (t == TileType::water_desert) return IM_COL32(197,170,120,255);
+			if (t == TileType::desert) return IM_COL32(165,133,86,255);
+			return 0;
+		};
+		unsigned step = expanded && map.w <= 144 ? 1 : 2;
+		for (unsigned y=0; y<map.h; y+=step) {
+			for (unsigned x=0; x<map.w;) {
+				ImU32 color = terrain_color(x,y);
+				unsigned end = x+step;
+				while (end<map.w && terrain_color(end,y)==color) end+=step;
+				if (color) dl->AddRectFilled(ImVec2(mx+x*sx,my+y*sy), ImVec2(mx+end*sx,my+(y+step)*sy),color);
+				x = end;
+			}
 		}
 		for (const Entity &ent : e->gv.entities) {
 			if (!ent.is_alive() || !is_resource(ent.type)) continue;
-			ImVec2 at(inset+ent.x*sx,my+ent.y*sy);
-			dl->AddRectFilled(at,ImVec2(at.x+1.6f*u,at.y+1.6f*u),
+			ImVec2 at(mx+ent.x*sx,my+ent.y*sy);
+			dl->AddRectFilled(at,ImVec2(at.x+(expanded ? 3.5f : 1.6f)*u,at.y+(expanded ? 3.5f : 1.6f)*u),
 				is_tree(ent.type) ? IM_COL32(27,55,20,255) : ent.type==EntityType::gold ? gold : IM_COL32(179,173,148,255));
 		}
 		const ImU32 colors[] = {0, IM_COL32(99,193,255,255), IM_COL32(255,95,72,255), IM_COL32(255,231,71,255),
 			IM_COL32(196,136,255,255), IM_COL32(255,159,66,255), IM_COL32(68,234,178,255), IM_COL32(255,156,202,255), IM_COL32(245,245,245,255)};
 		for (const Entity &ent : e->gv.entities) {
 			if (!ent.is_alive() || !ent.playerid || is_resource(ent.type)) continue;
-			ImVec2 pt(inset+ent.x*sx, my+ent.y*sy);
-			dl->AddCircleFilled(pt, (ent.type == EntityType::town_center ? 4 : 2)*u, colors[ent.playerid%9], 8);
+			ImVec2 pt(mx+ent.x*sx, my+ent.y*sy);
+			if (expanded && ent.type == EntityType::town_center) {
+				dl->AddCircleFilled(pt,10*u,IM_COL32(30,22,16,255),16);
+				dl->AddCircle(pt,10*u,ivory,16,1.4f*u);
+			}
+			dl->AddCircleFilled(pt, (expanded && ent.type==EntityType::town_center ? 7 : ent.type == EntityType::town_center ? 4 : 2)*u, colors[ent.playerid%9], 8);
 		}
 		auto point = [&](float x, float y) {
 			float sum = (x-left)/(e->tw/2), diff = (y-top)/(e->th/2);
-			return ImVec2(inset + (sum+diff)*sx/2, my + (sum-diff)*sy/2);
+			return ImVec2(mx + (sum+diff)*sx/2, my + (sum-diff)*sy/2);
 		};
 		if (e->tw>1 && e->th>1) dl->AddQuad(point(0,top_h),point(W,top_h),point(W,dock_y),point(0,dock_y),ivory,1.5f*u);
 		dl->PopClipRect();
-		dl->AddRect(ImVec2(inset,my), ImVec2(inset+side,my+side), gold);
+		dl->AddRect(ImVec2(mx,my), ImVec2(mx+side,my+side), gold);
+		if (expanded) {
+			float x=mx+side+22*u, w=W-mx-x;
+			centered(x,my,w,40*u,pc_maps[e->cfg.map_size].title,26,ivory);
+			centered(x,my+40*u,w,30*u,std::to_string(map.w)+" × "+std::to_string(map.h)+" ô   ·   "+
+				std::to_string(e->gv.players.size()-1)+" người chơi",18,gold);
+			for (unsigned i=1; i<e->gv.players.size() && i<MAX_PLAYERS; ++i) {
+				const auto &player = e->gv.players[i];
+				float y=my+(83+41*(i-1))*u;
+				dl->AddRectFilled(ImVec2(x,y),ImVec2(x+w,y+36*u),IM_COL32(60,45,30,255),4*u);
+				dl->AddCircleFilled(ImVec2(x+17*u,y+18*u),7*u,colors[i],16);
+				label(x+35*u,y+7*u,player.init.civilization().c_str(),19,ivory);
+				const std::string role = i==player_index() ? "Bạn" : "AI "+std::to_string(i-1);
+				centered(x+w-66*u,y,62*u,36*u,role,17,colors[i]);
+			}
+			centered(x,my+417*u,w,28*u,"Chạm bản đồ để chuyển góc nhìn",16,gold);
+			button(bb::back,x,my+452*u,w,50*u,"Trở lại trận");
+			return;
+		}
 	}
 
 	const float start = inset + side + 12*u, width = W - inset - start;

@@ -669,6 +669,13 @@ void UICache::game_mouse_process() {
 		return !unit || !unit->is_alive();
 	}), selected.end());
 	float tap_x, tap_y;
+	if (mobile_panel == bb::overview) {
+		bb::take_tap(tap_x, tap_y);
+		SDL_Rect ignore;
+		bool workers;
+		bb::take_selection(ignore, workers);
+		return;
+	}
 	if (bb::take_tap(tap_x, tap_y)) {
 		select_at(tap_x, tap_y, false);
 		return;
