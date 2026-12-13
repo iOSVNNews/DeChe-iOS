@@ -1139,7 +1139,7 @@ void ServerSocket::flush_queue() {
 	}
 }
 
-int ServerSocket::mainloop(uint16_t port, int backlog, ServerSocketController &ctl, unsigned recvbuf, unsigned sendbuf) {
+int ServerSocket::mainloop(uint16_t port, int backlog, ServerSocketController &ctl, bool local_only, unsigned recvbuf, unsigned sendbuf) {
 	ZoneScoped;
 	reset(ctl, recvbuf, sendbuf);
 	loop_active = true;
@@ -1148,7 +1148,8 @@ int ServerSocket::mainloop(uint16_t port, int backlog, ServerSocketController &c
 		~Completion() { active = false; }
 	} completion{loop_active};
 
-	s.bind(port);
+	if (local_only) s.bind("127.0.0.1", port, true);
+	else s.bind(port);
 	s.listen(backlog);
 
 	// NOTE: on Windows, epoll(7) will call WSAStartup once

@@ -105,6 +105,11 @@ std::string save_game_path(int slot, bool for_read) {
 	}
 	return p;
 }
+std::string online_save_game_path(int slot) {
+	if (slot < 1 || slot > max_save_slots) return {};
+	const std::string dir = g_docs.empty() ? "." : g_docs;
+	return dir + "/online_savegame_" + std::to_string(slot) + ".deche";
+}
 bool has_save_game(int slot) {
 	if (slot <= 0) {
 		for (int s = 1; s <= max_save_slots; ++s)

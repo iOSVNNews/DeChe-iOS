@@ -260,7 +260,7 @@ public:
 	 * 
 	 * Keep in mind that proper_packet and process_packet are called directly from this mainloop. This means that any pending incoming network data processing will be halted until the callbacks are completed. For best responsiveness, forward the data to another thread to process it.
 	 */
-	int mainloop(uint16_t port, int backlog, ServerSocketController &ctl, unsigned recvbuf=512, unsigned sendbuf=1024);
+	int mainloop(uint16_t port, int backlog, ServerSocketController &ctl, bool local_only=false, unsigned recvbuf=512, unsigned sendbuf=1024);
 
 	/**
 	 * Change poll timeout (0 to disable). Note that this is only used on systems

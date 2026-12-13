@@ -21,6 +21,12 @@ Vào **Cài đặt** để chọn bản đồ, quân, số đối thủ và đ�
 
 Muốn đánh 8 bên như trong ảnh? Chạm tên bản đồ, sang trang 2, chọn **Birth of Rome** rồi đặt **7 đối thủ**. Đây là bản đồ lớn nhất, rộng 250 × 250 ô.
 
+## Lưu trận và chơi online
+
+- **Chơi ngay / Tiếp tục trận:** 12 ô riêng trên máy (`Documents/savegame_<số>.deche`; vẫn đọc `savegame.deche` cho ô 1). Chỉ chế độ này có bảng cheat. Máy chủ nội bộ chỉ lắng nghe trên chính thiết bị.
+- **Online / LAN:** máy chủ phòng chạy trận và quản lý 12 ô riêng (`Documents/online_savegame_<số>.deche` trên máy chủ). Chủ phòng chọn **Menu → Lưu trận**. Để chơi tiếp, chọn **Tạo phòng từ trận online đã lưu** trên cùng máy chủ rồi nhận lại các ô người chơi. Máy sẽ điều khiển ô trống. Khách nhận trạng thái từ máy chủ, không tải lên hay ghi bản lưu của họ.
+- Máy chủ từ chối lệnh cheat của cả chủ phòng và khách, kể cả khi chỉ còn một người. Hai chế độ có dấu nhận dạng tệp khác nhau; đổi tên tệp không chuyển được trận giữa chúng. Không tự chuyển các bản lưu cũ sang online. Hình ảnh và âm thanh vẫn dùng chung từ bộ dữ liệu cài đặt.
+
 ## Cách chơi
 
 **Đầu trận**, chạm một dân rồi chạm bãi quả để lấy thực. Cho dân khác chặt gỗ. Chạm nhà chính để xin thêm dân. Khi góc trên hiện **4/4**, xây nhà ở để có thêm 4 chỗ.
@@ -35,7 +41,7 @@ Muốn đánh 8 bên như trong ảnh? Chạm tên bản đồ, sang trang 2, ch
 | Điều quân | Giữ một chút rồi kéo khung để chọn nhóm. Chạm đất để đi, chạm địch để đánh. Chạm một chân dung bên dưới để chọn riêng. |
 | Xem bản đồ | Vuốt một ngón để di chuyển, dùng hai ngón để thu phóng. Chạm bản đồ nhỏ để đi nhanh tới một vị trí. |
 | Bật hoặc tắt nhạc | Vào **Menu** trong trận, chọn **Tắt nhạc** hoặc **Bật nhạc**. |
-| Thoát trận | Bấm **Menu → Kết thúc trận và về menu**. Game chưa lưu được trận đang chơi. |
+| Thoát trận | Bấm **Menu → Kết thúc trận và về menu**. Muốn chơi tiếp, hãy lưu trước khi thoát. |
 
 ## Xây nhà và làm ruộng
 

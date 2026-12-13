@@ -8,6 +8,11 @@ namespace aoe {
 
 namespace {
 
+const char *save_magic(MatchMode mode) {
+	// Keep existing solo files unchanged. A renamed solo file is not an online save.
+	return mode == MatchMode::Online ? "DCO1" : "DCH1";
+}
+
 template <class T>
 void write_pod(std::ostream &out, const T &v) {
 	out.write(reinterpret_cast<const char *>(&v), sizeof(T));
@@ -71,9 +76,8 @@ bool World::save_game(const std::string &path) {
 	std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
 	if (!out) return false;
 
-	const char magic[4] = {'D', 'C', 'H', '1'};
 	const uint32_t version = 4;
-	out.write(magic, 4);
+	out.write(save_magic(match_mode), 4);
 	write_pod(out, version);
 
 	write_pod(out, map_index);
@@ -225,7 +229,7 @@ bool World::save_game(const std::string &path) {
 	return std::rename(tmp.c_str(), path.c_str()) == 0;
 }
 
-SaveSlotSummary World::peek_save(const std::string &path) {
+SaveSlotSummary World::peek_save(const std::string &path, MatchMode mode) {
 	SaveSlotSummary out;
 	std::ifstream in(path, std::ios::binary);
 	if (!in) return out;
@@ -241,7 +245,7 @@ SaveSlotSummary World::peek_save(const std::string &path) {
 	Resources res;
 	bool fs = false, exp = false, all_t = false, cht = false, sq = false, wr = false, fow = true, fl = false, che = false;
 	uint32_t scn_pcount = 0;
-	if (!in.read(magic, 4) || std::memcmp(magic, "DCH1", 4) != 0) return out;
+	if (!in.read(magic, 4) || std::memcmp(magic, save_magic(mode), 4) != 0) return out;
 	if (!read_pod(in, version) || (version != 3 && version != 4)) return out;
 	if (!read_pod(in, out.map_index) || !read_pod(in, out.map_mode) || !read_pod(in, out.random_map) ||
 	    !read_pod(in, ai) || !read_pod(in, spd) || !read_pod(in, st) || !read_pod(in, go) ||
@@ -274,7 +278,7 @@ bool World::load_game(const std::string &path) {
 
 	char magic[4]{};
 	uint32_t version = 0;
-	if (!in.read(magic, 4) || std::memcmp(magic, "DCH1", 4) != 0) return false;
+	if (!in.read(magic, 4) || std::memcmp(magic, save_magic(match_mode), 4) != 0) return false;
 	if (!read_pod(in, version) || (version != 3 && version != 4)) return false;
 
 	uint32_t speed = 4;
@@ -294,6 +298,7 @@ bool World::load_game(const std::string &path) {
 	    !read_pod(in, scn.explored) || !read_pod(in, scn.all_technologies) || !read_pod(in, scn.cheating) ||
 	    !read_pod(in, scn.square) || !read_pod(in, scn.wrap))
 		return false;
+	if (match_mode == MatchMode::Online) scn.cheating = false;
 	scn.fog_of_war = true;
 	scn.full_light = false;
 	campaign_has_enemies = false;
@@ -336,6 +341,11 @@ bool World::load_game(const std::string &path) {
 
 	uint32_t pcount = 0;
 	if (!read_pod(in, pcount) || pcount > MAX_PLAYERS) return false;
+	if (match_mode == MatchMode::Online) {
+		if (pcount != scn_pcount || pcount <= first_player_idx) return false;
+		for (const auto &owner : saved_owners)
+			if (owner.second >= pcount) return false;
+	}
 	players.clear();
 	player_fog.resize(pcount);
 	for (unsigned i = 0; i < pcount; ++i) {

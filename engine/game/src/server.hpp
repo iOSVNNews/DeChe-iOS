@@ -98,7 +98,11 @@ struct TrainQueue final {
 class IServer;
 class Server;
 
+// Chosen by the server before listening, never negotiated with peers.
+enum class MatchMode { Offline, Online };
+
 class World final {
+	const MatchMode match_mode;
 	std::mutex m, m_events;
 	Terrain t;
 	IdPool<Entity> entities;
@@ -143,13 +147,13 @@ public:
 	static constexpr double gamespeed_min = 0.5;
 	static constexpr double gamespeed_step = 0.25;
 
-	World();
+	explicit World(MatchMode mode = MatchMode::Offline);
 	ProductionStatus production(IdPoolRef building);
 	Development development(unsigned player);
 	std::string apply_cheat(unsigned pid, const std::string &raw);
 	bool save_game(const std::string &path);
 	bool load_game(const std::string &path);
-	static SaveSlotSummary peek_save(const std::string &path);
+	static SaveSlotSummary peek_save(const std::string &path, MatchMode mode = MatchMode::Offline);
 	void update_fog();
 
 	void load_scn(const ScenarioSettings &scn);
@@ -285,7 +289,8 @@ class Server final : public ServerSocketController, public IServer {
 	friend class GameplayTest;
 public:
 	static constexpr unsigned max_peers = 255; // could be more. it's just to prevent DoS
-	Server();
+	explicit Server(MatchMode mode = MatchMode::Online);
+	bool online() const noexcept { return w.match_mode == MatchMode::Online; }
 	struct DiplomacyRow {
 		unsigned pid, team;
 		int64_t score;

@@ -63,8 +63,8 @@ Entity *WorldView::try_get_alive(float x, float y, EntityType t) {
 	return closest;
 }
 
-World::World()
-	: m(), m_events(), t(), entities(), dirty_entities(), spawned_entities()
+World::World(MatchMode mode)
+	: match_mode(mode), m(), m_events(), t(), entities(), dirty_entities(), spawned_entities()
 	, particles(), spawned_particles()
 	, players(), player_achievements(), events_in(), events_out(), views()
 	, resources_out(), s(nullptr), gameover(false), scn(), logic_gamespeed((unsigned)(1.0 / World::gamespeed_step)), running(false) {}
@@ -95,7 +95,7 @@ void World::load_scn(const ScenarioSettings &scn) {
 	this->scn.fog_of_war = scn.fog_of_war;
 	this->scn.full_light = scn.full_light;
 	this->scn.all_technologies = scn.all_technologies;
-	this->scn.cheating = scn.cheating;
+	this->scn.cheating = match_mode == MatchMode::Offline && scn.cheating;
 	this->scn.square = scn.square;
 	this->scn.wrap = scn.wrap;
 	this->scn.type = scn.type;
@@ -1953,6 +1953,11 @@ void World::startup(UI_TaskInfo *info) {
 	NetPkg pkg;
 
 	bool loaded = !load_path.empty() && load_game(load_path);
+	if (match_mode == MatchMode::Online && !load_path.empty() && !loaded) {
+		pkg.set_chat_text(invalid_ref, "Không đọc được trận online. Hãy chọn ô khác hoặc tạo phòng mới.");
+		s->broadcast(pkg);
+		throw std::runtime_error("Cannot load online match");
+	}
 
 	// announce server is starting
 	pkg.set_start_game(NetStartGameType::announce);
@@ -1963,9 +1968,16 @@ void World::startup(UI_TaskInfo *info) {
 
 	if (loaded) {
 		if (info) info->next("Loading saved game");
+		// A resumed room uses today's seat claims, not disconnected peers from the save.
+		if (match_mode == MatchMode::Online) {
+			for (size_t i = first_player_idx; i < players.size(); ++i)
+				players[i].type = scn.players[i].type = PlayerType::cpu;
+		}
 		for (auto kv : scn.owners) {
-			if (kv.second >= first_player_idx && kv.second < players.size())
+			if (kv.second >= first_player_idx && kv.second < players.size()) {
 				players[kv.second].type = PlayerType::human;
+				if (match_mode == MatchMode::Online) scn.players[kv.second].type = PlayerType::human;
+			}
 		}
 		uint8_t base_fog = (scn.full_light || (scn.explored && !scn.fog_of_war)) ? 2 : scn.explored ? 1 : 0;
 		if (player_fog.size() != players.size())

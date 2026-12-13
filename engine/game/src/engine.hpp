@@ -224,7 +224,7 @@ private:
 	void show_general_settings();
 	void show_menubar();
 
-	void start_server(uint16_t port);
+	void start_server(uint16_t port, MatchMode mode = MatchMode::Online, int save_slot = 0);
 	void stop_server();
 	void stop_server_now(IdPoolRef ref=invalid_ref);
 

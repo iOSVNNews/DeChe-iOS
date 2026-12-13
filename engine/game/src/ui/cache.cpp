@@ -456,8 +456,11 @@ bool UICache::bb_action(int action) {
 		if ((action >= bb::build_menu && action <= bb::leave_menu) ||
 		    action == bb::diplomacy_menu || action == bb::scores_menu ||
 		    action == bb::cheat_menu || action == bb::chat_menu || action == bb::save_game) {
-			if (action == bb::save_game && !dynamic_cast<Server *>(e->server.get()))
-				return notify("Chỉ lưu được trận trên máy");
+			auto *host = dynamic_cast<Server *>(e->server.get());
+			if (action == bb::save_game && !host)
+				return notify("Chỉ chủ phòng được lưu trận");
+			if (action == bb::cheat_menu && (!host || host->online()))
+				return notify("Không thể dùng cheat khi chơi online");
 			mobile_panel = mobile_panel == action ? 0 : action;
 			return true;
 		}

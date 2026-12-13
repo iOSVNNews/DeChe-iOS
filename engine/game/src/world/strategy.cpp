@@ -402,11 +402,8 @@ bool WorldView::is_steroids() const {
 
 std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 	std::lock_guard<std::mutex> lock(m);
+	if (match_mode == MatchMode::Online) return "Không thể dùng cheat khi chơi online";
 	if (pid < first_player_idx || pid >= players.size()) return "Lỗi người chơi";
-	unsigned humans = 0;
-	for (size_t i = first_player_idx; i < players.size(); ++i)
-		if (players[i].type == PlayerType::human) ++humans;
-	if (humans > 1 && !scn.cheating) return "Phòng Online này tắt Cheat";
 	auto trim_lower = [](std::string in) {
 		size_t a = 0, b = in.size();
 		while (a < b && (unsigned char)in[a] <= ' ') ++a;

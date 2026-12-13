@@ -94,9 +94,12 @@ void Engine::show_mobile_home() {
 		sfx.play_sfx(SfxId::ui_click);
 		bb_quick_game();
 	}
-	bool has_save = bb::has_save_game(0);
+	const bool in_lobby = menu_state == MenuState::multiplayer_menu || menu_state == MenuState::multiplayer_host;
 	int save_count = 0;
-	for (int s = 1; s <= bb::max_save_slots; ++s) if (bb::has_save_game(s)) ++save_count;
+	if (!in_lobby) {
+		for (int s = 1; s <= bb::max_save_slots; ++s) if (bb::has_save_game(s)) ++save_count;
+	}
+	bool has_save = save_count != 0;
 	std::string save_tag = has_save ? (std::to_string(std::max(1, save_count)) + "/12 ô") : "Chưa lưu";
 	if (menu_button("##continue", "TIẾP TỤC TRẬN", 1, false, assets_good && !busy && has_save, save_tag.c_str())) {
 		sfx.play_sfx(SfxId::ui_click);
@@ -138,6 +141,7 @@ void Engine::show_mobile_home() {
 
 	// Mobile Online / LAN Hub & Lobby Overlays
 	static bool lobby_synced = false;
+	static SaveSlotSummary host_resume;
 	if (menu_state != MenuState::multiplayer_host || !server.get()) lobby_synced = false;
 	if (menu_state == MenuState::multiplayer_menu || (menu_state == MenuState::multiplayer_host && bb_quick_stage == 0)) {
 		float px = origin.x + 28 * u, py = origin.y + 16 * u, pw = W - 56 * u, ph = H - 32 * u;
@@ -191,9 +195,28 @@ void Engine::show_mobile_home() {
 					if (ImGui::Button("TẠO PHÒNG MỚI (HOST)", ImVec2(-1, 52 * u))) {
 						sfx.play_sfx(SfxId::ui_click);
 						mp_notice.clear();
+						host_resume = {};
 						start_server(connection_port);
 					}
 					ImGui::PopStyleColor();
+					ImGui::SetNextItemWidth(-1);
+					if (ImGui::BeginCombo("##resume-online", "TẠO PHÒNG TỪ TRẬN ONLINE ĐÃ LƯU")) {
+						bool found = false;
+						for (int s = 1; s <= bb::max_save_slots; ++s) {
+							auto meta = World::peek_save(bb::online_save_game_path(s), MatchMode::Online);
+							if (!meta.exists || !meta.player_count) continue;
+							found = true;
+							char label[128];
+							snprintf(label, sizeof label, "Ô #%d  ·  %ux%u  ·  %u người", s, meta.width, meta.height, meta.player_count);
+							if (ImGui::Selectable(label)) {
+								mp_notice.clear();
+								host_resume = meta;
+								start_server(connection_port, MatchMode::Online, s);
+							}
+						}
+						if (!found) ImGui::TextDisabled("Máy chủ này chưa có trận online đã lưu.");
+						ImGui::EndCombo();
+					}
 					ImGui::EndDisabled();
 					ImGui::Spacing();
 					ImGui::TextWrapped("Mẹo: Nếu chơi qua Wi-Fi/Hotspot chung, máy kia sẽ tự thấy phòng bên phải. Nếu chơi từ xa qua Internet/ZeroTier/Radmin, nhập IP hoặc tên miền rồi bấm Kết nối.");
@@ -246,12 +269,13 @@ void Engine::show_mobile_home() {
 			} else {
 				// Multiplayer Lobby (multiplayer_host)
 				ScenarioSettings &scn = cv.scn;
-				bool is_host = server.get() != nullptr;
 				auto *srv = dynamic_cast<Server *>(server.get());
+				const bool is_host = srv && srv->online();
+				const bool resuming = is_host && host_resume.exists;
 				auto *rc = dynamic_cast<Client *>(client.get());
 				if (is_host && !lobby_synced && client && client->connected() && cv.me != invalid_ref) {
 					lobby_synced = true;
-					unsigned n = std::clamp<unsigned>(unsigned(cfg.opponents + 2), 3u, MAX_PLAYERS);
+					unsigned n = resuming ? host_resume.player_count + 1 : std::clamp<unsigned>(unsigned(cfg.opponents + 2), 3u, MAX_PLAYERS);
 					client->send_players_resize(n);
 					ScenarioSettings init_scn = scn;
 					init_scn.width = init_scn.height = uint32_t(cfg.map_tiles());
@@ -259,7 +283,11 @@ void Engine::show_mobile_home() {
 					init_scn.explored = cfg.reveal_map;
 					init_scn.fog_of_war = cfg.fog_of_war;
 					init_scn.full_light = cfg.full_light;
-					init_scn.cheating = true;
+					init_scn.cheating = false;
+					if (resuming) {
+						init_scn.width = host_resume.width;
+						init_scn.height = host_resume.height;
+					}
 					if (cfg.death_match) init_scn.res = Resources(20000, 20000, 10000, 5000);
 					else if (cfg.rich_start) init_scn.res = Resources(800, 800, 300, 300);
 					client->send_scn_vars(init_scn);
@@ -282,7 +310,6 @@ void Engine::show_mobile_home() {
 						client->send_set_player_team(si, tm);
 					}
 					client->claim_player(1);
-					if (srv) srv->configure_match(game_dir, cfg.difficulty, cfg.map_size, cfg.pace, cfg.map_mode, cfg.random_map, "");
 					NetMatchCmd mc;
 					mc.cmd = MatchCmdType::lobby_cfg;
 					mc.a = unsigned(cfg.map_mode) | (unsigned(cfg.random_map) << 8) | (unsigned(cfg.random_size) << 16);
@@ -301,7 +328,7 @@ void Engine::show_mobile_home() {
 				if (ImGui::BeginChild("##lobby-players", ImVec2(left_w, -56 * u), true)) {
 					unsigned slot_count = unsigned(std::max<size_t>(1, scn.players.size()) - 1);
 					ImGui::Text("Số ô người chơi / AI: %u", slot_count);
-					if (is_host && !multiplayer_ready) {
+					if (is_host && !multiplayer_ready && !resuming) {
 						ImGui::SameLine();
 						if (ImGui::Button("-##p", ImVec2(34 * u, 28 * u)) && slot_count > 1) {
 							client->send_players_resize(slot_count);
@@ -351,7 +378,7 @@ void Engine::show_mobile_home() {
 						}
 						ImGui::SameLine();
 						unsigned col_idx = (ps.color >= 1 && ps.color <= 8) ? ps.color : ((i - 1) % 8 + 1);
-						ImGui::BeginDisabled(multiplayer_ready || (!is_host && i != my_slot));
+						ImGui::BeginDisabled(resuming || multiplayer_ready || (!is_host && i != my_slot));
 						ImGui::PushStyleColor(ImGuiCol_Button, pcols[col_idx]);
 						ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1.0f));
 						if (ImGui::Button((std::string("#") + std::to_string(col_idx) + "##col").c_str(), ImVec2(36 * u, 32 * u))) {
@@ -364,7 +391,7 @@ void Engine::show_mobile_home() {
 						ImGui::Text("%-10s", owner_name.empty() ? "(AI máy)" : owner_name.c_str());
 						ImGui::SameLine();
 						std::string cname = !cnames.empty() ? cnames[unsigned(ps.civ) % cnames.size()] : "Random";
-						ImGui::BeginDisabled(multiplayer_ready || (!is_host && i != my_slot));
+						ImGui::BeginDisabled(resuming || multiplayer_ready || (!is_host && i != my_slot));
 						if (ImGui::Button((cname + "##civ").c_str(), ImVec2(114 * u, 32 * u))) {
 							civ_pick_slot = int(i);
 							ImGui::OpenPopup("Chọn văn minh##mp");
@@ -372,7 +399,7 @@ void Engine::show_mobile_home() {
 						ImGui::EndDisabled();
 						ImGui::SameLine();
 						unsigned tm = std::max(1u, ps.team);
-						ImGui::BeginDisabled(multiplayer_ready || (!is_host && i != my_slot));
+						ImGui::BeginDisabled(resuming || multiplayer_ready || (!is_host && i != my_slot));
 						if (ImGui::Button("-##t", ImVec2(26 * u, 32 * u)) && tm > 1) client->send_set_player_team(i, tm - 1);
 						ImGui::SameLine();
 						ImGui::Text("Đ%u", tm);
@@ -412,7 +439,9 @@ void Engine::show_mobile_home() {
 				ImGui::EndChild();
 				ImGui::SameLine();
 				if (ImGui::BeginChild("##lobby-cfg", ImVec2(0, -56 * u), true)) {
-					if (is_host && !locked_settings()) {
+					if (resuming) {
+						ImGui::TextWrapped("Chơi tiếp trận trên máy chủ. Chọn lại ô người chơi. Bản đồ, quân và đội sẽ theo bản lưu. Cheat: Tắt.");
+					} else if (is_host && !locked_settings()) {
 						const char *mmodes[] = {"Địa hình", "Random Map", "Chiến dịch"};
 						int mm = cfg.map_mode % 3;
 						bool changed_cfg = false, changed_vars = false;
@@ -461,7 +490,7 @@ void Engine::show_mobile_home() {
 						changed_vars |= ImGui::Checkbox("Mở map", &scn.explored);
 						ImGui::SameLine();
 						changed_vars |= ImGui::Checkbox("Sáng toàn phần", &scn.full_light);
-						changed_vars |= ImGui::Checkbox("Cho phép Cheat", &scn.cheating);
+						ImGui::TextUnformatted("Cheat: Tắt");
 						ImGui::SameLine();
 						if (ImGui::Button(scn.res.food >= 2000 ? "Vốn: Death Match" : "Vốn: Chuẩn", ImVec2(-1, 28 * u))) {
 							scn.res = scn.res.food >= 2000 ? Resources(200, 200, 0, 0) : Resources(20000, 20000, 10000, 5000);
@@ -470,7 +499,6 @@ void Engine::show_mobile_home() {
 						if (changed_cfg) {
 							scn.width = scn.height = uint32_t(cfg.map_tiles());
 							cfg.save(cfg.path.empty() ? "config.ini" : cfg.path);
-							if (srv) srv->configure_match(game_dir, cfg.difficulty, cfg.map_size, cfg.pace, cfg.map_mode, cfg.random_map, "");
 							NetMatchCmd mc;
 							mc.cmd = MatchCmdType::lobby_cfg;
 							mc.a = unsigned(cfg.map_mode) | (unsigned(cfg.random_map) << 8) | (unsigned(cfg.random_size) << 16);
@@ -484,7 +512,7 @@ void Engine::show_mobile_home() {
 						ImGui::Text("Kiểu bản đồ: %s (%ux%u)", mname, scn.width, scn.height);
 						ImGui::Text("Sương mù: %s · Mở map: %s · Sáng full: %s",
 							scn.fog_of_war ? "Có" : "Tắt", scn.explored ? "Có" : "Tắt", scn.full_light ? "Có" : "Tắt");
-						ImGui::Text("Cheat: %s  ·  Vốn: %d/%d/%d/%d", scn.cheating ? "Bật" : "Tắt",
+						ImGui::Text("Cheat: Tắt  ·  Vốn: %d/%d/%d/%d",
 							scn.res.wood, scn.res.food, scn.res.gold, scn.res.stone);
 					}
 					ImGui::Separator();

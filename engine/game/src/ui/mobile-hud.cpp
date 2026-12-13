@@ -67,7 +67,7 @@ void UICache::show_mobile_hud() {
 	bool paused = e->client && !e->client->is_running();
 	const bool expanded = mobile_panel == bb::overview;
 	button(bb::build_menu, W-inset-490*u, 4*u, 88*u, 50*u, "Xây nhà", mobile_panel == bb::build_menu);
-	button(bb::cheat_menu, W-inset-396*u, 4*u, 74*u, 50*u, "Cheat", mobile_panel == bb::cheat_menu);
+	if (host && !host->online()) button(bb::cheat_menu, W-inset-396*u, 4*u, 74*u, 50*u, "Cheat", mobile_panel == bb::cheat_menu);
 	button(bb::overview, W-inset-316*u, 4*u, 96*u, 50*u, expanded ? "Đóng" : "Bản đồ", expanded);
 	if (!e->cv.gameover) button(bb::pause, W-inset-212*u, 4*u, 113*u, 50*u, paused ? "Tiếp tục" : "Tạm dừng", paused);
 	button(bb::leave_menu, W-inset-91*u, 4*u, 91*u, 50*u, "Menu", mobile_panel == bb::leave_menu);
@@ -448,7 +448,7 @@ void UICache::show_mobile_hud() {
 		button(bb::music_toggle,start+3*cell,row,cell-7*u,52*u,e->sfx.is_enabled_music() ? "Tắt nhạc" : "Bật nhạc");
 		key(4,0,bb::chat_menu,"Chat");
 		button(bb::quit,start,dock_y+88*u,2*cell-7*u,52*u,"Về menu chính",true);
-		button(bb::save_game,start+2*cell,dock_y+88*u,2*cell-7*u,52*u,"Lưu trận");
+		if (host) button(bb::save_game,start+2*cell,dock_y+88*u,2*cell-7*u,52*u,"Lưu trận");
 		break;
 	}
 	case bb::chat_menu: {
@@ -494,6 +494,8 @@ void UICache::show_mobile_hud() {
 		break;
 	}
 	case bb::save_game: {
+		if (!host) { mobile_panel = 0; break; }
+		const bool online = host->online();
 		info = "Chọn 1 trong 12 ô để lưu trận đấu";
 		centered(start,dock_y+88*u,4*cell-7*u,52*u,"Chạm vào Ô #1..#12 bên trên để lưu trạng thái trận",16,gold);
 		bb::hud_rects(0,0,W,H,0,0,0,0);
@@ -507,12 +509,13 @@ void UICache::show_mobile_hud() {
 		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(109,70,32,255));
 		ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(172,111,48,255));
 		if (ImGui::Begin("##SaveSlotsOverlay", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
-			ImGui::TextColored(ImVec4(0.87f, 0.72f, 0.47f, 1.0f), "LƯU TRẬN ĐẤU (12 Ô LƯU)");
+			ImGui::TextColored(ImVec4(0.87f, 0.72f, 0.47f, 1.0f), online ? "LƯU TRẬN ONLINE TRÊN MÁY CHỦ (12 Ô)" : "LƯU TRẬN ĐẤU (12 Ô LƯU)");
 			ImGui::Spacing();
 			float cw = std::max(140.0f, (pw - 56*u) / 3.0f);
 			for (int s = 1; s <= bb::max_save_slots; ++s) {
 				if ((s - 1) % 3 != 0) ImGui::SameLine();
-				auto meta = World::peek_save(bb::save_game_path(s, true));
+				auto meta = online ? World::peek_save(bb::online_save_game_path(s), MatchMode::Online)
+				                   : World::peek_save(bb::save_game_path(s, true));
 				std::string slbl = "Ô #" + std::to_string(s) + ": ";
 				if (meta.exists) {
 					const char *mtitle = meta.map_mode == 1
@@ -523,8 +526,8 @@ void UICache::show_mobile_hud() {
 					slbl += "[Trống]";
 				}
 				ImGui::PushID(s);
-				if (ImGui::Button(slbl.c_str(), ImVec2(cw, 44*u)) && host) {
-					bool ok = host->save_game(bb::save_game_path(s, false));
+				if (ImGui::Button(slbl.c_str(), ImVec2(cw, 44*u))) {
+					bool ok = host->save_game(online ? bb::online_save_game_path(s) : bb::save_game_path(s, false));
 					notify(ok ? ("Đã lưu vào Ô #" + std::to_string(s)).c_str() : "Không lưu được trận đấu", ok);
 					if (ok) mobile_panel = 0;
 				}
@@ -536,6 +539,7 @@ void UICache::show_mobile_hud() {
 		break;
 	}
 	case bb::cheat_menu: {
+		if (!host || host->online()) { mobile_panel = 0; break; }
 		info = "Nhập mã Cheat AoE 1 / Rise of Rome (chuyển Trang 1/2 xem đủ toàn bộ mã)";
 		centered(start,dock_y+88*u,4*cell-7*u,52*u,cheat_msg.empty() ? "Gõ hoặc bấm mã cheat — Lính cheat xuất hiện cạnh Nhà chính" : cheat_msg,16,gold);
 		bb::hud_rects(0,0,W,H,0,0,0,0);
@@ -551,17 +555,8 @@ void UICache::show_mobile_hud() {
 		ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(42,32,23,255));
 		if (ImGui::Begin("##CheatOverlay", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
 			auto exec_cheat = [&](const char *code) {
-				if (host) {
-					cheat_msg = host->apply_cheat(player_index(), code);
-					notify(cheat_msg.c_str(), true);
-				} else if (e->client) {
-					NetMatchCmd mc;
-					mc.cmd = MatchCmdType::cheat;
-					mc.text = code;
-					e->client->send_match_cmd(mc);
-					cheat_msg = std::string("Đã gửi mã cheat: ") + code;
-					notify(cheat_msg.c_str(), true);
-				}
+				cheat_msg = host->apply_cheat(player_index(), code);
+				notify(cheat_msg.c_str(), true);
 			};
 			static int cheat_page = 0;
 			ImGui::TextColored(ImVec4(0.87f, 0.72f, 0.47f, 1.0f), "BẢNG MÃ CHEAT ĐẾ CHẾ 1 (AoE 1 / Rise of Rome)  ·  Trang %d/2", cheat_page + 1);

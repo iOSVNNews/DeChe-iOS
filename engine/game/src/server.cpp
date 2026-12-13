@@ -28,9 +28,11 @@ void IServer::wait_active(bool exp) {
 		cv_active.wait(lk);
 }
 
-Server::Server()
+Server::Server(MatchMode mode)
 	: ServerSocketController(), IServer()
-	, s(), m_running(false), m_peers(), port(0), protocol(0), peers(), refs(), w(), civs() {}
+	, s(), m_running(false), m_peers(), port(0), protocol(0), peers(), refs(), w(mode), civs() {
+	if (online()) w.scn.cheating = false;
+}
 
 Server::~Server() {
 	close();
@@ -44,7 +46,7 @@ struct pkg {
 bool Server::incoming(ServerSocket &s, const Peer &p) {
 	std::lock_guard<std::mutex> lk(m_peers);
 
-	if (peers.size() > max_peers || m_running)
+	if ((!online() && !p.is_host) || peers.size() > max_peers || m_running)
 		return false;
 
 	std::string name(p.host + ":" + p.server);
@@ -288,7 +290,7 @@ int Server::mainloop(uint16_t port, uint16_t protocol, bool testing) {
 		old_lang.collect_civs(civnames);
 	}
 
-	return s.mainloop(port, 10, *this);
+	return s.mainloop(port, 10, *this, !online());
 }
 
 void Server::started() {

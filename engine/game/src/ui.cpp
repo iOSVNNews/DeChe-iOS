@@ -942,7 +942,7 @@ void Engine::show_mph_cfg(ui::Frame &f) {
 		f.chkbox("Fixed position", scn.fixed_start);
 		f.chkbox("Reveal map", scn.explored);
 		f.chkbox("Full Tech Tree", scn.all_technologies);
-		f.chkbox("Enable cheating", scn.cheating);
+		f.str("Cheats: disabled online");
 		ImGui::EndDisabled();
 
 		f.fmt("Age: %u", scn.age);
@@ -976,7 +976,7 @@ void Engine::show_mph_cfg(ui::Frame &f) {
 		changed |= f.chkbox("Fixed position", scn.fixed_start);
 		changed |= f.chkbox("Reveal map", scn.explored);
 		changed |= f.chkbox("Full Tech Tree", scn.all_technologies);
-		changed |= f.chkbox("Enable cheating", scn.cheating);
+		f.str("Cheats: disabled online");
 		//if (scn.hosting)
 		//	changed |= f.chkbox("Host makes settings", scn.restricted);
 

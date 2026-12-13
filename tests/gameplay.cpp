@@ -429,6 +429,14 @@ public:
 		std::string save_file = (std::filesystem::temp_directory_path() / "deche-test-save.deche").string();
 		fow.players[1].res.gold = 777;
 		require(fow.save_game(save_file), "Save game to disk");
+		World network(MatchMode::Online);
+		require(!network.load_game(save_file) && !World::peek_save(save_file, MatchMode::Online).exists,
+		        "Online servers never import offline saves");
+		for (int slot = 1; slot <= bb::max_save_slots; ++slot) {
+			auto online_path = bb::online_save_game_path(slot);
+			require(!online_path.empty() && online_path != bb::save_game_path(slot) &&
+			        online_path != bb::save_game_path(slot, true), "Online and offline slots use distinct files");
+		}
 		World loaded;
 		TestServer loadedServer;
 		loaded.s = &loadedServer;
@@ -615,6 +623,26 @@ public:
 			}
 		}
 
+		// Neither a one-player room nor the host's scenario flag makes an online game solo.
+		{
+			Server solo(MatchMode::Offline), room;
+			TestServer local, remote;
+			setup(solo.w, local, true);
+			setup(room.w, remote, true);
+			const int food = solo.w.players[1].res.food;
+			solo.apply_cheat(1, "pepperoni pizza");
+			require(!solo.online() && solo.w.players[1].res.food == food + 1000, "Solo host keeps offline cheats");
+			ScenarioSettings requested;
+			requested.cheating = true;
+			room.w.load_scn(requested);
+			require(room.online() && !room.w.scn.cheating, "Server overrides online lobby cheat setting");
+			room.w.scn.cheating = true; // Even a stale flag cannot override the session mode.
+			const int before = room.w.players[1].res.food;
+			room.apply_cheat(1, "pepperoni pizza");
+			room.apply_cheat(1, "home run");
+			require(room.w.players[1].res.food == before && !room.w.gameover,
+			        "A host alone online cannot use resource or victory cheats");
+		}
 		// 2. Cheats & cheat units test
 		{
 			World ch;
@@ -825,17 +853,25 @@ public:
 			cheat.cmd = MatchCmdType::cheat;
 			cheat.text = "pepperoni pizza";
 			c2.send_match_cmd(cheat);
+			// The next command on the same stream proves the server processed the cheat first.
+			NetMatchCmd gift;
+			gift.cmd = MatchCmdType::tribute;
+			gift.a = 1; gift.b = 0; gift.c = 20;
+			c2.send_match_cmd(gift);
 			std::optional<PlayerView> pv2;
 			for (int w = 0; w < 50; ++w) {
 				pv2 = c2.g.try_pv(2);
-				if (pv2.has_value() && pv2->res.food >= 1200) break;
+				if (pv2.has_value() && pv2->res.food == 180) break;
 				std::this_thread::sleep_for(std::chrono::milliseconds(20));
 			}
-			require(pv2.has_value() && pv2->res.food >= 1200, "Remote client cheat syncs resources");
+			require(pv2.has_value() && pv2->res.food == 180, "Remote cheat ignored, ordinary tribute still works");
 
 			std::string tcp_save = (std::filesystem::temp_directory_path() / "deche-test-tcp-reload.deche").string();
 			require(srv.save_game(tcp_save), "Save running multiplayer match");
-			auto meta = World::peek_save(tcp_save);
+			World offline;
+			require(!offline.load_game(tcp_save) && !World::peek_save(tcp_save).exists,
+			        "Solo cannot load or list an online match");
+			auto meta = World::peek_save(tcp_save, MatchMode::Online);
 			require(meta.exists && meta.width == 48 && meta.player_count == 2, "Save slot metadata peeks cleanly");
 			c2.stop();
 			c1.stop();
@@ -875,7 +911,13 @@ public:
 			require(!rgv.entities.empty() && !rgv.fog.empty() && rgv.players.size() == 3,
 				"Reloaded match syncs all players, entities and fog");
 			auto rpv = rc.g.try_pv(1);
-			require(rpv.has_value(), "Reload client owns Player 1");
+			require(rpv.has_value() && rpv->res.food >= 215 && rpv->res.food <= 220,
+			        "Reload client owns Player 1 and keeps the server-side tribute");
+			{
+				std::lock_guard<std::mutex> lk(reload_srv.w.m);
+				require(!reload_srv.w.scn.cheating && reload_srv.w.players[2].type == PlayerType::cpu,
+				        "Resumed room keeps cheats off and releases the disconnected peer's seat to AI");
+			}
 			rc.stop();
 		}
 

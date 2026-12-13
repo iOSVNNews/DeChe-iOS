@@ -119,10 +119,10 @@ bool Server::process_match_cmd(const Peer &p, const NetMatchCmd &c) {
 			tribute(*opt_pid, c.a, c.b, int(c.c));
 		return true;
 	case MatchCmdType::cheat:
+		// The offline HUD calls the local world directly. No peer can submit cheats.
 		if (opt_pid.has_value()) {
-			std::string res = w.apply_cheat(*opt_pid, c.text);
 			NetPkg ack;
-			ack.set_chat_text(invalid_ref, res);
+			ack.set_chat_text(invalid_ref, "Không thể dùng cheat qua mạng");
 			send(p, ack);
 		}
 		return true;
