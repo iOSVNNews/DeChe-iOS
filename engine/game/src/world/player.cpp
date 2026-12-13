@@ -87,13 +87,8 @@ void Player::tick_autotask(WorldView &wv) {
 			switch (e->type) {
 			case EntityType::builder: case EntityType::farmer: continue;
 			case EntityType::hunter: {
-				Entity *next_target = nullptr;
-				for (auto hunt_type : {EntityType::dead_gazelle, EntityType::dead_elephant, EntityType::gazelle, EntityType::elephant}) {
-					next_target = wv.try_get_alive(e->x, e->y, hunt_type);
-					if (next_target && std::hypot(next_target->x - e->x, next_target->y - e->y) <= 18.f) break;
-					next_target = nullptr;
-				}
-				if (next_target) e->task_attack(*next_target);
+				if (auto *next = wv.nearest_prey(e->x,e->y,e->playerid,18.f))
+					e->task_attack(*next);
 				continue;
 			}
 			case EntityType::worker_gold: tt = EntityType::gold; break;

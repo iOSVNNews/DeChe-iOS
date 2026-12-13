@@ -63,6 +63,24 @@ Entity *WorldView::try_get_alive(float x, float y, EntityType t) {
 	return closest;
 }
 
+Entity *WorldView::nearest_prey(float x, float y, unsigned pid, float radius) {
+	Entity *best = nullptr;
+	float limit = radius * radius;
+	for (auto &kv : w.entities) {
+		auto &a = kv.second;
+		if (!a.is_alive() || !is_huntable(a.type)) continue;
+		float dx=a.x-x, dy=a.y-y, d=dx*dx+dy*dy;
+		if (d > limit || (best && d == limit && !is_carcass(a.type))) continue;
+		if (!w.scn.explored && pid < w.player_fog.size()) {
+			const auto &fog = w.player_fog[pid];
+			auto pos = size_t(a.y)*w.t.w + size_t(a.x);
+			if (pos >= fog.size() || fog[pos]!=2) continue;
+		}
+		if (reachable(x,y,a)) { limit=d; best=&a; }
+	}
+	return best;
+}
+
 World::World()
 	: m(), m_events(), t(), entities(), dirty_entities(), spawned_entities()
 	, particles(), spawned_particles()
@@ -570,6 +588,25 @@ void World::tick_players() {
 		}
 	}
 
+	// Solo scenarios have no opposing team. Check the goals in the PC briefing.
+	if (map_mode == 2 && campaign_loaded && players.size()>1 &&
+	    (map_index==0 || map_index==1 || map_index==3 || map_index==59)) {
+		if (!players[1].alive) { stop(0); return; }
+		unsigned villagers=0;
+		bool granary=false, pit=false, dock=false;
+		for (auto ref : players[1].entities) {
+			auto *e=entities.try_get(ref);
+			if (!e || !e->is_alive() || e->is_constructing()) continue;
+			villagers += is_worker(e->type);
+			granary |= e->type==EntityType::granary;
+			pit |= e->type==EntityType::storage_pit;
+			dock |= e->type==EntityType::dock;
+		}
+		bool won = map_index==0 ? villagers>=7 : map_index==1 ? granary && pit && dock :
+			players[1].development.age>=2;
+		if (won) stop(players[1].init.team);
+		return;
+	}
 	if (alive_teams.size() <= 1) {
 		// game has ended. if no teams remain, gaia 'wins'. otherwise: remaining team
 		stop(alive_teams.empty() ? 0 : *alive_teams.begin());
@@ -595,7 +632,7 @@ void World::stop(unsigned team) {
 
 void World::update_fog() {
 	if (player_fog.size() != players.size()) {
-		player_fog.assign(players.size(), std::vector<uint8_t>(size_t(t.w) * t.h, scn.explored ? 2 : 0));
+		player_fog.assign(players.size(), std::vector<uint8_t>(size_t(t.w) * t.h, scn.explored ? 2 : known_map ? 1 : 0));
 	}
 	if (scn.explored || !t.w || !t.h) return;
 	for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
@@ -649,7 +686,7 @@ void World::update_fog() {
 		}
 	}
 	for (unsigned pid = first_player_idx; pid < players.size() && pid < 32; ++pid) {
-		if ((nofog_mask & (1u << pid)) == 0) continue;
+		if (!permanent_vision && (nofog_mask & (1u << pid)) == 0) continue;
 		for (auto &v : player_fog[pid]) if (v == 1) v = 2;
 	}
 }
@@ -1258,7 +1295,7 @@ void World::create_players() {
 			views.emplace(kv.second.ref, NetCamSet());
 		// TODO send view to client
 	}
-	player_fog.assign(players.size(), std::vector<uint8_t>(size, scn.explored ? 2 : 0));
+	player_fog.assign(players.size(), std::vector<uint8_t>(size, scn.explored ? 2 : known_map ? 1 : 0));
 	if (map_mode == 2 && campaign_loaded) {
 		for (unsigned i = first_player_idx; i < players.size() && i - 1 < 8; ++i) {
 			const auto &cp = campaign_data.players[i - 1];
@@ -1667,22 +1704,23 @@ void World::create_entities() {
 			} else if (is_bld) {
 				if (can_place(et, ix, iy)) {
 					add_building(et, obj.player, ix, iy);
-					unsigned unlock = unlock_age(et);
-					if (players[obj.player].development.age < unlock) players[obj.player].development.age = unlock;
 				}
 			} else {
 				add_unit(et, obj.player, obj.x, obj.y, obj.angle);
-				unsigned unlock = unlock_age(et);
-				if (players[obj.player].development.age < unlock) players[obj.player].development.age = unlock;
 			}
 		}
 		bool p1_alive = false;
 		for (const auto &kv : entities)
 			if (kv.second.playerid == 1 && !is_objective(kv.second.type)) { p1_alive = true; break; }
 		if (p1_alive) {
+			if (map_index==0) campaign_briefing="Săn thú · Phát triển làng đến 7 dân.";
+			if (map_index==1) campaign_briefing="Hái quả · Xây kho chứa, kho lương và bến thuyền.";
+			if (map_index==3 || map_index==59) campaign_briefing="Phát triển lên đời II.";
+
 			update_fog();
 			return;
 		}
+		campaign_loaded = false;
 		entities.clear();
 		gate_owners.assign(size_t(t.w) * t.h, 0);
 	}
@@ -1878,6 +1916,8 @@ void World::startup(UI_TaskInfo *info) {
 	s->broadcast(pkg);
 
 	if (loaded) {
+		pkg.set_player_resize(uint16_t(scn.players.size()));
+		s->broadcast(pkg);
 		if (info) info->next("Loading saved game");
 		for (unsigned i = 0; i < scn.players.size(); ++i)
 			send_initial_player_data(i, scn.players[i]);

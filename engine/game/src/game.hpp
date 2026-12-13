@@ -290,6 +290,7 @@ public:
 	void set_players(const std::vector<PlayerSetting>&);
 	void set_player_score(unsigned idx, const NetPlayerScore&);
 	void set_player_resources(unsigned idx, const Resources &res);
+	void set_lobby_map(unsigned a, unsigned b);
 	void set_hud(const NetHudState&);
 	void set_fog(std::vector<uint8_t>&&);
 

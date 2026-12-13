@@ -572,15 +572,15 @@ bool UICache::bb_action(int action) {
 		for (IdPoolRef ref : workers) {
 			const Entity &worker = e->gv.get(ref);
 			if (auto *host = dynamic_cast<Server *>(e->server.get())) {
-				auto site = host->hunt_site(worker.x, worker.y);
+				auto site = host->hunt_site(worker.x, worker.y, player_index());
 				if (site == invalid_ref) return notify("Không có thú săn nào đi tới được");
 				e->client->entity_infer(ref, site);
 				continue;
 			}
 			const Entity *nearest = nullptr;
-			float best = 1e20f;
+			float best = 32.f*32.f;
 			for (const Entity &u : all) {
-				if (!u.is_alive() || !is_huntable(u.type)) continue;
+				if (!u.is_alive() || !is_huntable(u.type) || fog_at(int(u.x),int(u.y)) != 2) continue;
 				float dx = u.x - worker.x, dy = u.y - worker.y;
 				if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; nearest = &u; }
 			}

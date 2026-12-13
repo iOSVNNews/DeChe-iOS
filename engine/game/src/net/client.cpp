@@ -245,12 +245,7 @@ void Client::mainloop() {
 					auto mc = pkg.get_match_cmd();
 					if (mc.cmd == MatchCmdType::lobby_cfg) {
 						std::lock_guard<std::mutex> glk(m);
-						g.hud.map_mode = uint8_t(mc.a & 0xff);
-						g.hud.random_map = uint8_t((mc.a >> 8) & 0xff);
-						g.hud.random_size = uint8_t((mc.a >> 16) & 0xff);
-						g.hud.map_size = uint8_t(mc.b & 0xff);
-						g.hud.difficulty = uint8_t((mc.b >> 8) & 0xff);
-						g.hud.pace = uint8_t((mc.b >> 16) & 0xff);
+						g.set_lobby_map(mc.a, mc.b);
 						modflags |= (unsigned)ClientModFlags::scn;
 					}
 					break;

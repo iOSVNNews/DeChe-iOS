@@ -84,6 +84,11 @@ public:
 		cmp.create_players();
 		cmp.create_entities();
 		require(cmp.entities.size() > 10, "Campaign scenario places mission units and buildings");
+		cmp.tick();
+		require(!cmp.gameover && cmp.players[1].development.age==1, "Hunting starts in Stone Age and waits for seven villagers");
+		for (int i=0;i<6;++i) cmp.add_unit(EntityType::villager,1,20+i,20);
+		cmp.tick();
+		require(cmp.gameover, "Hunting victory requires seven villagers");
 	}
 	static void run() {
 		old_lang.civ_names = {"Shang","Palmyran","Roman"};
@@ -316,6 +321,21 @@ public:
 		for (int i = 0; i < 25 * DEFAULT_TICKS_PER_SECOND; ++i) hunt.tick_entities();
 		require(hunt.players[1].res.food >= before_hunt + 10, "Hunter delivers meat from carcass");
 
+		World edge; TestServer edgeServer;
+		setup(edge,edgeServer);
+		edge.add_building(ET::town_center,1,10,10);
+		edge.add_unit(ET::villager,1,14,10);
+		edge.add_resource(ET::dead_gazelle,15.257f,10,0);
+		edge.add_resource(ET::dead_gazelle,35,10,0);
+		edge.update_fog();
+		auto &edgeWorker = find(edge,ET::villager,1);
+		edgeWorker.civ_tag = "Sumerian";
+		edgeWorker.stats.maxhp=40; edgeWorker.stats.hp=37;
+		auto *prey=WorldView(edge).nearest_prey(14,10,1,32);
+		require(prey && prey->x<16 && edgeWorker.task_attack(*prey), "Choose visible nearby prey");
+		require(edgeWorker.stats.maxhp==40 && edgeWorker.stats.hp==37, "Worker job change preserves current and max HP");
+		for (int i=0;i<32*DEFAULT_TICKS_PER_SECOND;++i) edge.tick_entities();
+		require(edge.players[1].res.food>=10, "Collect meat between cells and deliver it");
 		hunt.add_resource(ET::elephant, 22, 10, 0);
 		auto &jumbo = find(hunt, ET::elephant, 0);
 		hunter.stats.hp = 25;

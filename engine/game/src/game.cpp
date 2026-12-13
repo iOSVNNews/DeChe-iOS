@@ -153,6 +153,17 @@ unsigned NetHudState::farm(IdPoolRef ref) const {
 	return it != farms.end() ? it->second : 0u;
 }
 
+void Game::set_lobby_map(unsigned a, unsigned b) {
+	std::lock_guard<std::mutex> lk(m);
+	hud.map_mode = uint8_t(a);
+	hud.random_map = uint8_t(a >> 8);
+	hud.random_size = uint8_t(a >> 16);
+	hud.map_size = uint8_t(b);
+	hud.difficulty = uint8_t(b >> 8);
+	hud.pace = uint8_t(b >> 16);
+	modflags |= unsigned(GameMod::hud);
+}
+
 void Game::set_hud(const NetHudState &h) {
 	std::lock_guard<std::mutex> lk(m);
 	hud = h;

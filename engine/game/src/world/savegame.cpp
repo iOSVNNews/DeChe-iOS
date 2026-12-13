@@ -72,9 +72,14 @@ bool World::save_game(const std::string &path) {
 	if (!out) return false;
 
 	const char magic[4] = {'D', 'C', 'H', '1'};
-	const uint32_t version = 3;
+	const uint32_t version = 4;
 	out.write(magic, 4);
 	write_pod(out, version);
+	write_pod(out, known_map);
+	write_pod(out, permanent_vision);
+	write_pod(out, campaign_loaded);
+	write_pod(out, cheat_steroids);
+	write_pod(out, nofog_mask);
 
 	write_pod(out, map_index);
 	write_pod(out, map_mode);
@@ -216,7 +221,7 @@ bool World::save_game(const std::string &path) {
 	bool ok = bool(out);
 	out.close();
 	if (!ok) return false;
-	std::remove(path.c_str());
+	// iOS and Linux rename atomically, keeping the previous slot on failure.
 	return std::rename(tmp.c_str(), path.c_str()) == 0;
 }
 
@@ -227,7 +232,9 @@ bool World::load_game(const std::string &path) {
 	char magic[4]{};
 	uint32_t version = 0;
 	if (!in.read(magic, 4) || std::memcmp(magic, "DCH1", 4) != 0) return false;
-	if (!read_pod(in, version) || version != 3) return false;
+	if (!read_pod(in, version) || (version != 3 && version != 4)) return false;
+	if (version >= 4 && (!read_pod(in,known_map) || !read_pod(in,permanent_vision) ||
+	    !read_pod(in,campaign_loaded) || !read_pod(in,cheat_steroids) || !read_pod(in,nofog_mask))) return false;
 
 	uint32_t speed = 4;
 	if (!read_pod(in, map_index) || !read_pod(in, map_mode) || !read_pod(in, random_map) ||
@@ -236,6 +243,11 @@ bool World::load_game(const std::string &path) {
 	    !read_pod(in, objective_team) || !read_pod(in, objective_ticks) || !read_str(in, campaign_briefing))
 		return false;
 	logic_gamespeed = speed;
+	if (version == 3) {
+		known_map = permanent_vision = cheat_steroids = false;
+		nofog_mask = 0;
+		campaign_loaded = map_mode==2;
+	}
 
 	auto saved_owners = scn.owners;
 	uint8_t tt = 0;
@@ -273,7 +285,7 @@ bool World::load_game(const std::string &path) {
 		if (!read_pod(in, b)) return false;
 		t.obstructed[i] = b != 0;
 	}
-	if (!read_pod(in, pc_n) || pc_n > 100000u) return false;
+	if (!read_pod(in, pc_n) || (pc_n && pc_n != tile_n)) return false;
 	pc_tiles.resize(pc_n);
 	if (pc_n && !in.read(reinterpret_cast<char *>(pc_tiles.data()), pc_n)) return false;
 
@@ -293,11 +305,11 @@ bool World::load_game(const std::string &path) {
 		    !read_pod(in, p.development.gear) || !read_pod(in, p.development.seconds) ||
 		    !read_pod(in, p.development.equipping) || !read_res(in, p.yield_credit) ||
 		    !read_pod(in, p.explored_max) || !read_pod(in, p.alive) || !read_pod(in, pt) ||
-		    !read_pod(in, fog_n) || fog_n > tile_n)
+		    !read_pod(in, fog_n) || (fog_n && fog_n != tile_n))
 			return false;
 		p.development.project = (Upgrade)proj;
 		p.type = (PlayerType)pt;
-		player_fog[i].resize(fog_n);
+		player_fog[i].assign(tile_n, scn.explored ? 2 : 0);
 		if (fog_n && !in.read(reinterpret_cast<char *>(player_fog[i].data()), fog_n)) return false;
 	}
 

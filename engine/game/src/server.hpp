@@ -70,6 +70,7 @@ public:
 	Entity &at(IdPoolRef);
 	Entity *try_get(IdPoolRef);
 	Entity *try_get_alive(float x, float y, EntityType);
+	Entity *nearest_prey(float x, float y, unsigned pid, float radius);
 	bool try_convert(Entity&, Entity &aggressor);
 	bool board_unit(Entity &unit, Entity &ship);
 	const std::string &civ_name(unsigned player) const;
@@ -116,6 +117,7 @@ class World final {
 	unsigned fog_ticks = 0, hud_sync_ticks = 0;
 	unsigned wonder_team = 0, wonder_ticks = 0, objective_team = 0, objective_ticks = 0;
 	bool cheat_steroids = false;
+	bool known_map = false, permanent_vision = false;
 	uint32_t nofog_mask = 0;
 	Terrain::CampaignData campaign_data;
 	bool campaign_loaded = false;
@@ -287,6 +289,10 @@ public:
 	struct CountdownStatus {
 		unsigned wonder_team = 0, wonder_sec = 0, objective_team = 0, objective_sec = 0;
 	};
+	void set_visibility(bool known, bool fog) {
+		w.known_map = known;
+		w.permanent_vision = !fog;
+	}
 	void configure_match(const std::string &root, unsigned level, unsigned map, int pace,
 	                     unsigned mode = 0, unsigned rmap = 3, const std::string &save_in = "") {
 		w.logic_gamespeed = pace == 0 ? 3 : pace == 1 ? 4 : 6;
@@ -382,13 +388,10 @@ public:
 		auto *site=WorldView(w).try_get_alive(x,y,type);
 		return site ? site->ref : invalid_ref;
 	}
-	IdPoolRef hunt_site(float x, float y) {
+	IdPoolRef hunt_site(float x, float y, unsigned pid) {
 		std::lock_guard<std::mutex> guard(w.m);
-		WorldView view(w);
-		for (auto t : {EntityType::dead_gazelle, EntityType::dead_elephant, EntityType::gazelle, EntityType::elephant}) {
-			if (auto *site = view.try_get_alive(x, y, t)) return site->ref;
-		}
-		return invalid_ref;
+		auto *site = WorldView(w).nearest_prey(x,y,pid,32.f);
+		return site ? site->ref : invalid_ref;
 	}
 	unsigned cargo_count(IdPoolRef ref) {
 		std::lock_guard<std::mutex> guard(w.m);
