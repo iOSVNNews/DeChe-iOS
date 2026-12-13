@@ -224,7 +224,7 @@ constexpr Uint32 kSynth = 0x5BB;     // 'which' of the mouse events we create
 constexpr float kMove = 14.0f;       // logical px before a press becomes a drag
 constexpr Uint32 kHoldMs = 380;      // hold this long for box select / right click
 
-enum class Mode { none, pending, drag, pan1, box, pan, held, button, minimap };
+enum class Mode { none, pending, drag, pan1, box, pan, held, button, building, minimap };
 
 struct Finger { float x, y; };      // normalized 0..1
 struct Rect { float x, y, w, h; bool has(float px, float py) const { return px >= x && py >= y && px < x + w && py < y + h; } };
@@ -249,6 +249,21 @@ SDL_Rect g_selection{};
 struct Button { Rect r; int action; };
 std::vector<Button> g_buttons;       // on-screen buttons of the last frame
 int g_pressed = -1;
+struct BuildDrag {
+	int action = 0;
+	float x = 0, y = 0;
+	bool visible = false, dropped = false;
+};
+BuildDrag g_build;
+bool build_icon(int action) {
+	return action == house || action == barracks || action == granary || action == storage;
+}
+void move_build(float x, float y) {
+	// Lift the footprint above the fingertip. Preview and release share this point.
+	g_build.visible = x>=0 && x<g_lw && y>=g_hud_top.h && y<g_hud_bottom.y;
+	g_build.x = x;
+	g_build.y = std::max(g_hud_top.h + 1, y - .07f*g_lh);
+}
 Rect g_map{};
 float g_map_x = 0, g_map_y = 0;
 bool g_map_pending = false;
@@ -397,6 +412,7 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 			}
 			push_motion(win, x, y);
 		} else if (g_fingers.size() == 2 && g_mode != Mode::button) {
+			if (g_mode == Mode::building) { g_build = {}; g_pressed = -1; }
 			if (g_mode == Mode::drag) push_button(win, SDL_BUTTON_LEFT, false, g_lx, g_ly);
 			g_box_x = -1;
 			g_mode = Mode::pan;
@@ -412,6 +428,15 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 		float x = ev.tfinger.x * g_lw, y = ev.tfinger.y * g_lh;
 		it->second = Finger{ev.tfinger.x, ev.tfinger.y};
 		if (g_mode == Mode::minimap) { map_position(x, y); return true; }
+		if (g_mode == Mode::button && build_icon(g_pressed) && g_fingers.size()==1 && y<g_hud_bottom.y) {
+			g_build = {};
+			g_build.action = g_pressed;
+			g_mode = Mode::building;
+		}
+		if (g_mode == Mode::building) {
+			move_build(x,y);
+			return true;
+		}
 		if (g_mode == Mode::pending && std::hypot(x - g_x0, y - g_y0) > kMove * g_lh / 600) {
 			if (g_on_ui) {
 				// Mouse drag: sliders, scroll bars, box select on menus.
@@ -447,7 +472,13 @@ bool event(SDL_Event &ev, SDL_Window *win) {
 		float x = ev.tfinger.x * g_lw, y = ev.tfinger.y * g_lh;
 		if (it == g_fingers.end()) return true;
 		g_fingers.erase(it);
-		if (g_mode == Mode::button) {
+		if (g_mode == Mode::building) {
+			move_build(x,y);
+			g_build.dropped = g_build.visible && g_fingers.empty();
+			g_build.visible = false;
+			g_mode = Mode::none;
+			g_pressed = -1;
+		} else if (g_mode == Mode::button) {
 			if (g_fingers.empty() && g_pressed >= 0 && button_at(x, y) == g_pressed)
 				g_actions.push_back(g_pressed);
 			g_pressed = -1;
@@ -514,6 +545,7 @@ void reset_game_controls() {
 	g_game_start = 0;
 	g_map = g_hud_top = g_hud_bottom = Rect{};
 	g_tap_pending = g_map_pending = false;
+	g_build = {};
 	g_zoom = 1.0f;
 	g_fingers.clear();
 	g_actions.clear();
@@ -575,6 +607,21 @@ bool take_map_position(float &x, float &y) {
 	y = g_map_y;
 	g_map_pending = false;
 	return true;
+}
+
+int building_preview(float &x, float &y) {
+	if (!g_build.visible) return 0;
+	x = g_build.x;
+	y = g_build.y;
+	return g_build.action;
+}
+
+int take_build_drop(float &x, float &y) {
+	if (!g_build.dropped) return 0;
+	x = g_build.x;
+	y = g_build.y;
+	g_build.dropped = false;
+	return g_build.action;
 }
 
 bool take_tap(float &x, float &y) {

@@ -24,9 +24,46 @@ public:
 		eng->cfg.difficulty = 2;
 		eng->cfg.rich_start = true;
 	}
-	static ImVec2 buildSite() {
+	static ImVec2 workerPoint() {
 		auto &ui = eng->ui;
-		if (ui.place_type != (int)EntityType::house) throw std::runtime_error("House icon did not arm construction");
+		auto size = ImGui::GetIO().DisplaySize;
+		for (const auto &v : ui.entities) {
+			const auto &unit = eng->gv.get(v.ref);
+			if (unit.playerid != eng->cv.playerindex || !is_worker(unit.type)) continue;
+			float x = v.x+v.w*.5f, y = v.y+v.h*.5f;
+			if (y < .16f*size.y || y > .69f*size.y) continue;
+			std::vector<IdPoolRef> hit;
+			ui.collect(hit,x,y);
+			if (hit.empty() || hit.front() == unit.ref) return ImVec2(x/size.x,y/size.y);
+		}
+		throw std::runtime_error("No villager to tap");
+	}
+	static void checkSingle() {
+		const auto &sel = eng->ui.selected;
+		if (sel.size()!=1 || !is_worker(eng->gv.get(sel.front()).type))
+			throw std::runtime_error("Direct villager tap failed");
+	}
+	static ImVec2 occupiedSite() {
+		auto size = ImGui::GetIO().DisplaySize;
+		for (const auto &unit : eng->gv.entities) {
+			if (unit.playerid != eng->cv.playerindex || unit.type != EntityType::town_center) continue;
+			for (const auto &tile : eng->ui.display_area)
+				if (tile.tx == (int)unit.x && tile.ty == (int)unit.y)
+					return ImVec2((tile.bnds.x+tile.bnds.w*.5f)/size.x,(tile.bnds.y+tile.bnds.h*.5f)/size.y);
+		}
+		throw std::runtime_error("No visible occupied site");
+	}
+	static void checkDrag(bool valid) {
+		float x,y;
+		int tx,ty;
+		auto &ui=eng->ui;
+		if (bb::building_preview(x,y)!=bb::house || !ui.tile_at(x,y,tx,ty) ||
+		    ui.valid_site(EntityType::house,tx,ty)!=valid)
+			throw std::runtime_error("Incorrect build preview or position");
+	}
+	static ImVec2 buildSite(bool tap = true) {
+		auto &ui = eng->ui;
+		if (tap && ui.place_type != (int)EntityType::house) throw std::runtime_error("House icon did not arm construction");
 		auto size = ImGui::GetIO().DisplaySize;
 		for (auto &tile : ui.display_area) {
 			float x = (tile.bnds.x + tile.bnds.w * .5f)/size.x;
@@ -180,6 +217,15 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		};
 		auto tap = [&](float x, float y) { finger(SDL_FINGERDOWN,x,y); finger(SDL_FINGERUP,x,y); };
 		bool wide = stage == 1;
+		if (game_frames == 43) {
+			auto point = aoe::ui::MobileSmoke::workerPoint();
+			tap(point.x,point.y);
+		}
+		if (game_frames == 49) {
+			aoe::ui::MobileSmoke::checkSingle();
+			screenshot(wide ? "single.png" : "single-tablet.png");
+			tap(.9f,.84f);
+		}
 		if (game_frames == 60) {
 			aoe::ui::MobileSmoke::checkMatch();
 			screenshot(wide ? "game.png" : "second-game.png");
@@ -201,9 +247,30 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		}
 		if (game_frames == 76) {
 			screenshot(wide ? "build.png" : "build-tablet.png");
-			tap(wide ? .235f : .265f,.88f);
+			if (wide) tap(.235f,.88f);
+			else {
+				finger(SDL_FINGERDOWN,.265f,.88f);
+				auto blocked = aoe::ui::MobileSmoke::occupiedSite();
+				finger(SDL_FINGERMOTION,blocked.x,blocked.y+.07f);
+			}
 		}
-		if (game_frames == 81) {
+		static ImVec2 drop;
+		if (!wide && game_frames == 79) {
+			aoe::ui::MobileSmoke::checkDrag(false);
+			screenshot("drag-blocked.png");
+			finger(SDL_FINGERUP,.265f,.88f); // return to toolbar to cancel
+		}
+		if (!wide && game_frames == 82) {
+			drop = aoe::ui::MobileSmoke::buildSite(false);
+			finger(SDL_FINGERDOWN,.265f,.88f);
+			finger(SDL_FINGERMOTION,drop.x,drop.y+.07f);
+		}
+		if (!wide && game_frames == 85) {
+			aoe::ui::MobileSmoke::checkDrag(true);
+			screenshot("drag-valid.png");
+			finger(SDL_FINGERUP,drop.x,drop.y+.07f);
+		}
+		if (wide && game_frames == 81) {
 			auto site = aoe::ui::MobileSmoke::buildSite();
 			tap(site.x,site.y);
 		}

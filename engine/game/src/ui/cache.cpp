@@ -104,7 +104,9 @@ void UICache::select_at(float mx, float my, bool select_area) {
 			float radius = 29.f * ImGui::GetIO().DisplaySize.y / 600.f;
 			float best = radius * radius;
 			const Entity *nearest = nullptr;
-			if (!direct || direct->playerid == player_index() || selected.empty()) {
+			if (direct && direct->playerid == player_index() && (is_worker(direct->type) || direct->type == EntityType::melee1)) {
+				nearest = direct;
+			} else if (!direct || (selected.empty() && direct->playerid != player_index())) {
 				for (const auto &v : entities) {
 					float dx = mx - (v.x + v.w*.5f), dy = my - (v.y + v.h*.5f);
 					float d = dx*dx + dy*dy;

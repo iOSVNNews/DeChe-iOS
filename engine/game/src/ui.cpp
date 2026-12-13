@@ -669,6 +669,13 @@ void UICache::game_mouse_process() {
 		return !unit || !unit->is_alive();
 	}), selected.end());
 	float tap_x, tap_y;
+	if (int action = bb::take_build_drop(tap_x,tap_y)) {
+		if (mobile_panel == bb::build_menu && bb_action(action) && place_type >= 0) {
+			place_building(tap_x,tap_y);
+			place_type = -1;
+		}
+		return;
+	}
 	if (mobile_panel == bb::overview) {
 		bb::take_tap(tap_x, tap_y);
 		SDL_Rect ignore;

@@ -43,6 +43,8 @@ bool touch_target(int action, float x, float y, float w, float h);
 void map_target(float x, float y, float width, float height);
 bool take_map_position(float &x, float &y);
 bool take_tap(float &x, float &y);
+int building_preview(float &x, float &y);
+int take_build_drop(float &x, float &y);
 void arm_selection(bool enabled);
 bool selection_armed();
 bool take_selection(SDL_Rect &area, bool &workers_only);

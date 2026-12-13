@@ -222,7 +222,7 @@ void UICache::show_mobile_hud() {
 	if (mobile_panel) key(4,1,bb::back,"Quay lại");
 	switch (mobile_panel) {
 	case bb::build_menu: {
-		info = "Chọn công trình rồi chạm đất trống để xây";
+		info = "Kéo nhà ra đất trống hoặc chạm để chọn";
 		struct Choice { int action; EntityType type; const char *name; };
 		const Choice choices[] = {
 			{bb::house, EntityType::house, "Nhà ở"}, {bb::barracks, EntityType::barracks, "Nhà lính"},
@@ -233,6 +233,33 @@ void UICache::show_mobile_hud() {
 			const auto &choice = choices[i];
 			const auto &data = models[(unsigned)choice.type];
 			const auto &icon = e->assets->at(icons.try_at(player_index(), data.icon));
+			float px,py;
+			if (bb::building_preview(px,py) == choice.action) {
+				int tx,ty;
+				const bool hit = tile_at(px,py,tx,ty);
+				const bool enough = p.res.can_afford(p.init.cost(choice.type));
+				const bool ok = hit && enough && !paused && valid_site(choice.type,tx,ty);
+				info = paused ? "Bấm Tiếp tục để xây" : !enough ? "Chưa đủ gỗ" :
+					ok ? "Thả tay để xây  ·  Kéo về thanh dưới để hủy" : "Không thể xây ở đây  ·  Kéo sang ô khác";
+				if (hit) {
+					auto at = e->tilepos(tx+1,ty,left,top,map.h_at(tx,ty));
+					const float hw=e->tw*1.5f, hh=e->th*1.5f;
+					ImVec2 a(at.x-hw,at.y), b(at.x,at.y-hh), c(at.x+hw,at.y), d(at.x,at.y+hh);
+					dl->PushClipRect(ImVec2(0,top_h),ImVec2(W,dock_y),true);
+					dl->AddQuadFilled(a,b,c,d,ok ? IM_COL32(50,220,95,88) : IM_COL32(246,56,40,112));
+					for (unsigned layer : {data.base,data.color}) {
+						auto id = (aoe::io::DrsId)layer;
+						if (!e->assets->has_animation(id)) continue;
+						const auto &sprite = e->assets->at(e->assets->anim_at(id).try_at(player_index(),data.frame));
+						ImVec2 origin(at.x-sprite.hotspot_x,at.y-sprite.hotspot_y);
+						dl->AddImage(e->tex1, origin, ImVec2(origin.x+sprite.bnds.w,origin.y+sprite.bnds.h),
+							ImVec2(sprite.s0,sprite.t0),ImVec2(sprite.s1,sprite.t1),
+							ok ? IM_COL32(240,255,241,195) : IM_COL32(255,105,95,190));
+					}
+					dl->AddQuad(a,b,c,d,ok ? IM_COL32(127,255,144,255) : IM_COL32(255,85,70,255),2.5f*u);
+					dl->PopClipRect();
+				}
+			}
 			const float x = start + cell*i, y = dock_y + 30*u, w = cell - 7*u;
 			bool active = place_type == (int)choice.type;
 			button(choice.action, x, y, w, 110*u, "", active);
