@@ -192,9 +192,12 @@ void UICache::load_entities() {
 				case EntityType::dead_tree2:
 					img = ent.state == EntityState::decaying ? io::DrsId::ent_decay_tree : io::DrsId::ent_dead_tree2;
 					break;
+				case EntityType::gazelle:
+				case EntityType::fish:
 				case EntityType::gold:
 				case EntityType::stone: {
-					io::DrsId gif = ent.type == EntityType::gold ? io::DrsId::gif_gold : io::DrsId::gif_stone;
+					io::DrsId gif = ent.type==EntityType::gazelle ? (io::DrsId)479 :
+						ent.type==EntityType::fish ? (io::DrsId)458 : ent.type == EntityType::gold ? io::DrsId::gif_gold : io::DrsId::gif_stone;
 					const ImageSet &s_tc = a.anim_at(gif);
 					IdPoolRef imgref = s_tc.try_at(ent.subimage);
 					const gfx::ImageRef &tc = a.at(imgref);

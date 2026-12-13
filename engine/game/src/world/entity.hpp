@@ -84,7 +84,11 @@ public:
 
 	// Local simulation only. Clients receive positions and deposited balances.
 	Resources cargo;
-	unsigned work_credit = 0;
+	unsigned work_credit = 0, build_ticks = 0, food_left = 0, cooldown = 0;
+	bool can_farm(const Entity &site) const {
+		return is_worker(type) && site.type==EntityType::farm && site.playerid==playerid &&
+		       site.state==EntityState::alive && site.food_left;
+	}
 	IdPoolRef drop = invalid_ref;
 	bool delivering() const { return drop != invalid_ref; }
 	bool gather_tick(EntityType resource);

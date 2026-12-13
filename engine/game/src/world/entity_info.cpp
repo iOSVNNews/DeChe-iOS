@@ -11,6 +11,18 @@ const std::vector<EntityBldInfo> entity_bld_info {
 	{EntityType::house, DrsId::bld_house, DrsId::bld_house, DrsId::bld_debris, 4},
 	{EntityType::granary, DrsId::bld_granary, DrsId::bld_granary, DrsId::bld_debris},
 	{EntityType::storage_pit, DrsId::bld_storage_pit, DrsId::bld_storage_pit, DrsId::bld_debris},
+	{EntityType::market, (DrsId)pc::buildings[0][0][5].base, (DrsId)pc::buildings[0][0][5].color, DrsId::bld_debris},
+	{EntityType::farm, (DrsId)pc::buildings[0][0][6].base, (DrsId)pc::buildings[0][0][6].color, DrsId::bld_debris},
+	{EntityType::range, (DrsId)pc::buildings[0][0][7].base, (DrsId)pc::buildings[0][0][7].color, DrsId::bld_debris},
+	{EntityType::stable, (DrsId)pc::buildings[0][0][8].base, (DrsId)pc::buildings[0][0][8].color, DrsId::bld_debris},
+	{EntityType::temple, (DrsId)pc::buildings[0][0][9].base, (DrsId)pc::buildings[0][0][9].color, DrsId::bld_debris},
+	{EntityType::academy, (DrsId)pc::buildings[0][0][10].base, (DrsId)pc::buildings[0][0][10].color, DrsId::bld_debris},
+	{EntityType::siege, (DrsId)pc::buildings[0][0][11].base, (DrsId)pc::buildings[0][0][11].color, DrsId::bld_debris},
+	{EntityType::government, (DrsId)pc::buildings[0][0][12].base, (DrsId)pc::buildings[0][0][12].color, DrsId::bld_debris},
+	{EntityType::dock, (DrsId)pc::buildings[0][0][13].base, (DrsId)pc::buildings[0][0][13].color, DrsId::bld_debris},
+	{EntityType::tower, (DrsId)pc::buildings[0][0][14].base, (DrsId)pc::buildings[0][0][14].color, DrsId::bld_debris},
+	{EntityType::wall, (DrsId)pc::buildings[0][0][15].base, (DrsId)pc::buildings[0][0][15].color, DrsId::bld_debris},
+	{EntityType::wonder, (DrsId)pc::buildings[0][0][16].base, (DrsId)pc::buildings[0][0][16].color, DrsId::bld_debris},
 };
 
 const std::vector<EntityImgInfo> entity_img_info {
@@ -20,35 +32,68 @@ const std::vector<EntityImgInfo> entity_img_info {
 	{EntityType::bird1, 12, 12, 0, 12, 12, 0, 12, 12, DrsId::gif_bird1, DrsId::gif_bird1, DrsId::gif_bird1, DrsId::gif_bird1, DrsId::gif_bird1, DrsId::gif_bird1},
 	{EntityType::villager, 6, 10, 10-1, 6, 15, 15-1, 15, 15, DrsId::gif_villager_die1, DrsId::gif_villager_decay, DrsId::gif_villager_attack, DrsId::gif_villager_move, DrsId::gif_villager_move, DrsId::gif_villager_stand},
 	{EntityType::worker_wood1, 6, 10, 10-1, 6, 11, 11-1, 15, 15, DrsId::gif_worker_wood_die, DrsId::gif_worker_wood_decay, DrsId::gif_worker_wood_attack1, DrsId::gif_worker_wood_move, DrsId::gif_worker_wood_move, DrsId::gif_worker_wood_stand},
-	{EntityType::worker_wood2, 6, 10, 10-1, 6, 11, 11-1, 15, 15, DrsId::gif_worker_wood_die, DrsId::gif_worker_wood_decay, DrsId::gif_worker_wood_attack2, DrsId::gif_worker_wood_move, DrsId::gif_worker_wood_move, DrsId::gif_worker_wood_stand},
-	{EntityType::worker_gold, 6, 10, 10-1, 6, 11, 11-1, 15, 15, DrsId::gif_worker_miner_die, DrsId::gif_worker_miner_decay, DrsId::gif_worker_miner_attack, DrsId::gif_worker_miner_move, DrsId::gif_worker_miner_move, DrsId::gif_worker_miner_stand},
-	{EntityType::worker_stone, 6, 10, 10-1, 6, 11, 11-1, 15, 15, DrsId::gif_worker_miner_die, DrsId::gif_worker_miner_decay, DrsId::gif_worker_miner_attack, DrsId::gif_worker_miner_move, DrsId::gif_worker_miner_move, DrsId::gif_worker_miner_stand},
+	{EntityType::worker_wood2, 6, 10, 10-1, 6, 15, 15-1, 15, 15, DrsId::gif_worker_wood_die, DrsId::gif_worker_wood_decay, DrsId::gif_worker_wood_attack2, DrsId::gif_worker_wood_move, DrsId::gif_worker_wood_move, DrsId::gif_worker_wood_stand},
+	{EntityType::worker_gold, 6, 10, 10-1, 6, 13, 13-1, 15, 15, DrsId::gif_worker_miner_die, DrsId::gif_worker_miner_decay, DrsId::gif_worker_miner_attack, DrsId::gif_worker_miner_move, DrsId::gif_worker_miner_move, DrsId::gif_worker_miner_stand},
+	{EntityType::worker_stone, 6, 10, 10-1, 6, 13, 13-1, 15, 15, DrsId::gif_worker_miner_die, DrsId::gif_worker_miner_decay, DrsId::gif_worker_miner_attack, DrsId::gif_worker_miner_move, DrsId::gif_worker_miner_move, DrsId::gif_worker_miner_stand},
 	{EntityType::worker_berries, 6, 10, 10-1, 6, 27, 19, 15, 15, DrsId::gif_villager_die1, DrsId::gif_villager_decay, DrsId::gif_worker_berries_attack, DrsId::gif_villager_move, DrsId::gif_villager_move, DrsId::gif_villager_stand},
+	{EntityType::builder, 6, 10, 9, 6, 16, 15, 15, 15, (DrsId)315, (DrsId)374, (DrsId)628, (DrsId)657, (DrsId)657, (DrsId)419},
+	{EntityType::farmer, 6, 10, 9, 6, 29, 28, 15, 15, (DrsId)326, (DrsId)388, (DrsId)630, (DrsId)670, (DrsId)670, (DrsId)430},
+	{EntityType::hunter, 6, 10, 9, 6, 12, 11, 15, 15, (DrsId)332, (DrsId)393, (DrsId)626, (DrsId)676, (DrsId)676, (DrsId)435},
 	{EntityType::melee1, 6, 10, 10-1, 6, 15, 15-1, 15, 15, DrsId::gif_melee1_die, DrsId::gif_melee1_decay, DrsId::gif_melee1_attack, DrsId::gif_melee1_move, DrsId::gif_melee1_move, DrsId::gif_melee1_stand},
 	{EntityType::priest, 10, 10, 10-1, 6, 10, 10-1, 15, 15, DrsId::gif_priest_die, DrsId::gif_priest_decay, DrsId::gif_priest_attack, DrsId::gif_priest_move, DrsId::gif_priest_move, DrsId::gif_priest_stand},
+	{EntityType::archer, 5, 10, 9, 6, 10, 9, 10, 10, (DrsId)308, (DrsId)367, (DrsId)203, (DrsId)652, (DrsId)652, (DrsId)413},
+	{EntityType::scout, 9, 18, 17, 6, 9, 8, 10, 10, (DrsId)343, (DrsId)403, (DrsId)227, (DrsId)651, (DrsId)651, (DrsId)445},
+	{EntityType::cavalry, 13, 13, 12, 6, 13, 12, 10, 10, (DrsId)320, (DrsId)379, (DrsId)211, (DrsId)663, (DrsId)663, (DrsId)424},
+	{EntityType::hoplite, 5, 10, 9, 6, 15, 14, 10, 10, (DrsId)340, (DrsId)401, (DrsId)225, (DrsId)684, (DrsId)684, (DrsId)442},
+	{EntityType::catapult, 1, 4, 3, 3, 8, 7, 4, 4, (DrsId)317, (DrsId)376, (DrsId)629, (DrsId)660, (DrsId)660, (DrsId)421},
+	{EntityType::fishing_boat, 1, 5, 4, 1, 1, 0, 1, 1, (DrsId)262, (DrsId)262, (DrsId)473, (DrsId)473, (DrsId)473, (DrsId)473},
+	{EntityType::warship, 1, 5, 4, 1, 1, 0, 1, 1, (DrsId)262, (DrsId)262, (DrsId)692, (DrsId)692, (DrsId)692, (DrsId)692},
 };
 
-static EntityInfo from_pc(EntityType type, const pc::Rule &rule, const char *name, float size, unsigned attack = 0) {
-	return {type, size, rule.hp, attack, attack ? 1u : 0u, rule.icon, name,
-	        Resources(rule.wood, rule.food, 0, 0), rule.seconds};
+static EntityInfo from_pc(EntityType type, const pc::Rule &rule, const char *name) {
+	return {type, float(rule.size), rule.hp, rule.attack, type==EntityType::villager ? 1u : rule.attack, rule.icon, name,
+	        Resources(rule.wood, rule.food, rule.gold, rule.stone), rule.seconds, rule.speed, rule.range, rule.reload_ms};
 }
 
 const std::vector<EntityInfo> entity_info {
-	from_pc(EntityType::town_center, pc::town_center, "Town Center", 3),
-	from_pc(EntityType::barracks, pc::barracks, "Barracks", 3),
-	from_pc(EntityType::house, pc::house, "House", 2),
-	from_pc(EntityType::granary, pc::granary, "Granary", 3),
-	from_pc(EntityType::storage_pit, pc::storage_pit, "Storage Pit", 3),
+	from_pc(EntityType::town_center, pc::town_center, "Town Center"),
+	from_pc(EntityType::barracks, pc::barracks, "Barracks"),
+	from_pc(EntityType::house, pc::house, "House"),
+	from_pc(EntityType::granary, pc::granary, "Granary"),
+	from_pc(EntityType::storage_pit, pc::storage_pit, "Storage Pit"),
+	from_pc(EntityType::market, pc::market, "Chợ"),
+	from_pc(EntityType::farm, pc::farm, "Ruộng"),
+	from_pc(EntityType::range, pc::range, "Nhà cung"),
+	from_pc(EntityType::stable, pc::stable, "Nhà ngựa"),
+	from_pc(EntityType::temple, pc::temple, "Đền phù thủy"),
+	from_pc(EntityType::academy, pc::academy, "Học viện"),
+	from_pc(EntityType::siege, pc::siege, "Nhà pháo"),
+	from_pc(EntityType::government, pc::government, "Nhà chính phủ"),
+	from_pc(EntityType::dock, pc::dock, "Bến thuyền"),
+	from_pc(EntityType::tower, pc::tower, "Chòi canh"),
+	from_pc(EntityType::wall, pc::wall, "Tường"),
+	from_pc(EntityType::wonder, pc::wonder, "Kỳ quan"),
 	{EntityType::bird1, 5, 1, 0, 0, (unsigned)UnitIcon::villager, "Bird", Resources(0, 0, 0, 0)},
-	from_pc(EntityType::villager, pc::villager, "Villager", 5, 3),
+	from_pc(EntityType::villager, pc::villager, "Villager"),
 	{EntityType::worker_wood1, 5, 25, 3, 1, (unsigned)UnitIcon::villager, "Lumberjack", Resources(0, 50, 0, 0)}, // attacking tree
 	{EntityType::worker_wood2, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Lumberjack", Resources(0, 50, 0, 0)}, // gather wood
 	{EntityType::worker_gold, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Gold Miner", Resources(0, 50, 0, 0)}, // gather gold
 	{EntityType::worker_stone, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Stone Miner", Resources(0, 50, 0, 0)}, // gather stone
 	{EntityType::worker_berries, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "Forager", Resources(0, 50, 0, 0)}, // gather berries
-	from_pc(EntityType::melee1, pc::melee1, "Clubman", 5, 3),
-	// a priest converts units and does not deal damage while converting
-	{EntityType::priest, 5, 25, 0, 0, (unsigned)UnitIcon::priest, "Priest", Resources(0, 0, 125, 0), 50},
+	{EntityType::builder, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "builder", Resources(0,50,0,0)},
+	{EntityType::farmer, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "farmer", Resources(0,50,0,0)},
+	{EntityType::hunter, 5, 25, 1, 1, (unsigned)UnitIcon::villager, "hunter", Resources(0,50,0,0)},
+	from_pc(EntityType::melee1, pc::melee1, "Clubman"),
+	from_pc(EntityType::priest, pc::priest, "Phù thủy"),
+	from_pc(EntityType::archer, pc::archer, "Cung trần"),
+	from_pc(EntityType::scout, pc::scout, "Ngựa dò"),
+	from_pc(EntityType::cavalry, pc::cavalry, "Ngựa chém"),
+	from_pc(EntityType::hoplite, pc::hoplite, "Lính xiên"),
+	from_pc(EntityType::catapult, pc::catapult, "Cẩu đá"),
+	from_pc(EntityType::fishing_boat, pc::fishing_boat, "Thuyền cá"),
+	from_pc(EntityType::warship, pc::warship, "Thuyền chiến"),
+	{EntityType::gazelle, 6, 150, 0, 0, (unsigned)UnitIcon::food, "Hươu", Resources()},
+	{EntityType::fish, 6, 250, 0, 0, (unsigned)UnitIcon::food, "Cá", Resources()},
 	// hp for berries refers to amount of food
 	{EntityType::berries, 8, 150, 0, 0, (unsigned)UnitIcon::food, "Berry Bush", Resources(0, 0, 0, 0)},
 	{EntityType::gold, 12, 400, 0, 0, (unsigned)UnitIcon::gold, "Gold", Resources(0, 0, 0, 0)},

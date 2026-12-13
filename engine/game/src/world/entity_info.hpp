@@ -14,6 +14,18 @@ enum class EntityType {
 	house,
 	granary,
 	storage_pit,
+	market,
+	farm,
+	range,
+	stable,
+	temple,
+	academy,
+	siege,
+	government,
+	dock,
+	tower,
+	wall,
+	wonder,
 	bird1,
 	villager,
 	worker_wood1,
@@ -21,8 +33,20 @@ enum class EntityType {
 	worker_gold,
 	worker_stone,
 	worker_berries,
+	builder,
+	farmer,
+	hunter,
 	melee1,
 	priest,
+	archer,
+	scout,
+	cavalry,
+	hoplite,
+	catapult,
+	fishing_boat,
+	warship,
+	gazelle,
+	fish,
 	berries,
 	gold,
 	stone,
@@ -48,22 +72,68 @@ static inline EntityType grass_tree(unsigned pos) {
 }
 
 static bool constexpr is_building(EntityType t) {
-	return t >= EntityType::town_center && t <= EntityType::storage_pit;
+	return t >= EntityType::town_center && t <= EntityType::wonder;
 }
 
 static bool constexpr is_resource(EntityType t) {
-	return t >= EntityType::berries && t <= EntityType::dead_tree2;
+	return t >= EntityType::gazelle && t <= EntityType::dead_tree2;
 }
 
 static bool constexpr is_worker(EntityType t) {
-	return t >= EntityType::villager && t <= EntityType::worker_berries;
+	return t >= EntityType::villager && t <= EntityType::hunter;
 }
 
 static bool constexpr is_tree(EntityType t) {
 	return t >= EntityType::desert_tree1 && t <= EntityType::dead_tree2;
 }
 
-// TODO add is_unit (when needed?)
+constexpr bool is_boat(EntityType t) {
+	return t==EntityType::warship || t==EntityType::fishing_boat;
+}
+
+constexpr bool is_soldier(EntityType t) {
+	return (t>=EntityType::melee1 && t<=EntityType::catapult) || t==EntityType::warship;
+}
+
+constexpr EntityType producer_for(EntityType t) {
+	using E=EntityType;
+	switch (t) {
+	case E::villager: return E::town_center;
+	case E::melee1: return E::barracks;
+	case E::archer: return E::range;
+	case E::scout: case E::cavalry: return E::stable;
+	case E::priest: return E::temple;
+	case E::hoplite: return E::academy;
+	case E::catapult: return E::siege;
+	case E::warship: case E::fishing_boat: return E::dock;
+	default: return E::max;
+	}
+}
+
+constexpr unsigned unlock_age(EntityType type) {
+	using E=EntityType;
+	switch (type) {
+	case E::market: case E::farm: case E::tower: case E::wall:
+	case E::range: case E::stable: case E::scout: case E::archer: case E::warship: return 2;
+	case E::temple: case E::academy: case E::siege: case E::government:
+	case E::town_center: case E::cavalry: case E::priest: case E::hoplite: case E::catapult: return 3;
+	case E::wonder: return 4;
+	default: return 1;
+	}
+}
+
+constexpr EntityType prerequisite(EntityType type) {
+	using E=EntityType;
+	switch (type) {
+	case E::market: return E::granary;
+	case E::farm: case E::government: case E::temple: return E::market;
+	case E::range: case E::stable: return E::barracks;
+	case E::academy: return E::stable;
+	case E::siege: return E::range;
+	case E::town_center: return E::government;
+	default: return E::max;
+	}
+}
 
 enum class EntityIconType {
 	building,
@@ -94,6 +164,8 @@ struct EntityInfo final {
 	std::string name;
 	Resources cost;
 	unsigned time = 0; // seconds to build (buildings) or train (units)
+	float speed=1.1f;
+	unsigned range=0, reload_ms=0;
 
 	// TODO add upgrade function that copies everything except hp
 };

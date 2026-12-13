@@ -74,7 +74,7 @@ public:
 	void collect(unsigned player, const Resources &res);
 	Entity *drop_site(const Entity &worker);
 	void building_done(Entity &bld);
-	bool walkable(int x, int y);
+	bool walkable(int x, int y, bool boat=false);
 	bool route(Entity &unit, const Entity *target);
 };
 

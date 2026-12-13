@@ -85,6 +85,8 @@ void Player::tick_autotask(WorldView &wv) {
 			EntityType tt = EntityType::desert_tree1;
 
 			switch (e->type) {
+			case EntityType::builder: case EntityType::farmer: continue;
+			case EntityType::hunter: tt=EntityType::gazelle; break;
 			case EntityType::worker_gold: tt = EntityType::gold; break;
 			case EntityType::worker_stone: tt = EntityType::stone; break;
 			case EntityType::worker_berries: tt = EntityType::berries; break;

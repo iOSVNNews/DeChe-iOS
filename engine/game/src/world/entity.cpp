@@ -74,7 +74,7 @@ float Entity::lookat(float x, float y) noexcept {
 }
 
 bool Entity::move(WorldView &wv, const Entity *target) noexcept {
-	float budget = (is_worker(type) ? pc::worker_speed : 1.2f) / DEFAULT_TICKS_PER_SECOND;
+	float budget = entity_info.at((unsigned)type).speed / DEFAULT_TICKS_PER_SECOND;
 	if (!wv.route(*this,target)) return task_cancel(true);
 	while (!route.empty()) {
 		auto [xx,yy]=route.back();
@@ -104,7 +104,7 @@ bool Entity::attack(WorldView &wv) noexcept {
 	}
 
 	// stop attacking if dead or same player (except villagers building)
-	if (!t->is_alive() || (t->playerid == playerid && !can_build(*t))) {
+	if (!t->is_alive() || (t->playerid == playerid && !can_build(*t) && !can_farm(*t))) {
 		target_ref = invalid_ref;
 		return set_state(EntityState::alive);
 	}
@@ -123,7 +123,8 @@ bool Entity::attack(WorldView &wv) noexcept {
 
 bool Entity::gather_tick(EntityType resource) {
 	// Carry fractional progress between ticks. Animation length never sets the yield.
-	unsigned rate = resource == EntityType::berries ? pc::forage :
+	unsigned rate = (resource == EntityType::berries || resource == EntityType::farm ||
+		resource == EntityType::fish || resource == EntityType::gazelle) ? pc::forage :
 		resource == EntityType::gold ? pc::mine_gold :
 		resource == EntityType::stone ? pc::mine_stone : pc::cut_wood;
 	work_credit += rate;
@@ -162,7 +163,7 @@ bool Entity::tick(WorldView &wv) noexcept {
 		cargo = {};
 		drop = invalid_ref;
 		Entity *source = wv.try_get(target_ref);
-		if (source && source->is_alive() && is_resource(source->type)) return task_attack(*source);
+		if (source && source->is_alive() && (is_resource(source->type) || can_farm(*source))) return task_attack(*source);
 		target_ref = invalid_ref;
 		return set_state(EntityState::alive);
 	}
@@ -205,18 +206,29 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 	// villagers finishing one of their own buildings
 	if (aggressor.can_build(*this)) {
 		const EntityInfo &info = entity_info.at((unsigned)type);
-		// a villager hits about twice a second
-		unsigned work = std::max(1u, stats.maxhp / std::max(1u, info.time * 2));
-		stats.hp = std::min(stats.maxhp, stats.hp + work);
-		if (stats.hp >= stats.maxhp) {
+		unsigned ticks=std::max(1u,info.time*DEFAULT_TICKS_PER_SECOND);
+		++build_ticks;
+		stats.hp=std::min(stats.maxhp,stats.hp + unsigned(uint64_t(build_ticks)*stats.maxhp/ticks -
+			uint64_t(build_ticks-1)*stats.maxhp/ticks));
+		if (build_ticks >= ticks) {
 			state = EntityState::alive;
 			subimage = 0;
 			wv.building_done(*this);
+			if (type==EntityType::farm) {
+				food_left=pc::farm_food;
+				aggressor.task_attack(*this);
+			}
 		}
 		return true;
 	}
 
-	unsigned atk = get_atk(aggressor.stats);
+	if (aggressor.can_farm(*this)) {
+		--food_left;
+		aggressor.load_cargo(wv,Resources(0,1,0,0),!food_left);
+		if (!food_left) die();
+		return true;
+	}
+	unsigned atk = is_resource(type) && !is_tree(type) ? 1 : get_atk(aggressor.stats);
 
 	switch (aggressor.type) {
 	case EntityType::priest:
@@ -231,6 +243,8 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 	default:
 		if (is_resource(type)) {
 			switch (type) {
+			case EntityType::fish:
+			case EntityType::gazelle:
 			case EntityType::berries:
 				aggressor.load_cargo(wv, Resources(0, atk, 0, 0), stats.hp <= atk);
 				break;
@@ -331,9 +345,11 @@ bool Entity::task_attack(Entity &e) noexcept {
 		return false;
 
 	// TODO add buildings that can attack
-	if (!is_alive() || is_building() || is_resource(type) || !e.is_alive() || (playerid == e.playerid && !can_build(e)))
+	if (!is_alive() || is_building() || is_resource(type) || !e.is_alive() || (playerid == e.playerid && !can_build(e) && !can_farm(e)))
 		return false;
 
+	if ((e.type==EntityType::fish) != (type==EntityType::fishing_boat)) return false;
+	if (type==EntityType::priest && (e.is_building() || is_boat(e.type))) return false;
 	route.clear();
 	drop = invalid_ref;
 	this->target_ref = e.ref;
@@ -345,12 +361,14 @@ bool Entity::task_attack(Entity &e) noexcept {
 
 	// villagers will change type when interacting with (non-)resources
 	if (is_worker(type)) {
-		EntityType newtype = EntityType::villager;
+		EntityType newtype = can_build(e) ? EntityType::builder : can_farm(e) ?
+			EntityType::farmer : EntityType::villager;
 
 		autotask = true;
 
 		if (is_resource(e.type)) {
 			switch (e.type) {
+			case EntityType::gazelle: newtype=EntityType::hunter; break;
 			case EntityType::gold:
 				newtype = EntityType::worker_gold;
 				break;
@@ -372,7 +390,7 @@ bool Entity::task_attack(Entity &e) noexcept {
 		}
 
 		set_type(newtype);
-	} else if (is_resource(e.type)) {
+	} else if (is_resource(e.type) && type!=EntityType::fishing_boat) {
 		// don't try to attack resources when we're not a villager
 		return task_move(e.x, e.y);
 	}
@@ -386,14 +404,7 @@ bool Entity::task_train_unit(EntityType type) noexcept {
 	if (state != EntityState::alive || !is_building() || is_resource(type))
 		return false;
 
-	switch (this->type) {
-		case EntityType::town_center:
-			return type == EntityType::villager;
-		case EntityType::barracks:
-			return type == EntityType::melee1;
-	}
-
-	return false;
+	return producer_for(type)==this->type;
 }
 
 const EntityBldInfo &Entity::bld_info() const {
@@ -442,13 +453,14 @@ std::optional<SfxId> Entity::sfxtick() noexcept {
 }
 
 bool Entity::in_range(const Entity &e) const noexcept {
+	float reach=entity_info.at((unsigned)type).range;
 	if (e.is_building() || is_resource(e.type)) {
 		int size = e.is_building() ? int(entity_info.at((unsigned)e.type).size) : 1;
 		float left=e.x-size/2, top=e.y-size/2;
 		float dx=std::max({left-x,x-left-size+1,0.f}), dy=std::max({top-y,y-top-size+1,0.f});
-		return std::hypot(dx,dy)<=1.01f;
+		return std::hypot(dx,dy)<=std::max(reach,1.01f);
 	}
-	return std::hypot(e.x-x,e.y-y)<=0.78f;
+	return std::hypot(e.x-x,e.y-y)<=std::max(reach,0.78f);
 }
 
 bool Entity::imgtick(unsigned n) noexcept {
@@ -484,8 +496,10 @@ bool Entity::imgtick(unsigned n) noexcept {
 			break;
 		case EntityState::attack: {
 			mult = img.attack;
-			float step = type == EntityType::worker_wood1 || type == EntityType::worker_wood2
-				? n * 1000.f / (DEFAULT_TICKS_PER_SECOND * pc::chop_ms) : float(n);
+			unsigned ms = type==EntityType::builder ? 35 : type==EntityType::worker_wood2 ? pc::chop_ms :
+				type==EntityType::villager || type==EntityType::archer ? 70 :
+				type==EntityType::priest ? 150 : type==EntityType::hunter ? 100 : is_worker(type) ? 120 : 100;
+			float step = n * 1000.f / (DEFAULT_TICKS_PER_SECOND * ms);
 			float frame = fmodf(subimage, mult);
 			// Crossing the impact frame once, even for fractional frame advances.
 			more = !(frame <= img.ii_attack && frame + step > img.ii_attack);
@@ -496,7 +510,8 @@ bool Entity::imgtick(unsigned n) noexcept {
 		case EntityState::moving: {
 			mult = state == EntityState::moving ? img.moving : img.attack_follow;
 			unsigned ms = type == EntityType::villager ? pc::walk_ms : pc::working_walk_ms;
-			float step = is_worker(type) ? n * 1000.f / (DEFAULT_TICKS_PER_SECOND * ms) : float(n);
+			if (!is_worker(type)) ms=type==EntityType::catapult ? 120 : type==EntityType::archer || type==EntityType::hoplite ? 90 : 100;
+			float step = n * 1000.f / (DEFAULT_TICKS_PER_SECOND * ms);
 			subimage = fmodf(subimage + step, mult) + face * mult;
 			break;
 		}

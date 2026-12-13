@@ -5,9 +5,10 @@
 
 namespace aoe {
 
-bool WorldView::walkable(int x, int y) {
+bool WorldView::walkable(int x, int y, bool boat) {
 	auto &t = w.t;
 	if (x<0 || y<0 || x>=int(t.w) || y>=int(t.h) || t.is_obstructed(x,y)) return false;
+	if (boat) return is_water(Terrain::tile_type(t.tile_at(x,y)));
 	return !is_water(Terrain::tile_type(t.tile_at(x,y))) ||
 		(!w.pc_tiles.empty() && w.pc_tiles[y*t.w+x]==4); // ford
 }
@@ -20,8 +21,9 @@ bool WorldView::route(Entity &u, const Entity *target) {
 	const int y0=std::clamp(int(std::round(u.y)),0,height-1);
 	int gx=int(std::round(u.target_x)), gy=int(std::round(u.target_y));
 	if (gx<0 || gx>=width || gy<0 || gy>=height) return false;
+	auto pass = [&](int x,int y){ return walkable(x,y,is_boat(u.type)); };
 	auto step = [&](int x,int y,int xx,int yy) {
-		return walkable(xx,yy) && (x==xx || y==yy || (walkable(x,yy) && walkable(xx,y)));
+		return pass(xx,yy) && (x==xx || y==yy || (pass(x,yy) && pass(xx,y)));
 	};
 	if (gx==u.goal_x && gy==u.goal_y && !u.route.empty()) {
 		auto [x,y]=u.route.back();
@@ -33,10 +35,11 @@ bool WorldView::route(Entity &u, const Entity *target) {
 	int size=target && target->is_building() ? int(entity_info.at((unsigned)target->type).size) : 1;
 	int left=gx-size/2, top=gy-size/2;
 	int reach=target && (target->is_building() || is_resource(target->type)) ? 1 : 0;
-	if (!target && !walkable(gx,gy)) reach=1;
+	if (!target && !pass(gx,gy)) reach=1;
+	if (target && !u.delivering()) reach=std::max(reach,int(entity_info.at((unsigned)u.type).range));
 	auto estimate = [&](int x,int y) {
 		int dx=std::max({left-x, x-left-size+1,0}), dy=std::max({top-y,y-top-size+1,0});
-		return dx+dy<=reach ? 0 : 10*std::max(dx,dy)+4*std::min(dx,dy)-10*reach;
+		return dx+dy<=reach ? 0 : std::max(1,10*std::max(dx,dy)+4*std::min(dx,dy)-10*reach);
 	};
 	struct Node {
 		int pos, cost, score;

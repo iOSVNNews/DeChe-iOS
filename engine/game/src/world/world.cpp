@@ -142,9 +142,9 @@ Entity *WorldView::drop_site(const Entity &worker) {
 	for (auto &kv : w.entities) {
 		Entity &b = kv.second;
 		if (b.playerid != worker.playerid || !b.is_alive() || b.is_constructing()) continue;
-		bool accepts = b.type == EntityType::town_center ||
-			(food_only && b.type == EntityType::granary) ||
-			(!worker.cargo.food && b.type == EntityType::storage_pit);
+		bool accepts = worker.type==EntityType::fishing_boat ? b.type==EntityType::dock : b.type == EntityType::town_center ||
+			(food_only && worker.type!=EntityType::hunter && b.type == EntityType::granary) ||
+			((!worker.cargo.food || worker.type==EntityType::hunter) && b.type == EntityType::storage_pit);
 		if (!accepts) continue;
 		float dx=b.x-worker.x, dy=b.y-worker.y;
 		float dist=dx*dx+dy*dy;
@@ -184,6 +184,7 @@ void World::tick_entities() {
 		if (is_building(ent.type) || is_resource(ent.type))
 			continue;
 
+		if (ent.cooldown) --ent.cooldown;
 		bool alive = ent.is_alive();
 		bool dirty = ent.tick(wv), tdirty = false;
 		bool more = ent.imgtick(1);
@@ -207,9 +208,15 @@ void World::tick_entities() {
 					break;
 				}
 
-				bool harvesting = is_worker(ent.type) && is_resource(t->type) &&
-					(!is_tree(t->type) || t->type==EntityType::dead_tree1 || t->type==EntityType::dead_tree2);
-				if (harvesting ? ent.gather_tick(t->type) : !more) {
+				bool harvesting = ent.can_farm(*t) || ent.type==EntityType::fishing_boat || (is_worker(ent.type) && is_resource(t->type) &&
+					(!is_tree(t->type) || t->type==EntityType::dead_tree1 || t->type==EntityType::dead_tree2));
+				bool building=ent.can_build(*t);
+				bool combat=!building && !harvesting && !is_resource(t->type);
+				if (building || (harvesting ? ent.gather_tick(t->type) : combat ? !ent.cooldown : !more)) {
+					if (combat) {
+						unsigned ms=entity_info.at((unsigned)ent.type).reload_ms;
+						ent.cooldown=std::max(1u,ms*DEFAULT_TICKS_PER_SECOND/1000);
+					}
 					// prevent killing the entity twice. yes i've debug tested this can happen
 					bool was_alive = t->is_alive();
 					//printf("TODO attack (%u,%u) to (%u,%u)\n", ent.ref.first, ent.ref.second, ent.target_ref.first, ent.target_ref.second);
@@ -221,7 +228,7 @@ void World::tick_entities() {
 					auto it = died_entities.find(t->ref);
 					// if t died just now
 					if (!t->is_alive()) {
-						if (is_building(t->type))
+						if (is_building(t->type) && t->type!=EntityType::farm)
 							spawn_particle(ParticleType::explode2, t->x, t->y);
 
 						died_entities.emplace(t->ref);
@@ -235,6 +242,8 @@ void World::tick_entities() {
 							killed_entities.emplace(t->ref);
 							ent.task_cancel();
 							dirty = true;
+						} else if (t->type==EntityType::farm && harvesting) {
+							killed_entities.emplace(t->ref);
 						} else if (t->playerid != Player::gaia) { // update score but ensure entity isn't owned by gaia
 							if (is_building(t->type))
 								players[ent.playerid].killed_building();
@@ -869,12 +878,16 @@ bool World::can_place(EntityType type, int x, int y) {
 		return false;
 	}
 
-	for (int yy = y0; yy < y1; ++yy)
-		for (int xx = x0; xx < x1; ++xx) {
-			if (t.is_obstructed(xx, yy) || !is_dry_land(Terrain::tile_type(t.tile_at(xx, yy)))) {
-				return false;
-			}
+	bool land=false, water=false;
+	for (int yy=y0; yy<y1; ++yy)
+		for (int xx=x0; xx<x1; ++xx) {
+			if (t.is_obstructed(xx,yy)) return false;
+			auto tile=Terrain::tile_type(t.tile_at(xx,yy));
+			land |= is_dry_land(tile);
+			water |= is_water(tile);
+			if (type!=EntityType::dock && !is_dry_land(tile)) return false;
 		}
+	if (type==EntityType::dock && (!land || !water)) return false;
 
 	// keep resources and other buildings out of the way
 	for (auto &kv : entities) {
@@ -924,6 +937,7 @@ bool World::queue_unit(Entity &building, EntityType type) {
 	if ((unsigned)type >= entity_info.size() || !building.task_train_unit(type))
 		return false;
 	Player &owner = players.at(building.playerid);
+	if (owner.development.age<unlock_age(type)) return false;
 	Resources cost = owner.init.cost(type);
 	TrainQueue &q = train_queues[building.ref];
 	if (q.units.size() >= 5 || !owner.res.can_afford(cost))
@@ -958,7 +972,7 @@ void World::tick_training() {
 					for (int dy=r; dy>=-r && !placed; --dy)
 						for (int dx=r; dx>=-r; --dx) {
 							int x=int(b->x)+dx, y=int(b->y)+dy;
-							if ((std::abs(dx)!=r && std::abs(dy)!=r) || !view.walkable(x,y)) continue;
+							if ((std::abs(dx)!=r && std::abs(dy)!=r) || !view.walkable(x,y,is_boat(type))) continue;
 							spawn_unit(type, b->playerid, x,y);
 							placed = true;
 							break;
@@ -993,6 +1007,12 @@ void World::task_build(Entity &worker, IdPoolRef src, EntityType type, int x, in
 	}
 
 	Player &p = players.at(worker.playerid);
+	if (p.development.age<unlock_age(type)) return;
+	EntityType need=prerequisite(type);
+	if (need!=EntityType::max && std::none_of(entities.begin(),entities.end(),[&](const auto &kv){
+		const auto &e=kv.second;
+		return e.playerid==worker.playerid && e.type==need && e.state==EntityState::alive;
+	})) return;
 	Resources cost = p.init.cost(type);
 
 	if (!p.res.can_afford(cost))
@@ -1175,6 +1195,7 @@ void World::create_entities() {
 		// Give every base distinct gathering sites outside the starting buildings.
 		// Vary which side has fruit without changing the distance to a first meal.
 		int side = re()%2 ? 1 : -1;
+		for (int i=0;i<3;++i) add_resource(EntityType::gazelle,t_x+3+i,t_y+6,0);
 		for (int i=0; i<6; ++i) add_berries(t_x+side*6+i%3-1, t_y+i/3);
 		for (int i=0; i<4; ++i) {
 			add_gold(t_x+i%2, t_y+side*6+i/2);
@@ -1200,6 +1221,9 @@ void World::create_entities() {
 			if (!clearing) add_resource(id == 10 ? grass_tree(x+2*y) : desert_tree(x+2*y),x,y,0);
 		}
 	}
+	for (unsigned y=2;y+2<t.h;y+=5) for (unsigned x=2;x+2<t.w;x+=5)
+		if (is_water(Terrain::tile_type(t.tile_at(x,y))) && !t.is_obstructed(x,y))
+			add_resource(EntityType::fish,x,y,0);
 	// Scatter small, contested gathering sites across the land between bases.
 	for (unsigned i = 0; i < t.w * t.h / 220; ++i) {
 		int x = 3 + re() % (t.w - 6), y = 3 + re() % (t.h - 6);

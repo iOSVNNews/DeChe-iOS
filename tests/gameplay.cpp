@@ -122,6 +122,17 @@ public:
 		for (int y=6;y<=12;++y) paths.t.set({Terrain::tile_id(TileType::water,0)},{0},15,y,1,1);
 		auto &walker=find(paths,EntityType::villager,1);
 		walker.task_move(18,10);
+		Game animation;
+		GameView rendered;
+		animation.entity_add(EntityView(walker));
+		std::set<unsigned> frames;
+		for (int i=0;i<40;++i) {
+			animation.tick(1);
+			animation.entity_update(EntityView(walker));
+			require(rendered.try_read(animation), "Read walk animation");
+			frames.insert(unsigned(rendered.get(walker.ref).subimage)%15);
+		}
+		require(frames.size()==15,"A position packet per tick must not freeze the walking animation");
 		for (int i=0;i<750;++i) {
 			paths.tick_entities();
 			require(WorldView(paths).walkable(int(std::round(walker.x)),int(std::round(walker.y))),"Crossed an obstacle");
@@ -147,6 +158,9 @@ public:
 		require(logger.delivering() && logger.cargo.wood==10, "Full load should walk to town");
 		for (unsigned i=0; i<6*DEFAULT_TICKS_PER_SECOND; ++i) harvest.tick_entities();
 		require(harvest.players[1].res.wood==original+10 && logger.target_ref==tree.ref, "Deliver wood once and return");
+		// Compare drop sites at the source, after the complete round trip.
+		for (int i=0;i<3*DEFAULT_TICKS_PER_SECOND && logger.state!=EntityState::attack;++i) harvest.tick_entities();
+		require(logger.state==EntityState::attack && logger.x>15,"Return to work by the felled tree");
 		harvest.add_building(EntityType::storage_pit,1,20,10);
 		WorldView deliveries(harvest);
 		require(deliveries.drop_site(logger)->type==EntityType::storage_pit, "Prefer nearer drop site");

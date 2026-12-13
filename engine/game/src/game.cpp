@@ -182,13 +182,13 @@ void Game::entity_update(const EntityView &ev) {
 	std::lock_guard<std::mutex> lk(m);
 
 	bool statechange = false;
+	float frame = ev.subimage;
 	auto it = entities.find(v);
 	if (it != entities.end()) {
-		// TODO subimage is always zero. prob forgot to update it somewhere on the server side or forgot to send it to the clients.
-		// only update subimage if it's state has been changed
-		// e.g. when a unit goes from alive to dying, we need to reset the animation sequence
-		if (it->state == ev.state) {
-			v.subimage = it->subimage;
+		// Position updates can arrive on every tick. A 70 ms frame spans
+		// multiple ticks, so never round the running animation to an integer.
+		if (it->state == ev.state && it->type == ev.type) {
+			frame = it->subimage;
 			v.xflip = it->xflip;
 		} else {
 			statechange = true;
@@ -210,7 +210,9 @@ void Game::entity_update(const EntityView &ev) {
 
 	auto p = entities.emplace(v);
 	// if the entity's state changed, its subimage is zero, which is usually wrong. force recomputing fixes that
-	const_cast<Entity&>(*p.first).imgtick(0);
+	Entity &entity = const_cast<Entity&>(*p.first);
+	entity.subimage = frame;
+	entity.imgtick(0);
 
 	modflags |= (unsigned)GameMod::entities;
 }

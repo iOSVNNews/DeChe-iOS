@@ -238,6 +238,16 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 						if (!buildings.count(id) && drs_graphics.contains(id, DrsKind::slp))
 							buildings[id].load(drs_graphics, pal.get(), id);
 					}
+		// Extra PC animation sheets share the asset cache with buildings.
+		for (const auto &unit : entity_img_info) {
+			if (unit.type < EntityType::builder || unit.type==EntityType::melee1 || unit.type==EntityType::priest) continue;
+			for (auto id : {unit.slp_die,unit.slp_decay,unit.slp_attack,unit.slp_moving,unit.slp_alive}) {
+				if (id==DrsId::gif_villager_move || buildings.count(id)) continue;
+				buildings[id].load(drs_graphics,pal.get(),id);
+			}
+		}
+		for (unsigned key : {479u,458u})
+			buildings[(DrsId)key].load(drs_graphics,pal.get(),(DrsId)key);
 		bld_construct2.load(drs_graphics, pal.get(), DrsId::bld_construct2);
 		bld_construct3.load(drs_graphics, pal.get(), DrsId::bld_construct3);
 
