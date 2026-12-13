@@ -80,6 +80,7 @@ public:
 		throw std::runtime_error("Touch placement never created a house");
 	}
 	static void checkMatch() {
+		if (!Mix_PlayingMusic()) throw std::runtime_error("Match soundtrack did not start");
 		auto *server = dynamic_cast<Server *>(eng->server.get());
 		if (eng->cfg.pace != 1 || !server || server->match_speed() != 1.0)
 			throw std::runtime_error("Match must default to 1x");

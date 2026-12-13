@@ -73,20 +73,25 @@ float Entity::lookat(float x, float y) noexcept {
 	return sqrt(dx * dx + dy * dy);
 }
 
-bool Entity::move() noexcept {
-	float distance = lookat(target_x, target_y);
-
-	// Tiles per simulation second. The match clock controls real-time speed.
-	float speed = (is_worker(type) ? pc::worker_speed : 1.2f) / DEFAULT_TICKS_PER_SECOND;
-	if (distance < speed) {
-		x = target_x;
-		y = target_y;
-		return set_state(target_ref != invalid_ref ? EntityState::attack : EntityState::alive);
+bool Entity::move(WorldView &wv, const Entity *target) noexcept {
+	float budget = (is_worker(type) ? pc::worker_speed : 1.2f) / DEFAULT_TICKS_PER_SECOND;
+	if (!wv.route(*this,target)) return task_cancel(true);
+	while (!route.empty()) {
+		auto [xx,yy]=route.back();
+		float dx=xx-x, dy=yy-y;
+		float distance=std::hypot(dx,dy);
+		if (distance>0.0001f) lookat(xx,yy);
+		if (distance>budget) {
+			x+=dx*budget/distance;
+			y+=dy*budget/distance;
+			return true;
+		}
+		x=xx;
+		y=yy;
+		budget-=distance;
+		route.pop_back();
 	}
-
-	x += speed * cos(angle);
-	y += speed * sin(angle);
-
+	if (!target) set_state(EntityState::alive);
 	return true;
 }
 
@@ -105,13 +110,15 @@ bool Entity::attack(WorldView &wv) noexcept {
 	}
 
 	// determine if we have to follow the target to stay in range of attack
-	if (in_range(*t))
+	if (in_range(*t)) {
+		lookat(t->x,t->y);
 		return try_state(EntityState::attack);
+	}
 
 	bool d = try_state(EntityState::attack_follow);
 	target_x = t->x;
 	target_y = t->y;
-	return d |= move();
+	return move(wv,t) || d;
 }
 
 bool Entity::gather_tick(EntityType resource) {
@@ -149,7 +156,7 @@ bool Entity::tick(WorldView &wv) noexcept {
 			target_x = site->x;
 			target_y = site->y;
 			try_state(EntityState::attack_follow);
-			return move();
+			return move(wv,site);
 		}
 		wv.collect(playerid, cargo);
 		cargo = {};
@@ -161,7 +168,7 @@ bool Entity::tick(WorldView &wv) noexcept {
 	}
 
 	switch (state) {
-	case EntityState::moving: return move();
+	case EntityState::moving: return move(wv);
 	case EntityState::attack:
 	case EntityState::attack_follow:
 		return attack(wv);
@@ -307,7 +314,7 @@ bool Entity::task_move(float x, float y) noexcept {
 	if (!is_alive() || is_building() || is_resource(type))
 		return false;
 
-	// TODO start pathfinding stuff
+	route.clear();
 	drop = invalid_ref;
 	this->target_ref = invalid_ref;
 	this->target_x = x;
@@ -327,6 +334,7 @@ bool Entity::task_attack(Entity &e) noexcept {
 	if (!is_alive() || is_building() || is_resource(type) || !e.is_alive() || (playerid == e.playerid && !can_build(e)))
 		return false;
 
+	route.clear();
 	drop = invalid_ref;
 	this->target_ref = e.ref;
 	// also set target_x, target_y in case the entity cannot be found anymore
@@ -434,29 +442,13 @@ std::optional<SfxId> Entity::sfxtick() noexcept {
 }
 
 bool Entity::in_range(const Entity &e) const noexcept {
-	const EntityInfo &info1 = entity_info.at((unsigned)type);
-	float size1 = is_building() ? info1.size / 2 : info1.size / 20;
-
-	const EntityInfo &info2 = entity_info.at((unsigned)e.type);
-	float size2 = aoe::is_building(e.type) ? info2.size / 2 : info2.size / 20;
-
-	float x1 = x, x2 = e.x, y1 = y, y2 = e.y;
-
-	if (is_building()) {
-		x1 += 0.5f;
-		y1 += 0.5f;
+	if (e.is_building() || is_resource(e.type)) {
+		int size = e.is_building() ? int(entity_info.at((unsigned)e.type).size) : 1;
+		float left=e.x-size/2, top=e.y-size/2;
+		float dx=std::max({left-x,x-left-size+1,0.f}), dy=std::max({top-y,y-top-size+1,0.f});
+		return std::hypot(dx,dy)<=1.01f;
 	}
-
-	if (aoe::is_building(e.type)) {
-		x2 += 0.5f;
-		y2 += 0.5f;
-	}
-
-	float dx = x2 - x1, dy = y2 - y1;
-	float distance = sqrt(dx * dx + dy * dy);
-
-	// TODO get range, use 0.1f for now
-	return distance < size1 + size2 + 0.05f;// +stats.range;
+	return std::hypot(e.x-x,e.y-y)<=0.78f;
 }
 
 bool Entity::imgtick(unsigned n) noexcept {

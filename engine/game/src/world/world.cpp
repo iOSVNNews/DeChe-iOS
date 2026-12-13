@@ -256,6 +256,7 @@ void World::tick_entities() {
 	// now iterate all died entities
 	for (IdPoolRef ref : died_entities) {
 		Entity &ent = entities.at(ref);
+		if (ent.is_building()) t.add_building(ent.type,ent.x,ent.y,false);
 		players[ent.playerid].lost_entity(ref);
 	}
 
@@ -594,8 +595,10 @@ void World::entity_kill(WorldEvent &ev) {
 	if (is_resource(ent->type)) {
 		nuke_ref(ref);
 	} else if (ent->die()) {
-		if (is_building(ent->type))
+		if (is_building(ent->type)) {
+			t.add_building(ent->type,ent->x,ent->y,false);
 			spawn_particle(ParticleType::explode2, ent->x, ent->y);
+		}
 
 		players[ent->playerid].lost_entity(ref);
 		dirty_entities.emplace(ent->ref);
@@ -605,6 +608,8 @@ void World::entity_kill(WorldEvent &ev) {
 /** Completely remove entity with no death animation, no particles or anything. Resources are always nuked. */
 void World::nuke_ref(IdPoolRef ref) {
 	ZoneScoped;
+	if (auto *e = entities.try_get(ref); e && is_resource(e->type))
+		t.block_resource(e->x,e->y,false);
 	if (!entities.try_invalidate(ref))
 		return;
 
@@ -858,7 +863,7 @@ IdPoolRef World::spawn_building(EntityType t, unsigned player, int x, int y) {
 bool World::can_place(EntityType type, int x, int y) {
 	const EntityInfo &info = entity_info.at((unsigned)type);
 	int s = (int)info.size;
-	int x0 = x - s / 2, y0 = y - s / 2, x1 = x + s / 2 + 1, y1 = y + s / 2 + 1;
+	int x0 = x - s / 2, y0 = y - s / 2, x1 = x0 + s, y1 = y0 + s;
 
 	if (x0 < 1 || y0 < 1 || x1 >= (int)t.w || y1 >= (int)t.h) {
 		return false;
@@ -947,7 +952,18 @@ void World::tick_training() {
 			unsigned cap = 0, pop = population(b->playerid, &cap);
 
 			if (pop < cap) {
-				spawn_unit(type, b->playerid, b->x + 2, b->y + 2);
+				WorldView view(*this);
+				bool placed = false;
+				for (int r=2; r<=5 && !placed; ++r)
+					for (int dy=r; dy>=-r && !placed; --dy)
+						for (int dx=r; dx>=-r; --dx) {
+							int x=int(b->x)+dx, y=int(b->y)+dy;
+							if ((std::abs(dx)!=r && std::abs(dy)!=r) || !view.walkable(x,y)) continue;
+							spawn_unit(type, b->playerid, x,y);
+							placed = true;
+							break;
+						}
+				if (!placed) { ++it; continue; }
 				q.units.pop_front();
 				q.ticks = 0;
 			}
@@ -1011,6 +1027,7 @@ void World::add_resource(EntityType t, float x, float y, unsigned subimage) {
 	assert(is_resource(t));
 	// TODO add resource values
 	entities.emplace(t, x, y, subimage);
+	this->t.block_resource(x,y,true);
 }
 
 void World::add_berries(float x, float y) {

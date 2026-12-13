@@ -74,6 +74,8 @@ public:
 	void collect(unsigned player, const Resources &res);
 	Entity *drop_site(const Entity &worker);
 	void building_done(Entity &bld);
+	bool walkable(int x, int y);
+	bool route(Entity &unit, const Entity *target);
 };
 
 /** Units waiting to be trained at one building. */

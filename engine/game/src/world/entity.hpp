@@ -168,7 +168,10 @@ private:
 	void reset_anim() noexcept;
 	bool set_state(EntityState) noexcept;
 	bool try_state(EntityState) noexcept;
-	bool move() noexcept;
+	friend class WorldView;
+	std::vector<std::pair<int,int>> route;
+	int goal_x = -1, goal_y = -1;
+	bool move(WorldView&, const Entity *target = nullptr) noexcept;
 	bool attack(WorldView&) noexcept;
 	bool in_range(const Entity&) const noexcept;
 

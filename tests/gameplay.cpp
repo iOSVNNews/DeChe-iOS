@@ -113,6 +113,21 @@ public:
 		w.players[1].res.food = 0;
 		require(!w.queue_unit(center, EntityType::villager), "Cannot train with no food");
 
+		World paths;
+		TestServer pathServer;
+		setup(paths,pathServer);
+		paths.add_unit(EntityType::villager,1,8,10);
+		paths.add_building(EntityType::house,1,12,10);
+		paths.add_gold(9,10);
+		for (int y=6;y<=12;++y) paths.t.set({Terrain::tile_id(TileType::water,0)},{0},15,y,1,1);
+		auto &walker=find(paths,EntityType::villager,1);
+		walker.task_move(18,10);
+		for (int i=0;i<750;++i) {
+			paths.tick_entities();
+			require(WorldView(paths).walkable(int(std::round(walker.x)),int(std::round(walker.y))),"Crossed an obstacle");
+		}
+		require(walker.x==18 && walker.y==10,"Find a detour around water and buildings");
+
 		World harvest;
 		TestServer harvestServer;
 		setup(harvest,harvestServer);

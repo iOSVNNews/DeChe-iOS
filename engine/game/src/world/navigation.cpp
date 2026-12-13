@@ -1,0 +1,74 @@
+#include "../server.hpp"
+#include <algorithm>
+#include <cmath>
+#include <queue>
+
+namespace aoe {
+
+bool WorldView::walkable(int x, int y) {
+	auto &t = w.t;
+	if (x<0 || y<0 || x>=int(t.w) || y>=int(t.h) || t.is_obstructed(x,y)) return false;
+	return !is_water(Terrain::tile_type(t.tile_at(x,y))) ||
+		(!w.pc_tiles.empty() && w.pc_tiles[y*t.w+x]==4); // ford
+}
+
+// A* on the simulation grid. Stop on the perimeter of a work site. Never
+// enter a blocked diagonal via two touching corners. Store steps in reverse.
+bool WorldView::route(Entity &u, const Entity *target) {
+	const int width=w.t.w, height=w.t.h;
+	const int x0=std::clamp(int(std::round(u.x)),0,width-1);
+	const int y0=std::clamp(int(std::round(u.y)),0,height-1);
+	int gx=int(std::round(u.target_x)), gy=int(std::round(u.target_y));
+	if (gx<0 || gx>=width || gy<0 || gy>=height) return false;
+	auto step = [&](int x,int y,int xx,int yy) {
+		return walkable(xx,yy) && (x==xx || y==yy || (walkable(x,yy) && walkable(xx,y)));
+	};
+	if (gx==u.goal_x && gy==u.goal_y && !u.route.empty()) {
+		auto [x,y]=u.route.back();
+		if (step(x0,y0,x,y)) return true;
+	}
+	u.goal_x=gx;
+	u.goal_y=gy;
+	u.route.clear();
+	int size=target && target->is_building() ? int(entity_info.at((unsigned)target->type).size) : 1;
+	int left=gx-size/2, top=gy-size/2;
+	int reach=target && (target->is_building() || is_resource(target->type)) ? 1 : 0;
+	if (!target && !walkable(gx,gy)) reach=1;
+	auto estimate = [&](int x,int y) {
+		int dx=std::max({left-x, x-left-size+1,0}), dy=std::max({top-y,y-top-size+1,0});
+		return dx+dy<=reach ? 0 : 10*std::max(dx,dy)+4*std::min(dx,dy)-10*reach;
+	};
+	struct Node {
+		int pos, cost, score;
+		bool operator<(const Node &b) const {
+			return score==b.score ? cost<b.cost : score>b.score;
+		}
+	};
+	std::priority_queue<Node> open;
+	int start=y0*width+x0;
+	std::vector<int> costs(width*height, -1), parent(width*height);
+	costs[start]=0;
+	open.push({start,0,estimate(x0,y0)});
+	while (!open.empty()) {
+		Node n=open.top();
+		open.pop();
+		if (costs[n.pos]!=n.cost) continue;
+		int x=n.pos%width, y=n.pos/width;
+		if (!estimate(x,y)) {
+			for (int p=n.pos; p!=start; p=parent[p]) u.route.emplace_back(p%width,p/width);
+			if (u.route.empty()) u.route.emplace_back(x,y);
+			return true;
+		}
+		for (int j=-1;j<=1;++j) for (int i=-1;i<=1;++i) {
+			if ((!i && !j) || !step(x,y,x+i,y+j)) continue;
+			int p=(y+j)*width+x+i, cost=n.cost+(i && j ? 14 : 10);
+			if (costs[p]>=0 && costs[p]<=cost) continue;
+			costs[p]=cost;
+			parent[p]=n.pos;
+			open.push({p,cost,cost+estimate(x+i,y+j)});
+		}
+	}
+	return false;
+}
+
+} // namespace aoe

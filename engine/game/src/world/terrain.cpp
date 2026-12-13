@@ -25,7 +25,7 @@ void Terrain::resize(unsigned width, unsigned height, unsigned seed, unsigned pl
 
 	tiles.resize(count, 0);
 	hmap.resize(count, 0);
-	obstructed.resize(count, false);
+	obstructed.assign(count, false);
 }
 
 tile_t Terrain::tile_at(unsigned x, unsigned y) {
@@ -38,23 +38,14 @@ uint8_t Terrain::h_at(unsigned x, unsigned y) {
 	return hmap.at(y * w + x);
 }
 
-void Terrain::add_building(EntityType t, unsigned x, unsigned y) {
+void Terrain::add_building(EntityType t, unsigned x, unsigned y, bool occupied) {
 	assert(is_building(t));
-
-	// TODO determine size
-	const EntityInfo &info = entity_info.at((unsigned)t);
-
-	unsigned x0 = x - info.size / 2, y0 = y - info.size / 2;
-	unsigned x1 = x + info.size / 2 + 1, y1 = y + info.size / 2 + 1;
-
-	assert(x0 < x && y0 < y && x1 <= w && y1 < h);
-
-	for (unsigned yy = y0; yy < y1; ++yy) {
-		for (unsigned xx = x0; xx < x1; ++xx) {
-			size_t pos = yy * w + xx;
-			obstructed.at(pos) = true;
-		}
-	}
+	unsigned size = (unsigned)entity_info.at((unsigned)t).size;
+	unsigned x0 = x - size/2, y0 = y - size/2;
+	assert(x0 + size <= w && y0 + size <= h);
+	for (unsigned yy = y0; yy < y0+size; ++yy)
+		for (unsigned xx = x0; xx < x0+size; ++xx)
+			obstructed.at(yy*w+xx) = occupied;
 }
 
 void Terrain::fetch(std::vector<uint16_t> &tt, std::vector<uint8_t> &hm, unsigned x0, unsigned y0, unsigned &w, unsigned &h) {

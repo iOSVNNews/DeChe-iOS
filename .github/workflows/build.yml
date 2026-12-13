@@ -24,11 +24,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install test build dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake ninja-build libsdl2-dev libsdl2-mixer-dev libgles2-mesa-dev xvfb xauth
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake ninja-build libsdl2-dev libsdl2-mixer-dev libgles2-mesa-dev xvfb xauth fluidsynth fluid-soundfont-gm ffmpeg
       - name: Download and verify game data
         run: |
           curl -fL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$DATA_TAG/DeChe-data.zip" -o DeChe-data.zip
           echo "$DATA_SHA256  DeChe-data.zip" | sha256sum --check
+      - name: Render PC MIDI tracks and check audio levels
+        run: bash tools/render-music.sh DeChe-data.zip music
+      - uses: actions/upload-artifact@v4
+        with:
+          name: soundtrack
+          path: music/*.mp3
+          retention-days: 2
       - name: Build headless gameplay checks
         run: |
           cmake -G Ninja -S ios -B build-tests -DBB_GAMEPLAY_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
@@ -45,6 +52,7 @@ jobs:
           DECHE_RENDER_SMOKE: ${{ github.workspace }}/smoke-shots
         run: |
           cp DeChe-data.zip build-tests/DeChe-data.zip
+          cp -R music build-tests/
           mkdir -p "$RUNNER_TEMP/deche-render"
           HOME="$RUNNER_TEMP/deche-render" timeout 100 xvfb-run -a -s '-screen 0 1920x1080x24' build-tests/DeChe --render-smoke || {
             cat "$RUNNER_TEMP/deche-render/DeCheDocuments/log.txt"
@@ -75,6 +83,10 @@ jobs:
           curl -fL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$DATA_TAG/DeChe-data.zip" -o DeChe-data.zip
           echo "$DATA_SHA256  DeChe-data.zip" | shasum -a 256 --check
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: soundtrack
+          path: music
       - name: Fetch SDL
         run: |
           git clone -q --depth 1 -b "$SDL_TAG" https://github.com/libsdl-org/SDL deps/SDL
@@ -85,7 +97,7 @@ jobs:
           cmake -G Xcode -S ios -B build \
             -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DSDL2_SRC="$PWD/deps/SDL" -DSDL2_MIXER_SRC="$PWD/deps/SDL_mixer" \
-            -DBB_BUILD_NUMBER=${{ github.run_number }} \
+            -DBB_MUSIC_DIR="$PWD/music" -DBB_BUILD_NUMBER=${{ github.run_number }} \
             -DBB_DATA_ZIP="$PWD/DeChe-data.zip" -DBB_DATA_SHA256="$DATA_SHA256"
 
       - name: Build
@@ -97,6 +109,7 @@ jobs:
           APP=$(find build -path '*Release-iphoneos/DeChe.app' -type d | head -1)
           test -n "$APP" && echo "APP=$APP" >> "$GITHUB_ENV"
           test -s "$APP/DeChe-data.zip"
+          for name in Open Music{1..9} Won Lost; do test -s "$APP/music/$name.mp3"; done
 
       - name: Package IPA (ad-hoc signed)
         id: pkg

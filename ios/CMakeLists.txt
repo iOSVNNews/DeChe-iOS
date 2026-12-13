@@ -101,6 +101,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	set_source_files_properties(${FONTS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/fonts)
 	set_source_files_properties(${ASSETS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 
+	if(BB_MUSIC_DIR)
+		foreach(TRACK Open Music1 Music2 Music3 Music4 Music5 Music6 Music7 Music8 Music9 Won Lost)
+			set(MP3 "${BB_MUSIC_DIR}/${TRACK}.mp3")
+			set_source_files_properties("${MP3}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources/music)
+			list(APPEND DATA_RESOURCES "${MP3}")
+		endforeach()
+	endif()
 	add_executable(DeChe MACOSX_BUNDLE ${SOURCES} ${FONTS} ${ASSETS} ${MENU_ART} ${DATA_RESOURCES} ${LICENSE_RESOURCES})
 	list(APPEND DEFINES BB_IOS_WINDOW)
 	target_link_libraries(DeChe PRIVATE ${SDL_LIBS}

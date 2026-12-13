@@ -778,6 +778,7 @@ void Engine::goto_menu(MenuState state) {
 
 void Engine::idle() {
 	ZoneScoped;
+	sfx.update_music();
 	idle_async();
 
 	if (menu_state != next_menu_state)

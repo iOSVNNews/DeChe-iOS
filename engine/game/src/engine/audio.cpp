@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include <SDL2/SDL.h>
 
 #include <cctype>
 #include <cmath> // log, round
@@ -155,6 +156,7 @@ void Audio::play_music(const char *file, int loops) {
 		return;
 
 	// always load music even if muted. so when we unmute, it should just work
+	Mix_HaltMusic();
 	music.reset(Mix_LoadMUS(file));
 	if (!music.get()) {
 		fprintf(stderr, "%s: could not load music: %s\n", __func__, Mix_GetError());
@@ -167,6 +169,17 @@ void Audio::play_music(const char *file, int loops) {
 }
 
 void Audio::play_music(MusicId id, int loops) {
+#ifdef BB_IOS
+	if (music_dir.empty()) {
+		char *base=SDL_GetBasePath();
+		music_dir=std::string(base ? base : "./")+"music/";
+		SDL_free(base);
+	}
+	game_track = id==MusicId::game ? 1 : 0;
+	std::string name = game_track ? "Music1" : id==MusicId::menu ? "Open" : id==MusicId::success ? "Won" : "Lost";
+	std::string file=music_dir+name+".mp3";
+	if (file!=music_file || !Mix_PlayingMusic()) play_music(file.c_str(),0);
+#else
 	auto it = jukebox.find(id);
 	if (it == jukebox.end()) {
 		fprintf(stderr, "%s: cannot play music id %u: not found\n", __func__, id);
@@ -176,9 +189,18 @@ void Audio::play_music(MusicId id, int loops) {
 	// ignore if already playing
 	if (it->second != music_file || !Mix_PlayingMusic())
 		play_music(it->second.c_str(), loops);
+#endif
+}
+
+void Audio::update_music() {
+	if (game_track && enable_music && music && !Mix_PlayingMusic()) {
+		game_track=1+game_track%9;
+		play_music((music_dir+"Music"+std::to_string(game_track)+".mp3").c_str(),0);
+	}
 }
 
 void Audio::stop_music() {
+	game_track = 0;
 	Mix_HaltMusic();
 }
 
@@ -195,7 +217,7 @@ void Audio::set_enable_music(bool enable) {
 			Mix_PlayMusic(music.get(), 0);
 	} else {
 		if (enable_music)
-			stop_music();
+			Mix_HaltMusic();
 
 		enable_music = false;
 	}

@@ -100,7 +100,8 @@ public:
 	bool is_obstructed(unsigned x, unsigned y) const { return x < w && y < h && obstructed.at(y * w + x); }
 	uint8_t h_at(unsigned x, unsigned y);
 
-	void add_building(EntityType t, unsigned x, unsigned y);
+	void add_building(EntityType t, unsigned x, unsigned y, bool occupied = true);
+	void block_resource(unsigned x, unsigned y, bool occupied) { obstructed.at(y*w+x) = occupied; }
 
 	void fetch(std::vector<tile_t> &tiles, std::vector<uint8_t> &hmap, unsigned x, unsigned y, unsigned &w, unsigned &h);
 

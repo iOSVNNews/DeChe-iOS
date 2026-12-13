@@ -114,6 +114,8 @@ class Audio final {
 	bool enable_music, enable_sound;
 	float music_vol, sfx_vol;
 	std::string music_file;
+	unsigned game_track = 0;
+	std::string music_dir;
 
 	std::mutex m_mix;
 	std::map<TauntId, std::unique_ptr<Mix_Chunk, decltype(&Mix_FreeChunk)>> taunts;
@@ -142,6 +144,7 @@ public:
 	void play_music(MusicId id, int loops=0);
 
 	void stop_music();
+	void update_music();
 
 	void set_enable_music(bool);
 	void set_enable_sound(bool);
