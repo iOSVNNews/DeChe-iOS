@@ -72,6 +72,14 @@ bool read_ps(std::istream &in, PlayerSetting &ps) {
 
 bool World::save_game(const std::string &path) {
 	std::lock_guard<std::mutex> lk(m);
+	if (path.empty()) return false;
+	// Refuse a path mix-up before opening the temporary output or replacing a save.
+	{
+		std::ifstream prior(path, std::ios::binary);
+		char magic[4]{};
+		const auto other = match_mode == MatchMode::Online ? MatchMode::Offline : MatchMode::Online;
+		if (prior.read(magic, 4) && std::memcmp(magic, save_magic(other), 4) == 0) return false;
+	}
 	std::string tmp = path + ".tmp";
 	std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
 	if (!out) return false;

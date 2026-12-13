@@ -442,6 +442,7 @@ public:
 		World network(MatchMode::Online);
 		require(!network.load_game(save_file) && !World::peek_save(save_file, MatchMode::Online).exists,
 		        "Online servers never import offline saves");
+		require(!network.save_game(save_file), "Online cannot overwrite an existing offline save");
 		for (int slot = 1; slot <= bb::max_save_slots; ++slot) {
 			auto online_path = bb::online_save_game_path(slot);
 			require(!online_path.empty() && online_path != bb::save_game_path(slot) &&
@@ -884,6 +885,7 @@ public:
 			World offline;
 			require(!offline.load_game(tcp_save) && !World::peek_save(tcp_save).exists,
 			        "Solo cannot load or list an online match");
+			require(!offline.save_game(tcp_save), "Solo cannot overwrite an existing online save");
 			auto meta = World::peek_save(tcp_save, MatchMode::Online);
 			require(meta.exists && meta.width == 48 && meta.player_count == 2, "Save slot metadata peeks cleanly");
 			c2.stop();
