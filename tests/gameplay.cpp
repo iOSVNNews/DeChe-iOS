@@ -736,8 +736,9 @@ public:
 			sv.task_cancel();
 			WorldEvent bh(invalid_ref, WorldEventType::entity_task, EntityTask(sv.ref, EntityType::house, 14, 8));
 			hw.entity_task(bh);
-			for (unsigned i = 0; i < 60; ++i) hw.tick();
 			Entity &h = find(hw, EntityType::house, 1);
+			// Allow time to walk to the site, but require the first build action to finish it.
+			for (unsigned i = 0; i < 10 * DEFAULT_TICKS_PER_SECOND && !h.build_ticks; ++i) hw.tick();
 			require(!h.is_constructing() && h.stats.hp == 75 && h.stats.maxhp == 75, "Steroids builds house to full 75/75 HP");
 			old_lang.civ_names = old_civs;
 		}

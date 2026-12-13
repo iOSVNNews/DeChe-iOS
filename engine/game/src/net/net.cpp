@@ -677,11 +677,13 @@ void ServerSocket::stop() {
 
 	std::unique_lock<std::mutex> lk(peer_ev_lock);
 
-	for (const epoll_event &ev : events) {
-		SOCKET s = EPOLL_SOCK(ev);
-		del_fd(s);
-		::close(s);
+	// epoll_wait fills only the ready prefix. Old events can hold descriptors
+	// already reused by a new match. Only the live peer map owns these sockets.
+	for (const auto &entry : peers) {
+		del_fd(entry.first);
+		::close(entry.first);
 	}
+	s.close();
 
 	events.clear();
 	peers.clear();
@@ -704,7 +706,6 @@ void ServerSocket::stop() {
 void ServerSocket::close() {
 	ZoneScoped;
 	stop();
-	s.close();
 }
 
 int ServerSocket::add_fd(SOCKET s) {

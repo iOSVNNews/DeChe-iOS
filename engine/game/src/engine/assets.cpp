@@ -263,7 +263,7 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 		// Extra PC animation sheets share the asset cache across world, units, and units2 atlases.
 		for (const auto &unit : entity_img_info) {
 			if (unit.type < EntityType::builder || unit.type==EntityType::melee1 || unit.type==EntityType::priest) continue;
-			bool in_units2 = unit.type == EntityType::elephant_archer || unit.type == EntityType::fire_galley;
+			bool in_units2 = is_cheat_unit(unit.type) || unit.type == EntityType::elephant_archer || unit.type == EntityType::fire_galley;
 			bool in_extra = !in_units2 && (unit.type >= EntityType::horse_archer && unit.type <= EntityType::chariot);
 			auto &target = in_units2 ? extra_units2 : in_extra ? extra_units : buildings;
 			for (auto id : {unit.slp_die,unit.slp_decay,unit.slp_attack,unit.slp_moving,unit.slp_alive}) {
@@ -632,7 +632,8 @@ const ImageRef &Assets::at(DrsId id) const {
 const ImageRef &Assets::at(IdPoolRef ref) const {
 	ImageRef r(ref, SDL_Rect{ 0, 0, 0, 0 }, NULL, 0, 0);
 
-	const auto &sheet=(ref.first & gfx::units_sheet) ? ts_units :
+	const auto &sheet=(ref.first & gfx::units2_sheet) ? ts_units2 :
+		(ref.first & gfx::units_sheet) ? ts_units :
 		(ref.first & gfx::world_sheet) ? ts_world : ts_ui;
 	auto it = sheet.imgs.find(r);
 	if (it == sheet.imgs.end())
