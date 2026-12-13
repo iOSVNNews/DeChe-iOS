@@ -64,6 +64,10 @@ const char *tr(const char *source) {
     const auto language = ui_language();
     if (!source || language == UiLanguage::Vietnamese) return source;
     static const std::unordered_map<std::string_view, const char *> english = {
+        {"Cho phép mã cheat", "Allow cheat codes"},
+        {"Trận này chưa bật mã cheat", "Cheat codes are off for this match"},
+        {"Bảng mã cheat", "Cheat codes"},
+        {"Nhập mã hoặc chọn bên dưới", "Enter a code or choose below"},
         {"   Cần nhà ở", "   Need houses"},
         {"   ·   Chở ", "   ·   Carrying "},
         {"   ·   Còn ", "   ·   Left: "},

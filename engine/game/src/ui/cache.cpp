@@ -1,3 +1,4 @@
+#include "mobile-cheats.hpp"
 #include "../localization.hpp"
 #include "../ui.hpp"
 
@@ -273,6 +274,19 @@ void UICache::focus_map(float x, float y) {
 }
 
 bool UICache::bb_action(int action) {
+	if ((action >= bb::cheat_choice_0 && action < bb::cheat_choice_0 + cheat_choice_count) ||
+	    (action >= bb::cheat_prev && action <= bb::cheat_run)) {
+		auto *host = dynamic_cast<Server *>(e->server.get());
+		if (mobile_panel != bb::cheat_menu || !host || !host->cheats_enabled()) return false;
+		if (action == bb::cheat_prev) cheat_page = std::max(0, cheat_page-1);
+		else if (action == bb::cheat_next) ++cheat_page;
+		else if (action == bb::cheat_close) mobile_panel = 0;
+		else if (action == bb::cheat_focus) cheat_focus_requested = true;
+		else if (action == bb::cheat_run) cheat_run_requested = true;
+		else cheat_msg = host->apply_cheat(player_index(), cheat_choices[action-bb::cheat_choice_0].code);
+		return true;
+	}
+
 	if (action >= bb::portrait) {
 		size_t index = action - bb::portrait;
 		if (index >= selected.size()) return false;
@@ -495,8 +509,16 @@ bool UICache::bb_action(int action) {
 			if (action == bb::save_game) confirm_slot = 0;
 			if (action == bb::save_game && !host)
 				return notify(tr("Chỉ chủ phòng được lưu trận"));
-			if (action == bb::cheat_menu && (!host || host->online()))
-				return notify(tr("Không thể dùng cheat khi chơi online"));
+			if (action == bb::cheat_menu) {
+				if (!host || host->online()) return notify(tr("Không thể dùng cheat khi chơi online"));
+				if (!host->cheats_enabled()) return notify(tr("Trận này chưa bật mã cheat"));
+				if (mobile_panel != bb::cheat_menu) {
+					cheat_page = 0;
+					cheat_buf[0] = '\0';
+					cheat_msg.clear();
+					cheat_run_requested = cheat_focus_requested = false;
+				}
+			}
 			mobile_panel = mobile_panel == action ? 0 : action;
 			return true;
 		}

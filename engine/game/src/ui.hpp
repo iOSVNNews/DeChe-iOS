@@ -266,6 +266,8 @@ class UICache final {
 	unsigned dip_page = 0;
 	std::string feedback, cheat_msg, chat_toast;
 	char cheat_buf[96]{};
+	int cheat_page = 0;
+	bool cheat_focus_requested = false, cheat_run_requested = false;
 	char chat_buf[160]{};
 	size_t last_chat_seen = 0;
 	unsigned feedback_until = 0, chat_toast_until = 0;

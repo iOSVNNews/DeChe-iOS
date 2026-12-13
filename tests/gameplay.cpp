@@ -1,5 +1,6 @@
 #include "../engine/game/src/engine.hpp"
 #include "../engine/game/src/localization.hpp"
+#include "../engine/game/src/ui/mobile-cheats.hpp"
 #include "../engine/game/src/world/pc_random_maps.hpp"
 #include "../engine/game/src/world/techtree.hpp"
 #include "bb_ios.h"
@@ -21,6 +22,45 @@ namespace aoe {
 static void require(bool condition, const char *message) {
 	if (!condition) { std::cerr << "Check failed: " << message << std::endl; throw std::runtime_error(message); }
 }
+
+#if defined(__linux__)
+static void check_cheat_touch_route() {
+	SDL_SetHint(SDL_HINT_VIDEODRIVER, "dummy");
+	require(SDL_InitSubSystem(SDL_INIT_VIDEO) == 0, "Initialize SDL for the cheat touch test");
+	SDL_Window *win = SDL_CreateWindow("cheat-test", 0, 0, 667, 375, SDL_WINDOW_HIDDEN);
+	require(win != nullptr, "Open the dummy touch viewport");
+	ImGui::CreateContext();
+	bb::reset_game_controls();
+	bb::game_frame();
+	bb::take_action(); // automatic camera centering on new games
+	bb::frame(win);
+	bb::begin_controls();
+	const auto rect = ImGui::GetIO().DisplaySize;
+	bb::hud_rects(0, 0, int(rect.x), int(rect.y), 0, 0, 0, 0);
+	const int pow = bb::cheat_choice_0 + 11;
+	const float h = 44 * bb::touch_logical_scale();
+	bb::touch_target(pow, 120, 180, 200, h);
+	auto touch = [&](Uint32 type, float px, float py) {
+		SDL_Event e{};
+		e.type = type;
+		e.tfinger.fingerId = 2;
+		e.tfinger.x = px/rect.x;
+		e.tfinger.y = py/rect.y;
+		require(bb::event(e, win), "Native cheat touch consumed by the HUD");
+	};
+	touch(SDL_FINGERDOWN, 220, 180+h/2);
+	touch(SDL_FINGERUP, 220, 180+h/2);
+	require(bb::take_action() == pow && bb::take_action() == 0, "Tap invokes the exact preset once");
+	touch(SDL_FINGERDOWN, 220, 180+h/2);
+	touch(SDL_FINGERUP, 220, 180+h+15);
+	require(bb::take_action() == 0, "Release outside does not trigger a cheat preset");
+	bb::reset_game_controls();
+	ImGui::DestroyContext();
+	SDL_DestroyWindow(win);
+	SDL_QuitSubSystem(SDL_INIT_VIDEO);
+	SDL_ResetHint(SDL_HINT_VIDEODRIVER);
+}
+#endif
 
 class TestServer final : public IServer {
 public:
@@ -1100,6 +1140,19 @@ public:
 			}
 		}
 
+		for (const auto &viewport : std::vector<std::pair<int,int>>{{568,320},{667,375},{844,390},{932,430},{1024,768},{1366,1024}})
+			for (float zoom : {.4f, .82f, 1.3f}) {
+				const float scale = (600.0f / zoom) / viewport.second;
+				const float w = viewport.first*scale, h = viewport.second*scale, u = h/600;
+				const float touch = std::max(58*u,44*scale), gap = 9*u;
+				const float width = w-2*(w>1.95f*h?66*u:12*u);
+				const float height = h-3*touch-3*gap-52*u;
+				auto layout = ui::cheat_grid(width, height, u, touch, gap);
+				require(touch/scale >= 43.99f && layout.width >= touch &&
+				        layout.rows*touch+(layout.rows-1)*gap <= height+.001f,
+				        "Cheat panel fits viewport without reducing 44-point targets");
+			}
+
 		// Neither a one-player room nor the host's scenario flag makes an online game solo.
 		{
 			Server solo(MatchMode::Offline), room;
@@ -1107,6 +1160,11 @@ public:
 			setup(solo.w, local, true);
 			setup(room.w, remote, true);
 			const int food = solo.w.players[1].res.food;
+			require(!solo.cheats_enabled(), "New offline matches default to no cheats");
+			solo.apply_cheat(1, "pepperoni pizza");
+			require(solo.w.players[1].res.food == food, "Disabled offline cheat leaves resources intact");
+			solo.w.scn.cheating = true;
+			require(solo.cheats_enabled(), "An explicit offline opt-in enables the button and commands");
 			solo.apply_cheat(1, "pepperoni pizza");
 			require(!solo.online() && solo.w.players[1].res.food == food + 1000, "Solo host keeps offline cheats");
 			ScenarioSettings requested;
@@ -1510,6 +1568,9 @@ int main(int argc, char **argv) {
 		const unsigned char crc_sample[] = "123456789";
 		if (mz_crc32(MZ_CRC32_INIT, crc_sample, 9) != 0xcbf43926UL)
 			throw std::runtime_error("ZIP CRC-32 must be correct on 64-bit platforms");
+		#if defined(__linux__)
+		aoe::check_cheat_touch_route();
+		#endif
 		aoe::GameplayTest::run();
 		const char *zip = std::getenv("DECHE_TEST_DATA_ZIP");
 		if (zip) {

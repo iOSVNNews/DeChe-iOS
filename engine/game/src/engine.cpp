@@ -355,6 +355,7 @@ void Engine::bb_quick_tick() {
 		match.explored = cfg.reveal_map;
 		match.fog_of_war = cfg.fog_of_war;
 		match.full_light = cfg.full_light;
+		match.cheating = bb_quick_cheats;
 		if (cfg.death_match) match.res = Resources(20000, 20000, 10000, 5000);
 		else if (cfg.rich_start) match.res = Resources(800, 800, 300, 300);
 		c->send_scn_vars(match);

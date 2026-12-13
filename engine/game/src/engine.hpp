@@ -245,7 +245,7 @@ private:
 	int bb_quick_stage = 0;
 	int bb_save_slot = 1;
 	unsigned bb_quick_frames = 0;
-	bool bb_loading_save = false, bb_load_failed = false;
+	bool bb_loading_save = false, bb_load_failed = false, bb_quick_cheats = false;
 	uint32_t bb_load_started = 0;
 	std::atomic<bool> bb_loading_data{false};
 	std::string bb_data_error;

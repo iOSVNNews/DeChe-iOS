@@ -654,6 +654,8 @@ void hud_rects(int tx, int ty, int tw, int th, int bx, int by, int bw, int bh) {
 	g_hud_bottom = Rect{(float)bx, (float)by, (float)bw, (float)bh};
 }
 
+float touch_logical_scale() { return std::max(g_sy, 1.f); }
+
 void begin_controls() {
 	g_buttons.clear();
 	g_map = Rect{};

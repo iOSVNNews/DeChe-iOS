@@ -2,12 +2,24 @@
 
 #include "../engine.hpp"
 #include "../world/pc_rules.hpp"
+#include "../world/cheat_sprites.hpp"
 
 #include <tracy/Tracy.hpp>
 
 namespace aoe {
 
 namespace ui {
+
+static CheatPose cheat_pose(EntityState state) {
+	switch (state) {
+	case EntityState::moving:
+	case EntityState::attack_follow: return CheatPose::moving;
+	case EntityState::attack: return CheatPose::attack;
+	case EntityState::dying: return CheatPose::dying;
+	case EntityState::decaying: return CheatPose::dead;
+	default: return CheatPose::idle;
+	}
+}
 
 static io::DrsId unit_slp(const Entity &ent, EntityState state, const EntityImgInfo &info) {
 	using ET = EntityType;
@@ -19,12 +31,12 @@ static io::DrsId unit_slp(const Entity &ent, EntityState state, const EntityImgI
 		if (state == ST::moving || state == ST::attack_follow) return (io::DrsId)mov;
 		return (io::DrsId)alv;
 	};
+	const auto cheat_sheet = cheat_sprite_sheet(ent.type, cheat_pose(state));
+	if (cheat_sheet.id) return (io::DrsId)cheat_sheet.id;
 	if (state != ST::decaying) {
 		if (ent.type == ET::photon_man) return pick(337, 223, 681, 439);
 		if (ent.type == ET::emc2) return pick(316, 208, 659, 420);
 		if (ent.type == ET::medusa) return pick(319, 210, 662, 423);
-		if (ent.type == ET::bigdaddy || ent.type == ET::big_momma) return pick(771, 764, 794, 781);
-		if (ent.type == ET::stormbilly) return pick(806, 807, 805, 804);
 		if (ent.type == ET::melee1 && ent.has(U::axeman)) return pick(311, 205, 654, 415);
 		if (ent.type == ET::swordsman) {
 			if (ent.has(U::long_sword) || ent.has(U::legion)) return pick(333, 219, 677, 436);
@@ -66,6 +78,9 @@ static unsigned safe_unit_frame(const ImageSet &set, const Entity &ent, const En
 		ent.state == EntityState::decaying ? info.decaying :
 		ent.state == EntityState::attack ? info.attack : info.moving;
 	if (info_mult == 0) info_mult = 1;
+	const auto cheat_sheet = cheat_sprite_sheet(ent.type, cheat_pose(ent.state));
+	if (cheat_sheet.id && n == cheat_sheet.frames * cheat_sheet.directions)
+		return cheat_sheet_frame(cheat_sheet, raw, info_mult);
 	if (!is_boat(ent.type) && n >= 5 && n % 5 == 0) {
 		unsigned actual_mult = unsigned(n / 5);
 		unsigned face = std::min(4u, raw / info_mult);
@@ -114,7 +129,7 @@ void UICache::load_entities() {
 			y0 = tpos.y - tcp.hotspot_y;
 
 			entities_deceased.emplace_back(ent.ref, tcp.ref, x0, y0, tcp.bnds.w, tcp.bnds.h, tcp.s0, tcp.t0, tcp.s1, tcp.t1, tpos.y + 0.1f, ent.xflip);
-		} else if (ent.state != EntityState::decaying) {
+		} else if (ent.state != EntityState::decaying || is_cheat_car(ent.type)) {
 			continue;
 		} else if (is_objective(ent.type)) {
 			float x = ent.x, y = ent.y;
@@ -382,23 +397,28 @@ void UICache::load_entities() {
 					}
 				}
 			}
-			if (!a.has_animation(gif)) gif = info.slp_alive;
+			if (!a.has_animation(gif)) {
+				if (is_cheat_car(ent.type) && ent.state == EntityState::dying) continue;
+				gif = info.slp_alive;
+			}
 			if (!a.has_animation(gif)) continue;
 
 			const ImageSet &s_tc = a.anim_at(gif);
 			if (s_tc.imgs.empty()) continue;
-			unsigned color_idx = ent.type == EntityType::big_momma ? 8u : pal_id(ent.playerid);
+			unsigned color_idx = pal_id(ent.playerid);
 			IdPoolRef imgref = s_tc.try_at(color_idx, safe_unit_frame(s_tc, ent, info));
 			const gfx::ImageRef &tc = a.at(imgref);
 
 			float x0 = tpos.x - tc.hotspot_x;
 			float y0 = tpos.y - tc.hotspot_y;
 
-			if (ent.xflip) {
+			const bool xflip = ent.xflip && !(ent.state == EntityState::dying &&
+				cheat_sprite_sheet(ent.type, CheatPose::dying).directions == 1);
+			if (xflip) {
 				x0 = tpos.x - tc.bnds.w + tc.hotspot_x;
-				entities.emplace_back(ent.ref, tc.ref, x0, y0, tc.bnds.w, tc.bnds.h, tc.s1, tc.t0, tc.s0, tc.t1, tpos.y, ent.xflip);
+				entities.emplace_back(ent.ref, tc.ref, x0, y0, tc.bnds.w, tc.bnds.h, tc.s1, tc.t0, tc.s0, tc.t1, tpos.y, xflip);
 			} else {
-				entities.emplace_back(ent.ref, tc.ref, x0, y0, tc.bnds.w, tc.bnds.h, tc.s0, tc.t0, tc.s1, tc.t1, tpos.y, ent.xflip);
+				entities.emplace_back(ent.ref, tc.ref, x0, y0, tc.bnds.w, tc.bnds.h, tc.s0, tc.t0, tc.s1, tc.t1, tpos.y, xflip);
 			}
 		}
 	}

@@ -677,7 +677,7 @@ void UICache::game_mouse_process() {
 		}
 		return;
 	}
-	if (mobile_panel == bb::overview) {
+	if (mobile_panel == bb::overview || mobile_panel == bb::cheat_menu) {
 		bb::take_tap(tap_x, tap_y);
 		SDL_Rect ignore;
 		bool workers;

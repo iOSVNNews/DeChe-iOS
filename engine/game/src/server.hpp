@@ -393,6 +393,10 @@ public:
 		w.resources_out.emplace(to_pid);
 		return true;
 	}
+	bool cheats_enabled() {
+		std::lock_guard<std::mutex> lock(w.m);
+		return !online() && w.scn.cheating;
+	}
 	std::string apply_cheat(unsigned pid, const std::string &code) { return w.apply_cheat(pid, code); }
 	CountdownStatus countdown_status() {
 		std::lock_guard<std::mutex> guard(w.m);

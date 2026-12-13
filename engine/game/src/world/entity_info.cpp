@@ -1,4 +1,5 @@
 #include "entity_info.hpp"
+#include "cheat_sprites.hpp"
 #include "pc_rules.hpp"
 
 namespace aoe {
@@ -25,6 +26,11 @@ const std::vector<EntityBldInfo> entity_bld_info {
 	{EntityType::wonder, (DrsId)pc::buildings[0][0][16].base, (DrsId)pc::buildings[0][0][16].color, DrsId::bld_debris},
 	{EntityType::gate, (DrsId)pc::buildings[0][0][15].base, (DrsId)pc::buildings[0][0][15].color, DrsId::bld_debris},
 };
+
+static constexpr DrsId cheat_slp(EntityType type, CheatPose pose) {
+	const auto sheet = cheat_sprite_sheet(type, pose);
+	return (DrsId)(sheet.id ? sheet.id : cheat_sprite_sheet(type, CheatPose::dying).id);
+}
 
 const std::vector<EntityImgInfo> entity_img_info {
 	// alive, dying, decaying, attack, attack_follow, moving
@@ -61,14 +67,22 @@ const std::vector<EntityImgInfo> entity_img_info {
 	{EntityType::transport_boat, 1, 5, 4, 1, 1, 0, 1, 1, (DrsId)262, (DrsId)262, (DrsId)647, (DrsId)647, (DrsId)647, (DrsId)647},
 	{EntityType::fire_galley, 9, 5, 4, 1, 20, 15, 9, 9, (DrsId)262, (DrsId)262, (DrsId)763, (DrsId)779, (DrsId)779, (DrsId)792},
 	{EntityType::trade_boat, 1, 5, 4, 1, 1, 0, 1, 1, (DrsId)262, (DrsId)262, (DrsId)639, (DrsId)639, (DrsId)639, (DrsId)639},
-	// Exact SLP frame counts per direction matching each cheat unit's actual DRS animation.
-	{EntityType::bigdaddy, 13, 15, 14, 10, 15, 14, 10, 10, (DrsId)771, (DrsId)381, (DrsId)764, (DrsId)794, (DrsId)794, (DrsId)781},
+	// Keep the existing logical timing; the renderer maps it onto the original DRS sheets.
+	{EntityType::bigdaddy, 13, 15, 14, 10, 15, 14, 10, 10,
+	 cheat_slp(EntityType::bigdaddy, CheatPose::dying), cheat_slp(EntityType::bigdaddy, CheatPose::dead), cheat_slp(EntityType::bigdaddy, CheatPose::attack),
+	 cheat_slp(EntityType::bigdaddy, CheatPose::moving), cheat_slp(EntityType::bigdaddy, CheatPose::moving), cheat_slp(EntityType::bigdaddy, CheatPose::idle)},
 	{EntityType::photon_man, 10, 6, 5, 10, 20, 15, 15, 15, (DrsId)806, (DrsId)808, (DrsId)805, (DrsId)804, (DrsId)804, (DrsId)807},
 	{EntityType::emc2, 1, 4, 3, 3, 8, 7, 4, 4, (DrsId)316, (DrsId)376, (DrsId)208, (DrsId)659, (DrsId)659, (DrsId)420},
-	{EntityType::pow, 9, 18, 17, 6, 9, 8, 10, 10, (DrsId)343, (DrsId)403, (DrsId)227, (DrsId)651, (DrsId)651, (DrsId)445},
+	{EntityType::pow, 9, 18, 17, 6, 9, 8, 10, 10,
+	 cheat_slp(EntityType::pow, CheatPose::dying), cheat_slp(EntityType::pow, CheatPose::dead), cheat_slp(EntityType::pow, CheatPose::attack),
+	 cheat_slp(EntityType::pow, CheatPose::moving), cheat_slp(EntityType::pow, CheatPose::moving), cheat_slp(EntityType::pow, CheatPose::idle)},
 	{EntityType::medusa, 13, 13, 12, 6, 13, 12, 10, 10, (DrsId)319, (DrsId)379, (DrsId)210, (DrsId)662, (DrsId)662, (DrsId)423},
-	{EntityType::big_momma, 13, 15, 14, 10, 15, 14, 10, 10, (DrsId)771, (DrsId)381, (DrsId)764, (DrsId)794, (DrsId)794, (DrsId)781},
-	{EntityType::stormbilly, 10, 6, 5, 10, 20, 15, 15, 15, (DrsId)806, (DrsId)808, (DrsId)805, (DrsId)804, (DrsId)804, (DrsId)807},
+	{EntityType::big_momma, 13, 15, 14, 10, 15, 14, 10, 10,
+	 cheat_slp(EntityType::big_momma, CheatPose::dying), cheat_slp(EntityType::big_momma, CheatPose::dead), cheat_slp(EntityType::big_momma, CheatPose::attack),
+	 cheat_slp(EntityType::big_momma, CheatPose::moving), cheat_slp(EntityType::big_momma, CheatPose::moving), cheat_slp(EntityType::big_momma, CheatPose::idle)},
+	{EntityType::stormbilly, 10, 6, 5, 10, 20, 15, 15, 15,
+	 cheat_slp(EntityType::stormbilly, CheatPose::dying), cheat_slp(EntityType::stormbilly, CheatPose::dead), cheat_slp(EntityType::stormbilly, CheatPose::attack),
+	 cheat_slp(EntityType::stormbilly, CheatPose::moving), cheat_slp(EntityType::stormbilly, CheatPose::moving), cheat_slp(EntityType::stormbilly, CheatPose::idle)},
 };
 
 static EntityInfo from_pc(EntityType type, const pc::Rule &rule, const char *name) {

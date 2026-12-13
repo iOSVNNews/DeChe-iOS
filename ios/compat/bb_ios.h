@@ -55,6 +55,7 @@ void reset_game_controls();
 
 // Draw the on-screen touch buttons (call while a game is shown, inside the ImGui frame).
 void begin_controls();
+float touch_logical_scale();
 bool touch_target(int action, float x, float y, float w, float h);
 void map_target(float x, float y, float width, float height);
 bool take_map_position(float &x, float &y);
@@ -77,7 +78,8 @@ enum Action {
 	market, farm, range, stable, temple, academy, siege, government, dock, tower, wall, extra_center, wonder, hunt, more_recruits, save_game, gate, more_techs,
 	diplomacy_menu, scores_menu, cycle_speed, cycle_stance, delete_ent, cheat_menu, chat_menu,
 	build_page_0 = 60, save_slot_1 = 70,
-	recruit = 100, research_tech = 200, ally_toggle = 300, tribute = 320, play_taunt = 360, portrait = 400
+	recruit = 100, research_tech = 200, ally_toggle = 300, tribute = 320, play_taunt = 360, portrait = 400,
+	cheat_choice_0 = 900, cheat_prev = 940, cheat_next, cheat_close, cheat_focus, cheat_run
 };
 int take_action();
 // Report whether an action could be carried out (7 is retried for a while).

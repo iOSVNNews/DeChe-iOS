@@ -258,6 +258,7 @@ void Engine::show_mobile_home() {
 	};
 	if (menu_button("##play", bb_quick_stage ? tr("Đang vào trận...") : tr("CHƠI MỚI"), 0, true, assets_good && !busy)) {
 		sfx.play_sfx(SfxId::ui_click);
+		bb_quick_cheats = false; // Always opt in for each new match.
 		ImGui::OpenPopup(new_game_popup);
 	}
 	const bool in_lobby = menu_state == MenuState::multiplayer_menu || menu_state == MenuState::multiplayer_host;
@@ -1093,6 +1094,7 @@ void Engine::show_mobile_home() {
 				if (toggle("##fog", tr("Có sương mù"), cfg.fog_of_war)) save();
 				if (toggle("##revealed", tr("Mở sẵn bản đồ"), cfg.reveal_map)) save();
 				if (toggle("##light", tr("Sáng toàn phần"), cfg.full_light)) save();
+				toggle("##cheats", tr("Cho phép mã cheat"), bb_quick_cheats);
 			} else if (tab == 0) {
 				const char *levels[] = {tr("Dịu"), tr("Chuẩn"), tr("Sáng")};
 				int light = panel.choices("brightness", tr("Ánh sáng"), levels, 3, cfg.brightness);

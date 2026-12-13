@@ -4,6 +4,7 @@
 #include "../world/pc_random_maps.hpp"
 #include "bb_ios.h"
 #include "mobile-choices.hpp"
+#include "mobile-cheats.hpp"
 #include <algorithm>
 #include <cstdio>
 
@@ -101,10 +102,72 @@ void UICache::show_mobile_hud() {
 			dl->AddRect(a, b, danger ? warn : IM_COL32(113, 189, 167, 190), 10*u, 0, 1.25f*u);
 		if (name && *name) centered(x,y,w,h,name,18,danger ? warn : active ? mint : ivory);
 	};
+	const bool cheats_enabled = host && host->cheats_enabled();
+	if (mobile_panel == bb::cheat_menu && !cheats_enabled) mobile_panel = 0;
+	if (mobile_panel == bb::cheat_menu) {
+		// The entire modal is a touch surface; game buttons and the map receive no taps.
+		bb::hud_rects(0,0,W,H,0,0,0,0);
+		dl->AddRectFilled({0,0}, {W,H}, canvas);
+		const float x = inset, y = 12*u, width = W-2*inset;
+		const float touch = std::max(58*u, 44*bb::touch_logical_scale());
+		const float gap = 9*u, status_h = 28*u;
+		const float heading_y = y, entry_y = y+touch+gap;
+		const float grid_y = entry_y+touch+gap+status_h;
+		const float pager_y = H-y-touch;
+		const float nav_w = std::max(touch, std::min(160*u,width*.28f));
+		centered(x, heading_y, width-nav_w-gap, touch, tr("Bảng mã cheat"), 25, gold);
+		button(bb::cheat_close, x+width-nav_w, heading_y, nav_w, touch, tr("Đóng"));
+		const auto layout = cheat_grid(width, pager_y-grid_y-gap, u, touch, gap);
+		const int per_page = layout.cols*layout.rows;
+		const int pages = (cheat_choice_count+per_page-1)/per_page;
+		cheat_page = std::clamp(cheat_page, 0, pages-1);
+		for (int j=0; j<per_page; ++j) {
+			const int i = cheat_page*per_page+j;
+			if (i>=cheat_choice_count) break;
+			const float bx = x+j%layout.cols*(layout.width+gap);
+			const float by = grid_y+j/layout.cols*(touch+gap);
+			const bool pressed = bb::touch_target(bb::cheat_choice_0+i, bx, by, layout.width, touch);
+			surface({bx,by}, {bx+layout.width,by+touch}, 10*u, pressed ? pressed_bg : card_bg);
+			centered(bx, by+3*u, layout.width, touch*.53f, tr(cheat_choices[i].label), 19, ivory);
+			centered(bx, by+touch*.5f, layout.width, touch*.4f, cheat_choices[i].code, 15, muted);
+		}
+		const auto page_text = std::to_string(cheat_page+1)+"/"+std::to_string(pages);
+		centered(x+nav_w, pager_y, width-2*nav_w, touch, page_text, 19, mint);
+		if (cheat_page>0) button(bb::cheat_prev, x, pager_y, nav_w, touch, tr("Trang trước"));
+		if (cheat_page+1<pages) button(bb::cheat_next, x+width-nav_w, pager_y, nav_w, touch, tr("Trang sau"));
+		const float input_w = width-nav_w-gap;
+		bb::touch_target(bb::cheat_focus, x, entry_y, input_w, touch);
+		button(bb::cheat_run, x+input_w+gap, entry_y, nav_w, touch, tr("Chạy mã"));
+		ImGui::SetNextWindowPos({x, entry_y});
+		ImGui::SetNextWindowSize({input_w, touch});
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0,0});
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {12*u, std::max(2.f, (touch-ImGui::GetFontSize())/2)});
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8*u);
+		ImGui::PushStyleColor(ImGuiCol_FrameBg, card_bg);
+		if (ImGui::Begin("##CheatInput", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+		                 ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings)) {
+			ImGui::SetNextItemWidth(input_w);
+			if (cheat_focus_requested) ImGui::SetKeyboardFocusHere();
+			cheat_focus_requested = false;
+			const bool enter = ImGui::InputTextWithHint("##code", tr("Nhập mã hoặc chọn bên dưới"), cheat_buf,
+								  sizeof(cheat_buf), ImGuiInputTextFlags_EnterReturnsTrue);
+			if (enter || cheat_run_requested) {
+				cheat_msg = host->apply_cheat(player_index(), cheat_buf);
+				cheat_buf[0] = '\0';
+			}
+			cheat_run_requested = false;
+		}
+		ImGui::End();
+		ImGui::PopStyleColor();
+		ImGui::PopStyleVar(3);
+		if (!cheat_msg.empty())
+			centered(x, entry_y+touch+gap, width, status_h, cheat_msg, 18, ivory);
+		return;
+	}
 	bool paused = e->client && !e->client->is_running();
 	const bool expanded = mobile_panel == bb::overview;
 	button(bb::build_menu, W-inset-490*u, 4*u, 88*u, 50*u, tr("Xây nhà"), mobile_panel == bb::build_menu);
-	if (host && !host->online()) button(bb::cheat_menu, W-inset-396*u, 4*u, 74*u, 50*u, "Cheat", mobile_panel == bb::cheat_menu);
+	if (cheats_enabled) button(bb::cheat_menu, W-inset-396*u, 4*u, 74*u, 50*u, "Cheat", mobile_panel == bb::cheat_menu);
 	button(bb::overview, W-inset-316*u, 4*u, 96*u, 50*u, expanded ? tr("Đóng") : tr("Bản đồ"), expanded);
 	if (!e->cv.gameover) button(bb::pause, W-inset-212*u, 4*u, 113*u, 50*u, paused ? tr("Tiếp tục") : tr("Tạm dừng"), paused);
 	button(bb::leave_menu, W-inset-91*u, 4*u, 91*u, 50*u, "Menu", mobile_panel == bb::leave_menu);
@@ -595,69 +658,7 @@ void UICache::show_mobile_hud() {
 		ImGui::PopStyleColor(4);
 		break;
 	}
-	case bb::cheat_menu: {
-		if (!host || host->online()) { mobile_panel = 0; break; }
-		info = tr("Nhập mã Cheat AoE 1 / Rise of Rome (chuyển Trang 1/2 xem đủ toàn bộ mã)");
-		centered(start,dock_y+88*u,4*cell-7*u,52*u,cheat_msg.empty() ? tr("Gõ hoặc bấm mã cheat — Lính cheat xuất hiện cạnh Nhà chính") : cheat_msg,16,gold);
-		bb::hud_rects(0,0,W,H,0,0,0,0);
-		float px = inset, py = top_h + 10*u, pw = W - 2*inset, ph = dock_y - 10*u - py;
-		dl->AddRectFilled(ImVec2(px,py), ImVec2(px+pw,py+ph), panel, 8*u);
-		dl->AddRect(ImVec2(px,py), ImVec2(px+pw,py+ph), edge, 8*u, 0, u);
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8*u);
-		ImGui::SetNextWindowPos(ImVec2(px + 12*u, py + 10*u));
-		ImGui::SetNextWindowSize(ImVec2(pw - 24*u, ph - 20*u));
-		ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0,0,0,0));
-		ImGui::PushStyleColor(ImGuiCol_Button, card_bg);
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, selected_bg);
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, pressed_bg);
-		ImGui::PushStyleColor(ImGuiCol_FrameBg, canvas);
-		if (ImGui::Begin("##CheatOverlay", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
-			auto exec_cheat = [&](const char *code) {
-				cheat_msg = host->apply_cheat(player_index(), code);
-				notify(cheat_msg.c_str(), true);
-			};
-			static int cheat_page = 0;
-			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(gold), tr("BẢNG MÃ CHEAT ĐẾ CHẾ 1 (AoE 1 / Rise of Rome)  ·  Trang %d/2"), cheat_page + 1);
-			ImGui::SameLine();
-			if (ImGui::Button(cheat_page == 0 ? "Trang 2 >>" : "<< Trang 1", ImVec2(120*u, 28*u))) cheat_page = 1 - cheat_page;
-			ImGui::SetNextItemWidth(std::max(180.0f, pw - 210*u));
-			bool enter = ImGui::InputText("##cheat_input", cheat_buf, sizeof(cheat_buf), ImGuiInputTextFlags_EnterReturnsTrue);
-			ImGui::SameLine();
-			if (ImGui::Button(tr("Chạy mã"), ImVec2(140*u, 36*u)) || enter) {
-				exec_cheat(cheat_buf);
-				cheat_buf[0] = '\0';
-			}
-			if (!cheat_msg.empty())
-				ImGui::TextColored(ImVec4(0.55f, 0.92f, 0.55f, 1.0f), "%s", cheat_msg.c_str());
-			ImGui::Spacing();
-			struct Chip { const char *code; const char *label; };
-			const Chip chips[] = {
-				{"pepperoni pizza", tr("+1000 Thực")}, {"woodstock", tr("+1000 Gỗ")}, {"coinage", tr("+1000 Vàng")},
-				{"quarry", tr("+1000 Đá")}, {"all res", tr("+10k Tất cả")}, {"reveal map", tr("Mở bản đồ")},
-				{"no fog", tr("Tắt sương mù")}, {"steroids", tr("Xây/Luyện 1s")}, {"full tech", tr("Lên Đời IV + Thần")},
-				{"bigdaddy", tr("Big Daddy (Đen)")}, {"big momma", tr("Big Momma (Trắng)")}, {"photon man", "Photon Man (Laser)"},
-				{"stormbilly", "Robot Stormbilly"}, {"e=mc2 trooper", tr("Pháo E=MC2")}, {"pow", "Baby POW"},
-				{"medusa", "Medusa"}, {"convert this!", tr("Phù thủy Sét")}, {"king arthur", "King Arthur"},
-				{"flying dutchman", tr("Thuyền ma")}, {"hoyohoyo", tr("Phù thủy 600HP")}, {"dark rain", tr("Cung R siêu cấp")},
-				{"icbm", tr("Pháo bẹt +100 tầm")}, {"jack be nimble", tr("Cẩu đá +150 công")}, {"upsidflintmobile", tr("Ngựa R siêu tốc")},
-				{"black rider", "Black Rider"}, {"grantlinkspence", tr("Thú cuồng nộ")}, {"gaia", tr("Thu phục thú")},
-				{"diediedie", tr("Diệt toàn bộ AI")}, {"home run", tr("Thắng ngay")}, {"resign", tr("Tự đầu hàng")},
-			};
-			constexpr size_t total_chips = sizeof(chips) / sizeof(chips[0]);
-			size_t begin_i = cheat_page == 0 ? 0 : 15;
-			size_t end_i = std::min(total_chips, begin_i + 15);
-			float cw = std::max(110.0f, (pw - 56*u) / 3.0f);
-			for (size_t i = begin_i; i < end_i; ++i) {
-				if ((i - begin_i) % 3 != 0) ImGui::SameLine();
-				std::string txt = std::string(chips[i].label) + " (" + chips[i].code + ")";
-				if (ImGui::Button(txt.c_str(), ImVec2(cw, 34*u))) exec_cheat(chips[i].code);
-			}
-		}
-		ImGui::End();
-		ImGui::PopStyleVar();
-		ImGui::PopStyleColor(5);
-		break;
-	}
+
 	default:
 		if (!own || e->cv.gameover) { shortcut(); break; }
 		key(4,0,bb::clear,tr("Bỏ chọn"));
