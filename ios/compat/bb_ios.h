@@ -60,8 +60,8 @@ enum Action {
 	idle = 1, home, army, clear, pause, quit, center_camera, train_worker, train_soldier,
 	house, barracks, wood, food, gold, stone, granary, storage, advance, equip,
 	box_workers, build_menu, gather_menu, overview, leave_menu, back, find_barracks, more_units, more_buildings, music_toggle,
-	market, farm, range, stable, temple, academy, siege, government, dock, tower, wall, extra_center, wonder, hunt, more_recruits, save_game,
-	recruit = 50, research_tech = 86, portrait = 100
+	market, farm, range, stable, temple, academy, siege, government, dock, tower, wall, extra_center, wonder, hunt, more_recruits, save_game, gate, more_techs,
+	recruit = 100, research_tech = 200, portrait = 400
 };
 int take_action();
 // Report whether an action could be carried out (7 is retried for a while).

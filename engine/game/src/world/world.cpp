@@ -1,5 +1,6 @@
 #include "../server.hpp"
 #include "pc_random_maps.hpp"
+#include "techtree.hpp"
 
 #include "../legacy/legacy.hpp"
 
@@ -104,6 +105,7 @@ void World::create_terrain() {
 	land_regions.clear();
 	ZoneScoped;
 	this->t.resize(scn.width, scn.height, scn.seed, scn.players.size(), scn.wrap, scn.type);
+	gate_owners.assign(size_t(t.w) * t.h, 0);
 	if (map_mode == 1 && t.random_map_pc(random_map, (unsigned)std::max(2, non_gaia_players()), pc_tiles))
 		printf("[map] PC random map %u (%s) %u x %u\n", random_map, pc_random_maps[random_map].title, t.w, t.h);
 	else if (!t.campaign_map(game_root, map_index, pc_tiles)) t.generate();
@@ -122,10 +124,20 @@ NetTerrainMod World::fetch_terrain(int x, int y, unsigned &w, unsigned &h) {
 	return tm;
 }
 
+void World::set_gate(int x, int y, unsigned pid) {
+	if (!t.w || !t.h || x < 0 || y < 0 || x >= int(t.w) || y >= int(t.h)) return;
+	if (gate_owners.size() != size_t(t.w) * t.h) gate_owners.assign(size_t(t.w) * t.h, 0);
+	gate_owners[size_t(y) * t.w + x] = pid;
+}
+
 bool WorldView::try_convert(Entity &e, Entity &aggressor) {
 	unsigned need = e.civ_tag == "Macedonian" ? 6 : 3;
 	if (e.stats.hp * 2 < e.stats.maxhp) need = std::max(1u, need - 1);
-	if (++e.convert_progress < need) return false;
+	if (++e.convert_progress < need) {
+		if (aggressor.has(Upgrade::astrology) && e.convert_progress < need) ++e.convert_progress;
+		if (aggressor.has(Upgrade::martyrdom) && e.convert_progress < need) ++e.convert_progress;
+		if (e.convert_progress < need) return false;
+	}
 	e.convert_progress = 0;
 
 	for (Player &p : w.players)
@@ -135,13 +147,16 @@ bool WorldView::try_convert(Entity &e, Entity &aggressor) {
 
 	e.playerid = player;
 	e.civ_tag = w.players.at(player).init.civilization();
+	if (e.type == EntityType::gate && e.is_alive() && !e.is_constructing())
+		w.set_gate(int(std::round(e.x)), int(std::round(e.y)), player);
 	w.players.at(player).new_entity(e);
 
 	return true;
 }
 
 bool WorldView::board_unit(Entity &unit, Entity &ship) {
-	if (ship.type != EntityType::transport_boat || ship.passengers.size() >= 5 || !unit.can_board(ship))
+	unsigned cap = ship.has(Upgrade::heavy_transport) ? 10u : 5u;
+	if (ship.type != EntityType::transport_boat || ship.passengers.size() >= cap || !unit.can_board(ship))
 		return false;
 	unit.state = EntityState::garrisoned;
 	unit.target_ref = invalid_ref;
@@ -154,6 +169,30 @@ bool WorldView::board_unit(Entity &unit, Entity &ship) {
 	return true;
 }
 
+bool WorldView::is_allied(unsigned pid_a, unsigned pid_b) const {
+	if (pid_a == pid_b) return true;
+	if (pid_a >= w.players.size() || pid_b >= w.players.size()) return false;
+	unsigned ta = w.players[pid_a].init.team, tb = w.players[pid_b].init.team;
+	return ta != 0 && ta == tb;
+}
+
+const Development *WorldView::player_dev(unsigned pid) const {
+	return pid < w.players.size() ? &w.players[pid].development : nullptr;
+}
+
+Entity *WorldView::find_trade_partner(const Entity &ship, IdPoolRef avoid) {
+	Entity *best = nullptr;
+	float best_d = -1.f;
+	for (auto &kv : w.entities) {
+		Entity &d = kv.second;
+		if (d.ref == avoid || d.type != EntityType::dock || !d.is_alive() || d.is_constructing()) continue;
+		if (!is_allied(ship.playerid, d.playerid)) continue;
+		float dist = std::hypot(d.x - ship.x, d.y - ship.y);
+		if (dist > best_d) { best_d = dist; best = &d; }
+	}
+	return best;
+}
+
 const std::string &WorldView::civ_name(unsigned player) const {
 	static const std::string empty;
 	return player < w.players.size() ? w.players[player].init.civilization() : empty;
@@ -161,6 +200,7 @@ const std::string &WorldView::civ_name(unsigned player) const {
 
 void WorldView::building_done(Entity &bld) {
 	w.dirty_entities.emplace(bld.ref);
+	if (bld.type == EntityType::gate) w.set_gate(int(std::round(bld.x)), int(std::round(bld.y)), bld.playerid);
 }
 
 Entity *WorldView::drop_site(const Entity &worker) {
@@ -245,7 +285,7 @@ void World::tick_entities() {
 			if (ent.cooldown) { --ent.cooldown; continue; }
 			Entity *enemy=nearest_enemy(ent, float(ent.attack_range()));
 			unsigned cd = enemy ? pc::tower.reload_ms*DEFAULT_TICKS_PER_SECOND/1000 : DEFAULT_TICKS_PER_SECOND/2;
-			if (enemy && ent.civ_tag == "Roman") cd = std::max(1u, cd * 3 / 4);
+			if (enemy && (ent.civ_tag == "Roman" || ent.has(Upgrade::ballista_tower))) cd = std::max(1u, cd * 3 / 4);
 			ent.cooldown = cd;
 			if (enemy) {
 				enemy->hit(wv,ent);
@@ -297,12 +337,16 @@ void World::tick_entities() {
 				if (building || (harvesting ? ent.gather_tick(t->type) : (combat || healing) ? !ent.cooldown : !more)) {
 					if (combat || healing) {
 						unsigned ms=entity_info.at((unsigned)ent.type).reload_ms;
-						if ((ent.type==EntityType::archer || ent.type==EntityType::horse_archer) && ent.civ_tag=="Assyrian")
+						if (ent.type==EntityType::ballista && ent.has(Upgrade::helepolis)) ms = 1500;
+						if ((ent.type==EntityType::archer || ent.type==EntityType::chariot_archer ||
+						     ent.type==EntityType::horse_archer || ent.type==EntityType::elephant_archer) && ent.civ_tag=="Assyrian")
 							ms = ms * 3 / 4;
 						else if (ent.type==EntityType::catapult && ent.civ_tag=="Sumerian")
 							ms = ms * 3 / 4;
-						else if (ent.type==EntityType::melee1 && ent.civ_tag=="Roman")
+						else if ((ent.type==EntityType::melee1 || ent.type==EntityType::swordsman) && ent.civ_tag=="Roman")
 							ms = ms * 4 / 5;
+						else if (ent.type==EntityType::priest && ent.has(Upgrade::fanaticism))
+							ms = ms * 2 / 3;
 						ent.cooldown=std::max(1u,ms*DEFAULT_TICKS_PER_SECOND/1000);
 					}
 					bool was_alive = t->is_alive();
@@ -383,6 +427,7 @@ void World::tick_entities() {
 		if (ent.is_building()) {
 			land_regions.clear();
 			t.add_building(ent.type,ent.x,ent.y,false);
+			if (ent.type == EntityType::gate) set_gate(int(std::round(ent.x)), int(std::round(ent.y)), 0);
 		}
 		players[ent.playerid].lost_entity(ref);
 	}
@@ -480,12 +525,15 @@ void World::update_fog() {
 		} else {
 			switch (e.type) {
 			case EntityType::ballista: r = 9; break;
-			case EntityType::scout: case EntityType::horse_archer: case EntityType::warship: r = 7; break;
-			case EntityType::fishing_boat: case EntityType::transport_boat: r = 6; break;
-			case EntityType::archer: case EntityType::cavalry: case EntityType::camel: r = 5; break;
+			case EntityType::scout: case EntityType::horse_archer: case EntityType::chariot: case EntityType::chariot_archer:
+			case EntityType::warship: case EntityType::fire_galley: r = 7; break;
+			case EntityType::fishing_boat: case EntityType::transport_boat: case EntityType::trade_boat: r = 6; break;
+			case EntityType::archer: case EntityType::cavalry: case EntityType::camel: case EntityType::slinger:
+			case EntityType::swordsman: case EntityType::elephant_archer: r = 5; break;
 			default: r = 4; break;
 			}
 		}
+		if (e.civ_tag == "Macedonian" && !e.is_building()) r += 2;
 		int cx = int(std::round(e.x)), cy = int(std::round(e.y));
 		int y0 = std::max(0, cy - r), y1 = std::min(int(t.h) - 1, cy + r);
 		int x0 = std::max(0, cx - r), x1 = std::min(int(t.w) - 1, cx + r);
@@ -494,6 +542,20 @@ void World::update_fog() {
 			for (int xx = x0; xx <= x1; ++xx) {
 				int dx = xx - cx, dy = yy - cy;
 				if (dx * dx + dy * dy <= r * r) fog[size_t(yy) * t.w + xx] = 2;
+			}
+		}
+	}
+	// Writing shares explored and active vision across allied teammates.
+	for (unsigned a = first_player_idx; a < players.size(); ++a) {
+		if (!players[a].init.team || !players[a].development.learned(Upgrade::writing)) continue;
+		for (unsigned b = first_player_idx; b < players.size(); ++b) {
+			if (a == b || players[b].init.team != players[a].init.team) continue;
+			auto &fa = player_fog[a];
+			auto &fb = player_fog[b];
+			for (size_t i = 0; i < fa.size(); ++i) {
+				uint8_t mval = std::max(fa[i], fb[i]);
+				fa[i] = mval;
+				fb[i] = mval;
 			}
 		}
 	}
@@ -764,6 +826,7 @@ void World::entity_kill(WorldEvent &ev) {
 		if (is_building(ent->type)) {
 			land_regions.clear();
 			t.add_building(ent->type,ent->x,ent->y,false);
+			if (ent->type == EntityType::gate) set_gate(int(std::round(ent->x)), int(std::round(ent->y)), 0);
 			spawn_particle(ParticleType::explode2, ent->x, ent->y);
 		}
 
@@ -776,6 +839,8 @@ void World::entity_kill(WorldEvent &ev) {
 void World::nuke_ref(IdPoolRef ref) {
 	ZoneScoped;
 	land_regions.clear();
+	if (auto *e = entities.try_get(ref); e && e->type == EntityType::gate)
+		set_gate(int(std::round(e->x)), int(std::round(e->y)), 0);
 	if (auto *e = entities.try_get(ref); e && is_resource(e->type) && !is_huntable(e->type) && e->type != EntityType::fish)
 		t.block_resource(e->x,e->y,false);
 	if (!entities.try_invalidate(ref))
@@ -824,7 +889,8 @@ void World::entity_task(WorldEvent &ev) {
 			auto u=Upgrade(task.info_value);
 			auto &owner=players.at(ent->playerid);
 			auto &dev=owner.development;
-			if (lab_for(u)!=ent->type || !dev.can_learn(u) || !owner.res.can_afford(dev.price(u))) break;
+			if (lab_for(u)!=ent->type || !civ_allows_upgrade(owner.init.civilization(), u) ||
+			    !dev.can_learn(u) || !owner.res.can_afford(dev.price(u))) break;
 			owner.res-=dev.price(u);
 			resources_out.emplace(ent->playerid);
 			dev.project=u;
@@ -1042,21 +1108,24 @@ static void apply_civ_bonuses(Entity &e, const std::string &civ) {
 	e.civ_tag = civ;
 	if (civ == "Sumerian" && is_worker(e.type)) {
 		e.stats.maxhp = e.stats.hp = 40;
-	} else if (civ == "Babylonian" && (e.type == EntityType::wall || e.type == EntityType::tower)) {
+	} else if (civ == "Egyptian" && (e.type == EntityType::chariot || e.type == EntityType::chariot_archer)) {
+		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 133 / 100;
+	} else if (civ == "Babylonian" && (e.type == EntityType::wall || e.type == EntityType::gate || e.type == EntityType::tower)) {
 		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 150 / 100;
-	} else if (civ == "Shang" && e.type == EntityType::wall) {
+	} else if (civ == "Shang" && (e.type == EntityType::wall || e.type == EntityType::gate)) {
 		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 150 / 100;
 	} else if (civ == "Hittite") {
-		if (e.type == EntityType::archer || e.type == EntityType::horse_archer) {
+		if (e.type == EntityType::archer || e.type == EntityType::horse_archer ||
+		    e.type == EntityType::chariot_archer || e.type == EntityType::elephant_archer) {
 			++e.stats.attack; ++e.stats.attack_bld;
 		} else if (e.type == EntityType::catapult || e.type == EntityType::ballista) {
 			e.stats.maxhp = e.stats.hp = e.stats.maxhp * 150 / 100;
 		}
-	} else if (civ == "Choson" && (e.type == EntityType::melee1 || e.type == EntityType::hoplite)) {
+	} else if (civ == "Choson" && (e.type == EntityType::melee1 || e.type == EntityType::swordsman || e.type == EntityType::hoplite)) {
 		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 120 / 100;
-	} else if ((civ == "Minoan" || civ == "Yamato") && e.type == EntityType::warship) {
+	} else if ((civ == "Minoan" || civ == "Yamato") && (e.type == EntityType::warship || e.type == EntityType::fire_galley)) {
 		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 125 / 100;
-	} else if (civ == "Carthaginian" && (e.type == EntityType::camel || e.type == EntityType::war_elephant)) {
+	} else if (civ == "Carthaginian" && (e.type == EntityType::camel || e.type == EntityType::war_elephant || e.type == EntityType::elephant_archer || e.type == EntityType::fire_galley)) {
 		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 125 / 100;
 	} else if (civ == "Palmyran" && e.type == EntityType::camel) {
 		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 115 / 100;
@@ -1074,6 +1143,7 @@ void World::add_building(EntityType t, unsigned player, int x, int y) {
 
 	auto p = entities.emplace(t, player, x, y);
 	assert(p.second);
+	if (t == EntityType::gate) set_gate(x, y, player);
 	apply_civ_bonuses(p.first->second, players.at(player).init.civilization());
 
 	players.at(player).new_entity(p.first->second);
@@ -1130,25 +1200,27 @@ bool World::can_place(EntityType type, int x, int y) {
 }
 
 unsigned World::population(unsigned player, unsigned *cap) {
-	unsigned pop = 0, room = 0;
+	unsigned halves = 0, room = 0;
+	bool logistics = player < players.size() && players[player].development.learned(Upgrade::logistics);
 
 	for (auto &kv : entities) {
 		const Entity &e = kv.second;
-		if (e.playerid != player || !e.is_alive() || is_resource(e.type) || e.type == EntityType::bird1)
+		if (e.playerid != player || !e.is_alive() || is_resource(e.type) || e.type == EntityType::bird1 || is_objective(e.type))
 			continue;
 
 		if (e.is_building()) {
 			if (!e.is_constructing())
 				room += e.bld_info().pop;
 		} else {
-			++pop;
+			bool half = logistics && (producer_for(e.type) == EntityType::barracks || producer_for(e.type) == EntityType::range);
+			halves += half ? 1u : 2u;
 		}
 	}
 
 	if (cap)
 		*cap = std::min(room, scn.popcap);
 
-	return pop;
+	return (halves + 1u) / 2u;
 }
 
 ProductionStatus World::production(IdPoolRef building) {
@@ -1164,7 +1236,7 @@ bool World::queue_unit(Entity &building, EntityType type) {
 	if ((unsigned)type >= entity_info.size() || !building.task_train_unit(type))
 		return false;
 	Player &owner = players.at(building.playerid);
-	if (owner.development.age<unlock_age(type)) return false;
+	if (owner.development.age<unlock_age(type) || !civ_allows_unit(owner.init.civilization(), type)) return false;
 	Resources cost = owner.init.cost(type);
 	TrainQueue &q = train_queues[building.ref];
 	if (q.units.size() >= 5 || !owner.res.can_afford(cost))
@@ -1234,7 +1306,7 @@ void World::task_build(Entity &worker, IdPoolRef src, EntityType type, int x, in
 	}
 
 	Player &p = players.at(worker.playerid);
-	if (!p.development.permits(type) || p.development.age<unlock_age(type)) return;
+	if (!p.development.permits(type) || p.development.age<unlock_age(type) || !civ_allows_unit(p.init.civilization(), type)) return;
 	EntityType need=prerequisite(type);
 	if (need!=EntityType::max && std::none_of(entities.begin(),entities.end(),[&](const auto &kv){
 		const auto &e=kv.second;
@@ -1328,6 +1400,7 @@ void World::create_entities() {
 	entities.clear();
 	train_queues.clear();
 	strategy_ticks = 0;
+	gate_owners.assign(size_t(t.w) * t.h, 0);
 
 	/*
 	strategy:

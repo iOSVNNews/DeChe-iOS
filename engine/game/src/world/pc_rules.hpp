@@ -37,6 +37,14 @@ inline constexpr Rule camel{125, 0, 70, 60, 0, 30, 57, 5, 6, 0, 1500, 2.00f};
 inline constexpr Rule war_elephant{600, 0, 170, 40, 0, 50, 12, 5, 15, 0, 1500, 0.90f};
 inline constexpr Rule ballista{55, 100, 0, 80, 0, 40, 9, 5, 40, 9, 3000, 0.80f};
 inline constexpr Rule transport_boat{150, 150, 0, 0, 0, 75, 21, 5, 0, 0, 0, 1.40f};
+inline constexpr Rule slinger{25, 0, 40, 0, 10, 24, 56, 5, 2, 4, 1500, 1.20f};
+inline constexpr Rule swordsman{60, 0, 35, 15, 0, 26, 4, 5, 7, 0, 1500, 1.20f};
+inline constexpr Rule chariot_archer{70, 70, 40, 0, 0, 40, 28, 5, 4, 7, 1500, 2.00f};
+inline constexpr Rule elephant_archer{600, 0, 180, 60, 0, 50, 47, 5, 5, 7, 1500, 0.90f};
+inline constexpr Rule chariot{100, 60, 40, 0, 0, 40, 10, 5, 7, 0, 1500, 2.00f};
+inline constexpr Rule fire_galley{200, 115, 0, 40, 0, 45, 60, 5, 24, 1, 1000, 2.00f};
+inline constexpr Rule trade_boat{200, 100, 0, 0, 0, 50, 19, 5, 0, 0, 0, 2.00f};
+inline constexpr Rule gate{200, 0, 0, 0, 15, 12, 42, 1, 0, 0, 0, 0.00f};
 inline constexpr unsigned farm_food = 250;
 
 inline constexpr float worker_speed = 1.10f;
@@ -53,18 +61,77 @@ inline constexpr Age ages[] = {
 };
 struct Tech { unsigned id, age, seconds, icon; int wood, food, gold, stone; };
 inline constexpr Tech techs[] = {
-    {11, 2, 10, 29, 0, 50, 0, 0}, // Stone Wall
-    {16, 2, 10, 34, 0, 50, 0, 0}, // Watch Tower
-    {81, 2, 40, 90, 50, 200, 0, 0}, // Domestication
-    {31, 3, 75, 32, 75, 250, 0, 0}, // Plow
-    {80, 4, 100, 91, 100, 300, 0, 0}, // Irrigation
-    {107, 2, 60, 76, 75, 120, 0, 0}, // Wood Working
-    {108, 2, 50, 74, 100, 120, 0, 0}, // Gold Mining
-    {109, 2, 30, 17, 0, 100, 0, 50}, // Stone Mining
-    {28, 3, 75, 14, 75, 175, 0, 0}, // Wheel
-    {34, 3, 70, 3, 0, 175, 120, 0}, // Nobility
-    {35, 4, 70, 5, 100, 200, 0, 0}, // Engineering
-    {112, 3, 50, 75, 175, 150, 0, 0}, // Architecture
+    {11,  2,  10,  29,    0,   50,    0,   0}, // 0  Stone Wall
+    {16,  2,  10,  34,    0,   50,    0,   0}, // 1  Watch Tower
+    {81,  2,  40,  90,   50,  200,    0,   0}, // 2  Domestication
+    {31,  3,  75,  32,   75,  250,    0,   0}, // 3  Plow
+    {80,  4, 100,  91,  100,  300,    0,   0}, // 4  Irrigation
+    {107, 2,  60,  76,   75,  120,    0,   0}, // 5  Wood Working
+    {108, 2,  50,  74,  100,  120,    0,   0}, // 6  Gold Mining
+    {109, 2,  30,  17,    0,  100,    0,  50}, // 7  Stone Mining
+    {28,  3,  75,  14,   75,  175,    0,   0}, // 8  Wheel
+    {34,  3,  70,   3,    0,  175,  120,   0}, // 9  Nobility
+    {35,  4,  70,   5,  100,  200,    0,   0}, // 10 Engineering
+    {112, 3,  50,  75,  175,  150,    0,   0}, // 11 Architecture
+    {13,  3,  60,  31,    0,  180,    0, 100}, // 12 Medium Wall
+    {14,  4,  75,  35,    0,  300,    0, 175}, // 13 Fortifications
+    {12,  3,  30,  49,    0,  120,    0,  50}, // 14 Sentry Tower
+    {15,  4,  75,  77,    0,  300,    0, 100}, // 15 Guard Tower
+    {2,   4, 150,  89,    0, 1800,    0, 750}, // 16 Ballista Tower
+    {32,  3,  80,  72,  150,  170,    0,   0}, // 17 Artisanship
+    {110, 4, 100,  73,  200,  240,    0,   0}, // 18 Craftsmanship
+    {30,  4,  60,  16,    0,  200,  100,   0}, // 19 Coinage
+    {111, 4,  60,  60,    0,  190,    0, 100}, // 20 Siege Craft
+    {114, 3,  60,   4,    0,  200,   75,   0}, // 21 Writing
+    {121, 3,  60,  96,    0,  180,  100,   0}, // 22 Logistics
+    {113, 4,  60,  71,    0,  175,  150,   0}, // 23 Aristocracy
+    {106, 4,  60,  53,    0,  200,   50,   0}, // 24 Ballistics
+    {37,  4, 100,   9,    0,  250,  200,   0}, // 25 Alchemy
+    {63,  2,  40,  45,    0,  100,    0,   0}, // 26 Axeman
+    {65,  3,  80,  47,    0,  140,   50,   0}, // 27 Broad Sword
+    {66,  4,  90,  48,    0,  160,   50,   0}, // 28 Long Sword
+    {77,  4, 150,  80,    0, 1400,  600,   0}, // 29 Legion
+    {56,  3,  60,  51,   80,  140,    0,   0}, // 30 Improved Bow
+    {57,  3, 100,  52,  100,  180,    0,   0}, // 31 Composite Bow
+    {38,  4, 150,  79,    0, 1750,  800,   0}, // 32 Heavy Horse Archer
+    {126, 4, 150, 100, 1200,    0,  800,   0}, // 33 Scythe Chariot
+    {71,  4,  90,  57,    0,  350,  125,   0}, // 34 Heavy Cavalry
+    {78,  4, 150,  85,    0, 2000,  850,   0}, // 35 Cataphract
+    {125, 4, 150,  99,    0, 1000, 1200,   0}, // 36 Armored Elephant
+    {73,  4,  90,  61,    0,  300,  100,   0}, // 37 Phalanx
+    {79,  4, 150,  81,    0, 1800,  700,   0}, // 38 Centurion
+    {54,  4, 100,  59,  250,  300,    0,   0}, // 39 Heavy Catapult
+    {27,  4, 150,  84, 1000, 1500,    0,   0}, // 40 Helepolis
+    {4,   3,  30,  20,  100,   50,    0,   0}, // 41 Fishing Ship
+    {5,   3,  75,  24,   75,  150,    0,   0}, // 42 War Galley
+    {7,   4, 100,  26,  100,  250,    0,   0}, // 43 Trireme
+    {25,  4, 180,  83,  900, 2000,    0,   0}, // 44 Juggernaught
+    {8,   4,  75,  25,  125,  150,    0,   0}, // 45 Heavy Transport
+    {6,   3,  60,  23,   75,  200,    0,   0}, // 46 Merchant Ship
+    {46,  2,  40,  69,    0,  100,    0,   0}, // 47 Tool Working
+    {51,  3,  75,  33,    0,  200,  120,   0}, // 48 Metal Working
+    {52,  4, 100,  36,    0,  300,  180,   0}, // 49 Metallurgy
+    {40,  2,  30,  37,    0,   75,    0,   0}, // 50 Leather Armor Inf
+    {43,  3,  60,  40,    0,  100,   50,   0}, // 51 Scale Armor Inf
+    {48,  4,  75,  43,    0,  125,  100,   0}, // 52 Chain Mail Inf
+    {41,  2,  30,  38,    0,  100,    0,   0}, // 53 Leather Armor Arch
+    {44,  3,  60,  41,    0,  125,   50,   0}, // 54 Scale Armor Arch
+    {49,  4,  75,  44,    0,  150,  100,   0}, // 55 Chain Mail Arch
+    {42,  2,  30,  39,    0,  125,    0,   0}, // 56 Leather Armor Cav
+    {45,  3,  60,  42,    0,  150,   50,   0}, // 57 Scale Armor Cav
+    {50,  4,  75,  28,    0,  175,  100,   0}, // 58 Chain Mail Cav
+    {47,  3,  50,  19,    0,  150,  180,   0}, // 59 Bronze Shield
+    {117, 4,  75,  58,    0,  200,  320,   0}, // 60 Iron Shield
+    {122, 4, 100,  98,    0,  250,  400,   0}, // 61 Tower Shield
+    {22,  3,  50,  62,    0,    0,  150,   0}, // 62 Astrology
+    {21,  3,  50,  15,    0,    0,  120,   0}, // 63 Mysticism
+    {24,  3,  50,  64,    0,    0,  120,   0}, // 64 Polytheism
+    {18,  4,  75,  10,    0,    0,  275,   0}, // 65 Afterlife
+    {19,  4,  75,  63,    0,    0,  350,   0}, // 66 Monotheism
+    {20,  4,  60,   8,    0,    0,  150,   0}, // 67 Fanaticism
+    {119, 4,  50,  97,    0,    0,  150,   0}, // 68 Medicine
+    {23,  4,  60,  13,    0,    0,  120,   0}, // 69 Jihad
+    {120, 4, 100,  95,    0,    0,  600,   0}, // 70 Martyrdom
 };
 
 inline unsigned architecture(const std::string &name) {

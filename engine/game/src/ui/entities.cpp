@@ -9,6 +9,49 @@ namespace aoe {
 
 namespace ui {
 
+static io::DrsId unit_slp(const Entity &ent, EntityState state, const EntityImgInfo &info) {
+	using ET = EntityType;
+	using ST = EntityState;
+	using U = Upgrade;
+	auto pick = [&](unsigned die, unsigned atk, unsigned mov, unsigned alv) -> io::DrsId {
+		if (state == ST::dying) return (io::DrsId)die;
+		if (state == ST::attack) return (io::DrsId)atk;
+		if (state == ST::moving || state == ST::attack_follow) return (io::DrsId)mov;
+		return (io::DrsId)alv;
+	};
+	if (state != ST::dying && state != ST::decaying) {
+		if (ent.type == ET::melee1 && ent.has(U::axeman)) return pick(311, 205, 654, 415);
+		if (ent.type == ET::swordsman) {
+			if (ent.has(U::long_sword) || ent.has(U::legion)) return pick(333, 219, 677, 436);
+			if (ent.has(U::broad_sword)) return pick(334, 220, 678, 437);
+		}
+		if (ent.type == ET::archer) {
+			if (ent.has(U::composite_bow)) return pick(337, 223, 681, 439);
+			if (ent.has(U::improved_bow)) return pick(309, 204, 653, 414);
+		}
+		if (ent.type == ET::cavalry && ent.has(U::heavy_cavalry)) return pick(319, 210, 662, 423);
+		if (ent.type == ET::chariot && ent.has(U::scythe_chariot)) return pick(771, 764, 794, 781);
+		if (ent.type == ET::war_elephant && ent.has(U::armored_elephant)) return pick(768, 760, 789, 776);
+		if (ent.type == ET::hoplite && ent.has(U::phalanx)) return pick(335, 221, 679, 438);
+		if (ent.type == ET::catapult && ent.has(U::heavy_catapult)) return pick(316, 208, 659, 420);
+		if (ent.type == ET::fishing_boat && ent.has(U::fishing_ship)) return (io::DrsId)(state == ST::dying ? 262 : 474);
+		if (ent.type == ET::transport_boat && ent.has(U::heavy_transport)) return (io::DrsId)(state == ST::dying ? 262 : 648);
+		if (ent.type == ET::trade_boat && ent.has(U::merchant_ship)) return (io::DrsId)(state == ST::dying ? 262 : 640);
+		if (ent.type == ET::warship) {
+			if (ent.has(U::trireme) || ent.has(U::juggernaught)) return (io::DrsId)(state == ST::dying ? 262 : 693);
+			if (ent.has(U::war_galley)) return (io::DrsId)(state == ST::dying ? 262 : 691);
+		}
+	}
+	switch (state) {
+	case ST::dying: return info.slp_die;
+	case ST::decaying: return info.slp_decay;
+	case ST::attack: return info.slp_attack;
+	case ST::attack_follow: return info.slp_attack_follow;
+	case ST::moving: return info.slp_moving;
+	default: return info.slp_alive;
+	}
+}
+
 void UICache::load_entities() {
 	ZoneScoped;
 	
@@ -44,6 +87,17 @@ void UICache::load_entities() {
 			entities_deceased.emplace_back(ent.ref, tcp.ref, x0, y0, tcp.bnds.w, tcp.bnds.h, tcp.s0, tcp.t0, tcp.s1, tcp.t1, tpos.y + 0.1f, ent.xflip);
 		} else if (ent.state != EntityState::decaying) {
 			continue;
+		} else if (is_objective(ent.type)) {
+			float x = ent.x, y = ent.y;
+			uint8_t h = e->gv.t.h_at((int)x, (int)y);
+			ImVec2 tpos(e->tilepos(x + 1, y, left, top, h));
+			io::DrsId gif = (io::DrsId)(ent.type == EntityType::artifact ? 244 : 248);
+			if (a.has_animation(gif)) {
+				const ImageSet &s_tc = a.anim_at(gif);
+				const gfx::ImageRef &tc = a.at(s_tc.try_at(ent.playerid, 0));
+				entities.emplace_back(ent.ref, tc.ref, tpos.x - tc.hotspot_x, tpos.y - tc.hotspot_y,
+					tc.bnds.w, tc.bnds.h, tc.s0, tc.t0, tc.s1, tc.t1, tpos.y, false);
+			}
 		} else if (is_resource(ent.type)) {
 			// resources cannot decay
 			assert("decaying resource" == NULL);
@@ -117,8 +171,16 @@ void UICache::load_entities() {
 			}
 
 			const auto style = styles[ent.playerid % MAX_PLAYERS];
-			const auto &model = pc::buildings[style.architecture][style.era][(unsigned)ent.type];
+			unsigned bidx = unsigned(ent.type) < 17u ? unsigned(ent.type) : unsigned(EntityType::wall);
+			const auto &model = pc::buildings[style.architecture][style.era][bidx];
 			auto base = (io::DrsId)model.base, color = (io::DrsId)model.color;
+			if (ent.type == EntityType::wall || ent.type == EntityType::gate) {
+				if (ent.has(Upgrade::fortified_wall)) { base = (io::DrsId)23; color = (io::DrsId)42; }
+				else if (ent.has(Upgrade::med_wall)) { base = (io::DrsId)25; color = (io::DrsId)44; }
+			} else if (ent.type == EntityType::tower) {
+				if (ent.has(Upgrade::guard_tower) || ent.has(Upgrade::ballista_tower)) { base = (io::DrsId)31; color = (io::DrsId)50; }
+				else if (ent.has(Upgrade::sentry_tower)) { base = (io::DrsId)593; color = (io::DrsId)236; }
+			}
 			if (!a.has_animation(base)) { base = info.slp_base; color = info.slp_player; }
 			if (!a.has_animation(color)) color = base;
 			if (color != base) {
@@ -159,6 +221,17 @@ void UICache::load_entities() {
 				y0 = tpos.y - fimg.hotspot_y;
 
 				entities.emplace_back(ent.ref, fimg.ref, x0, y0, fimg.bnds.w, fimg.bnds.h, fimg.s0, fimg.t0, fimg.s1, fimg.t1, tpos.y + 0.2f, false);
+			}
+		} else if (is_objective(ent.type)) {
+			float x = ent.x, y = ent.y;
+			uint8_t h = e->gv.t.h_at((int)x, (int)y);
+			ImVec2 tpos(e->tilepos(x + 1, y, left, top, h));
+			io::DrsId gif = (io::DrsId)(ent.type == EntityType::artifact ? 244 : 248);
+			if (a.has_animation(gif)) {
+				const ImageSet &s_tc = a.anim_at(gif);
+				const gfx::ImageRef &tc = a.at(s_tc.try_at(ent.playerid, 0));
+				entities.emplace_back(ent.ref, tc.ref, tpos.x - tc.hotspot_x, tpos.y - tc.hotspot_y,
+					tc.bnds.w, tc.bnds.h, tc.s0, tc.t0, tc.s1, tc.t1, tpos.y, false);
 			}
 		} else if (is_resource(ent.type)) {
 			float x = ent.x, y = ent.y;
@@ -258,25 +331,17 @@ void UICache::load_entities() {
 			io::DrsId gif = io::DrsId::gif_bird1;
 			const EntityImgInfo &info = ent.img_info();
 
-			switch (ent.state) {
-			case EntityState::dying:         gif = info.slp_die;           break;
-			case EntityState::decaying:      gif = info.slp_decay;         break;
-			case EntityState::attack:
-				gif = info.slp_attack;
-				if (ent.type == EntityType::hunter) {
-					for (const Entity &other : e->gv.entities) {
-						if (other.is_alive() && is_carcass(other.type) &&
-						    std::hypot(other.x - ent.x, other.y - ent.y) <= 1.7f) {
-							gif = (io::DrsId)626;
-							break;
-						}
+			gif = unit_slp(ent, ent.state, info);
+			if (ent.state == EntityState::attack && ent.type == EntityType::hunter) {
+				for (const Entity &other : e->gv.entities) {
+					if (other.is_alive() && is_carcass(other.type) &&
+					    std::hypot(other.x - ent.x, other.y - ent.y) <= 1.7f) {
+						gif = (io::DrsId)626;
+						break;
 					}
 				}
-				break;
-			case EntityState::attack_follow: gif = info.slp_attack_follow; break;
-			case EntityState::moving:        gif = info.slp_moving;        break;
-			default:                         gif = info.slp_alive;         break;
 			}
+			if (!a.has_animation(gif)) gif = info.slp_alive;
 
 			const ImageSet &s_tc = a.anim_at(gif);
 			IdPoolRef imgref = s_tc.try_at(ent.playerid, ent.subimage);

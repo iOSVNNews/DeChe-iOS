@@ -1,6 +1,7 @@
 #include "../server.hpp"
 #include "pc_maps.hpp"
 #include "pc_random_maps.hpp"
+#include "techtree.hpp"
 
 #include <cmath>
 #include <limits>
@@ -14,7 +15,7 @@ Entity *World::nearest_enemy(const Entity &unit, float radius) {
 	for (auto &kv : entities) {
 		Entity &other = kv.second;
 		if (!other.is_alive() || other.is_garrisoned() || other.playerid == Player::gaia || other.playerid == unit.playerid ||
-		    other.type == EntityType::bird1 || is_resource(other.type)) continue;
+		    other.type == EntityType::bird1 || is_resource(other.type) || is_objective(other.type)) continue;
 		if (team && team == players.at(other.playerid).init.team) continue;
 		float dx = other.x - unit.x, dy = other.y - unit.y;
 		float distance = dx * dx + dy * dy;
@@ -138,7 +139,7 @@ void World::tick_strategy() {
 		}
 		if (dev.seconds && --dev.seconds == 0) {
 			if (dev.project!=Upgrade::count) {
-				dev.completed|=1u<<unsigned(dev.project);
+				dev.completed.set(dev.project);
 				for (auto &kv : entities) {
 					auto &unit=kv.second;
 					if (unit.playerid!=pid || !unit.is_alive()) continue;
@@ -177,7 +178,7 @@ void World::tick_strategy() {
 			else if (builder && storage && (dev.age>=2 || !buildings.count(EntityType::granary)) && player.res.wood>=120) {
 				using E=EntityType;
 				auto plan=[&](E type) {
-					if (buildings.count(type) || dev.age<unlock_age(type)) return false;
+					if (buildings.count(type) || dev.age<unlock_age(type) || !civ_allows_unit(player.init.civilization(), type)) return false;
 					auto need=prerequisite(type);
 					if (need!=E::max && (!buildings.count(need) || buildings[need]->is_constructing())) return false;
 					return ai_build(*builder,type,int(center->x),int(center->y));

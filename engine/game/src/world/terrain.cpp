@@ -40,6 +40,7 @@ uint8_t Terrain::h_at(unsigned x, unsigned y) {
 
 void Terrain::add_building(EntityType t, unsigned x, unsigned y, bool occupied) {
 	assert(is_building(t));
+	if (t == EntityType::gate) return;
 	unsigned size = (unsigned)entity_info.at((unsigned)t).size;
 	unsigned x0 = x - size/2, y0 = y - size/2;
 	assert(x0 + size <= w && y0 + size <= h);

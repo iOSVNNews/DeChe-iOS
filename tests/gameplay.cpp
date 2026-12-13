@@ -1,5 +1,6 @@
 #include "../engine/game/src/engine.hpp"
 #include "../engine/game/src/world/pc_random_maps.hpp"
+#include "../engine/game/src/world/techtree.hpp"
 #include "bb_ios.h"
 
 #define MINIZ_HEADER_FILE_ONLY
@@ -398,6 +399,37 @@ public:
 		        loaded.t.w == fow.t.w && loaded.player_fog[1] == fow.player_fog[1],
 		        "Loaded game preserves resources, entities, terrain and fog");
 		loaded.tick();
+
+		// Unit upgrades, civ tech locks, gate passability, trade boat, slinger bonus, and Writing.
+		require(!civ_allows_unit("Persian", ET::wall) && !civ_allows_upgrade("Persian", Upgrade::wall), "Persian cannot build or research walls");
+		require(civ_allows_unit("Egyptian", ET::chariot) && !civ_allows_unit("Greek", ET::chariot), "Egyptian allows Chariots while Greek does not");
+		World upg;
+		TestServer upgServer;
+		setup(upg, upgServer);
+		upg.scn.players[1].team = 1;
+		upg.scn.players[2].team = 2;
+		upg.create_terrain();
+		upg.create_players();
+		upg.add_building(ET::town_center, 1, 12, 12);
+		upg.add_building(ET::barracks, 1, 16, 12);
+		upg.add_building(ET::storage_pit, 1, 16, 16);
+		upg.add_building(ET::gate, 1, 20, 12);
+		upg.add_unit(ET::melee1, 1, 18, 12);
+		upg.add_unit(ET::melee1, 2, 22, 12);
+		upg.add_unit(ET::slinger, 1, 18, 16);
+		upg.add_unit(ET::archer, 2, 20, 16);
+		auto &u1 = find(upg, ET::melee1, 1);
+		auto &e2 = find(upg, ET::melee1, 2);
+		TechMask tm; tm.set(Upgrade::axeman); tm.set(Upgrade::inf_armor1); tm.set(Upgrade::tool_working);
+		u1.apply_upgrades(tm);
+		require(u1.stats.maxhp == 50 && u1.stats.attack == 7 && u1.melee_armor() == 2, "Axeman + Tool Working + Infantry Armor");
+		WorldView uwv(upg);
+		require(e2.hit(uwv, find(upg, ET::slinger, 1)), "Slinger hits enemy");
+		auto &arc2 = find(upg, ET::archer, 2);
+		unsigned arc_before = arc2.stats.hp;
+		arc2.hit(uwv, find(upg, ET::slinger, 1));
+		require(arc2.stats.hp == arc_before - (pc::slinger.attack + 2), "Slinger deals +2 bonus vs archer");
+		require(uwv.walkable(20, 12, false, 1) && !uwv.walkable(20, 12, false, 2), "Gate passes friendly units and blocks enemies");
 
 		World large;
 		TestServer largeServer;

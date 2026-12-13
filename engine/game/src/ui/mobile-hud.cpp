@@ -207,7 +207,8 @@ void UICache::show_mobile_hud() {
 	const auto &models = pc::buildings[pc::architecture(p.init.civilization())][std::min(3u,dev.age-1)];
 	auto portrait = [&](ET type, float x, float y, float w, float h, unsigned owner) {
 		const auto &sheet = e->assets->anim_at(is_building(type) ? aoe::io::DrsId::gif_building_icons : aoe::io::DrsId::gif_unit_icons);
-		const auto &img = e->assets->at(sheet.try_at(owner, is_building(type) ? models[(unsigned)type].icon : entity_info.at((unsigned)type).icon));
+		unsigned bidx = type == ET::gate ? unsigned(ET::wall) : unsigned(type);
+		const auto &img = e->assets->at(sheet.try_at(owner, is_building(type) ? models[bidx].icon : entity_info.at((unsigned)type).icon));
 		float scale = std::min(w/img.bnds.w,h/img.bnds.h);
 		float px=x+(w-img.bnds.w*scale)/2, py=y+(h-img.bnds.h*scale)/2;
 		image(img,px,py,scale);
@@ -252,9 +253,9 @@ void UICache::show_mobile_hud() {
 		for (int i=0; i<4; ++i) {
 			if (build_page*4+i>=choice_count) break;
 			const auto &choice = building_choices[build_page*4+i];
-			auto need=build_requirement(choice.type,dev,player_index(),e->gv.entities);
+			auto need=build_requirement(choice.type,dev,player_index(),e->gv.entities,p.init.civilization());
 			auto cost=p.init.cost(choice.type);
-			const auto &data = models[(unsigned)choice.type];
+			const auto &data = models[choice.type == ET::gate ? unsigned(ET::wall) : unsigned(choice.type)];
 			const auto &icon = e->assets->at(icons.try_at(player_index(), data.icon));
 			float px,py;
 			if (bb::building_preview(px,py) == choice.action) {
@@ -312,90 +313,261 @@ void UICache::show_mobile_hud() {
 		break;
 	default:
 		if (!own || e->cv.gameover) { shortcut(); break; }
-		if (ent->type!=ET::market || ent->is_constructing()) key(4,0,bb::clear,"Bỏ chọn");
+		key(4,0,bb::clear,"Bỏ chọn");
 		if (is_building(ent->type)) {
 			const bool town = ent->type == ET::town_center;
+			const auto &civ = p.init.civilization();
 			std::vector<ET> recruits;
-			for (int j=int(ET::villager);j<=int(ET::transport_boat);++j)
+			for (int j=int(ET::villager);j<=int(ET::trade_boat);++j)
 				if (producer_for(ET(j))==ent->type) recruits.push_back(ET(j));
 			const bool producer = !recruits.empty();
-			if (ent->type!=ET::market || ent->is_constructing()) {
-				if (recruits.size() > 2 && !ent->is_constructing()) key(4,1,bb::more_recruits,"Quân khác",true);
-				else key(4,1,bb::idle,"Dân rảnh");
+
+			auto tech_name = [](Upgrade upg) -> const char* {
+				using U = Upgrade;
+				switch (upg) {
+				case U::wall: return "Tường đá";
+				case U::med_wall: return "Tường vừa";
+				case U::fortified_wall: return "Tường kiên cố";
+				case U::tower: return "Chòi canh";
+				case U::sentry_tower: return "Chòi lính";
+				case U::guard_tower: return "Chòi phòng";
+				case U::ballista_tower: return "Chòi bắn đá";
+				case U::domestication: return "Thuần hóa";
+				case U::plow: return "Cày ruộng";
+				case U::irrigation: return "Thủy lợi";
+				case U::wood: return "Chặt gỗ";
+				case U::artisanship: return "Thủ công";
+				case U::craftsmanship: return "Tinh xảo";
+				case U::gold: return "Đào vàng";
+				case U::coinage: return "Đúc tiền";
+				case U::stone: return "Đào đá";
+				case U::siege_craft: return "Kỹ xảo đá";
+				case U::wheel: return "Bánh xe";
+				case U::nobility: return "Quý tộc";
+				case U::engineering: return "Kỹ thuật";
+				case U::architecture: return "Kiến trúc";
+				case U::writing: return "Chữ viết";
+				case U::logistics: return "Hậu cần";
+				case U::aristocracy: return "Quân chủ";
+				case U::ballistics: return "Đạn đạo";
+				case U::alchemy: return "Giả kim";
+				case U::axeman: return "Lính rìu";
+				case U::broad_sword: return "Kiếm rộng";
+				case U::long_sword: return "Kiếm dài";
+				case U::legion: return "Quân đoàn";
+				case U::improved_bow: return "Cung 2";
+				case U::composite_bow: return "Cung 3";
+				case U::heavy_horse_archer: return "Cung ngựa 2";
+				case U::scythe_chariot: return "Ngựa R2";
+				case U::heavy_cavalry: return "Ngựa chém 2";
+				case U::cataphract: return "Ngựa giáp";
+				case U::armored_elephant: return "Voi điên";
+				case U::phalanx: return "Xiên 2";
+				case U::centurion: return "Xiên thần";
+				case U::heavy_catapult: return "Cẩu đá 2";
+				case U::helepolis: return "Pháo thần";
+				case U::fishing_ship: return "Thuyền cá 2";
+				case U::war_galley: return "Thuyền 2";
+				case U::trireme: return "Thuyền 3";
+				case U::juggernaught: return "Thuyền cẩu đá";
+				case U::heavy_transport: return "Thuyền chở 2";
+				case U::merchant_ship: return "Thuyền buôn 2";
+				case U::tool_working: return "Công +2";
+				case U::metal_working: return "Công +4";
+				case U::metallurgy: return "Công +7";
+				case U::inf_armor1: return "Giáp bộ 1";
+				case U::inf_armor2: return "Giáp bộ 2";
+				case U::inf_armor3: return "Giáp bộ 3";
+				case U::arch_armor1: return "Giáp cung 1";
+				case U::arch_armor2: return "Giáp cung 2";
+				case U::arch_armor3: return "Giáp cung 3";
+				case U::cav_armor1: return "Giáp ngựa 1";
+				case U::cav_armor2: return "Giáp ngựa 2";
+				case U::cav_armor3: return "Giáp ngựa 3";
+				case U::bronze_shield: return "Khiên đồng";
+				case U::iron_shield: return "Khiên sắt";
+				case U::tower_shield: return "Khiên tháp";
+				case U::astrology: return "Chiêm tinh";
+				case U::mysticism: return "Thần bí";
+				case U::polytheism: return "Đa thần";
+				case U::afterlife: return "Kiếp sau";
+				case U::monotheism: return "Độc thần";
+				case U::fanaticism: return "Cuồng tín";
+				case U::medicine: return "Y thuật";
+				case U::jihad: return "Dân chiến";
+				case U::martyrdom: return "Tuẫn đạo";
+				default: return "";
+				}
+			};
+			auto chain_next = [&](std::initializer_list<Upgrade> list) -> Upgrade {
+				Upgrade last = *list.begin();
+				for (Upgrade upg : list) {
+					last = upg;
+					if (!dev.learned(upg)) return upg;
+				}
+				return last;
+			};
+			std::vector<Upgrade> techs;
+			switch (ent->type) {
+			case ET::granary:
+				techs = {chain_next({Upgrade::wall,Upgrade::med_wall,Upgrade::fortified_wall}),
+				         chain_next({Upgrade::tower,Upgrade::sentry_tower,Upgrade::guard_tower,Upgrade::ballista_tower})};
+				break;
+			case ET::market:
+				techs = {chain_next({Upgrade::domestication,Upgrade::plow,Upgrade::irrigation}),
+				         chain_next({Upgrade::wood,Upgrade::artisanship,Upgrade::craftsmanship}),
+				         chain_next({Upgrade::gold,Upgrade::coinage}),
+				         chain_next({Upgrade::stone,Upgrade::siege_craft}),
+				         Upgrade::wheel};
+				break;
+			case ET::government:
+				techs = {Upgrade::nobility,Upgrade::architecture,Upgrade::engineering,Upgrade::writing,
+				         Upgrade::logistics,Upgrade::aristocracy,Upgrade::ballistics,Upgrade::alchemy};
+				break;
+			case ET::temple:
+				techs = {Upgrade::astrology,Upgrade::mysticism,Upgrade::polytheism,Upgrade::afterlife,
+				         Upgrade::monotheism,Upgrade::fanaticism,Upgrade::medicine,Upgrade::jihad,Upgrade::martyrdom};
+				break;
+			case ET::storage_pit:
+				techs = {chain_next({Upgrade::tool_working,Upgrade::metal_working,Upgrade::metallurgy}),
+				         chain_next({Upgrade::inf_armor1,Upgrade::inf_armor2,Upgrade::inf_armor3}),
+				         chain_next({Upgrade::arch_armor1,Upgrade::arch_armor2,Upgrade::arch_armor3}),
+				         chain_next({Upgrade::cav_armor1,Upgrade::cav_armor2,Upgrade::cav_armor3}),
+				         chain_next({Upgrade::bronze_shield,Upgrade::iron_shield,Upgrade::tower_shield})};
+				break;
+			case ET::barracks:
+				techs = {Upgrade::axeman, chain_next({Upgrade::broad_sword,Upgrade::long_sword,Upgrade::legion})};
+				break;
+			case ET::range:
+				techs = {chain_next({Upgrade::improved_bow,Upgrade::composite_bow}), Upgrade::heavy_horse_archer};
+				break;
+			case ET::stable:
+				techs = {Upgrade::scythe_chariot, chain_next({Upgrade::heavy_cavalry,Upgrade::cataphract}), Upgrade::armored_elephant};
+				break;
+			case ET::academy:
+				techs = {chain_next({Upgrade::phalanx,Upgrade::centurion})};
+				break;
+			case ET::siege:
+				techs = {Upgrade::heavy_catapult, Upgrade::helepolis};
+				break;
+			case ET::dock:
+				techs = {Upgrade::fishing_ship, chain_next({Upgrade::war_galley,Upgrade::trireme,Upgrade::juggernaught}),
+				         Upgrade::heavy_transport, Upgrade::merchant_ship};
+				break;
+			default: break;
 			}
+			auto render_techs = [&](size_t tbegin, size_t tend) {
+				int col = 0;
+				for (size_t idx = tbegin; idx < tend; ++idx) {
+					auto t = techs[idx];
+					unsigned j = unsigned(t);
+					const auto &rule = pc::techs[j];
+					float x = start + cell * col++, w = cell - 7 * u;
+					button(bb::research_tech + int(j), x, row, w, 110 * u, "", dev.project == t);
+					const auto &sheet = e->assets->anim_at(aoe::io::DrsId::gif_tech_icons);
+					const auto &pic = e->assets->at(sheet.try_at(player_index(), rule.icon));
+					float scale = std::min(54 * u / pic.bnds.h, (w - 8 * u) / pic.bnds.w);
+					image(pic, x + (w - pic.bnds.w * scale) * .5f, row + 6 * u, scale);
+					centered(x, row + 63 * u, w, 23 * u, tech_name(t), 18, ivory);
+					bool civ_ok = civ_allows_upgrade(civ, t);
+					std::string sub = !civ_ok ? "Văn minh khóa" : dev.learned(t) ? "Đã nâng" :
+						dev.project == t ? std::to_string(dev.seconds) + "s" :
+						dev.age < rule.age ? "Cần đời " + std::to_string(rule.age) : price_label(dev.price(t));
+					centered(x, row + 86 * u, w, 21 * u, sub, 16,
+						civ_ok && (dev.learned(t) || (dev.can_learn(t) && p.res.can_afford(dev.price(t)))) ?
+						gold : IM_COL32(255, 138, 105, 255));
+				}
+			};
 			if (ent->is_constructing()) {
+				key(4,1,bb::idle,"Dân rảnh");
 				centered(start,row,4*cell,110*u,"Đang xây dựng",22,gold);
 				break;
 			}
-			if (ent->type==ET::market || ent->type==ET::granary || ent->type==ET::government) {
-				const char *names[]={"Tường đá","Chòi canh","Thuần hóa","Cày ruộng","Thủy lợi","Chặt gỗ",
-					"Đào vàng","Đào đá","Bánh xe","Quý tộc","Kỹ thuật","Kiến trúc"};
-				static_assert(sizeof(names)/sizeof(*names)==unsigned(Upgrade::count));
-				auto farming=!dev.learned(Upgrade::domestication) ? Upgrade::domestication :
-					!dev.learned(Upgrade::plow) ? Upgrade::plow : Upgrade::irrigation;
-				int col=0;
-				for (unsigned j=0;j<unsigned(Upgrade::count);++j) {
-					auto t=Upgrade(j);
-					if (lab_for(t)!=ent->type || (t>=Upgrade::domestication && t<=Upgrade::irrigation && t!=farming)) continue;
-					const auto &rule=pc::techs[j];
-					float x=start+cell*col++,w=cell-7*u;
-					button(bb::research_tech+j,x,row,w,110*u,"",dev.project==t);
-					const auto &sheet=e->assets->anim_at(aoe::io::DrsId::gif_tech_icons);
-					const auto &pic=e->assets->at(sheet.try_at(player_index(),rule.icon));
-					float scale=std::min(54*u/pic.bnds.h,(w-8*u)/pic.bnds.w);
-					image(pic,x+(w-pic.bnds.w*scale)*.5f,row+6*u,scale);
-					centered(x,row+63*u,w,23*u,names[j],18,ivory);
-					std::string sub=dev.learned(t) ? "Đã nâng" : dev.project==t ? std::to_string(dev.seconds)+"s" :
-						dev.age<rule.age ? "Cần đời "+std::to_string(rule.age) : price_label(dev.price(t));
-					centered(x,row+86*u,w,21*u,sub,16,dev.learned(t) || (dev.can_learn(t) && p.res.can_afford(dev.price(t))) ?
-						gold : IM_COL32(255,138,105,255));
-				}
-				if (ent->type==ET::granary) centered(start+2*cell,row,2*cell,110*u,"Nhận quả và lúa",19,gold);
-				break;
-			}
 			if (producer) {
-				unsigned pages = std::max(1u, unsigned((recruits.size() + 1) / 2));
-				unsigned page = train_page % pages;
-				int begin = int(page * 2), end = std::min(int(recruits.size()), begin + 2);
-				for (int j=begin; j<end; ++j) {
-					auto type=recruits[j];
-					auto cost=p.init.cost(type);
-					bool available=dev.age>=unlock_age(type);
-					card(j-begin,bb::recruit+int(type),type,town ? "Xin dân" : type==ET::melee1 ? "Lính chùy" : entity_info.at((unsigned)type).name,
-						available ? price_label(cost) : "Cần đời "+std::to_string(unlock_age(type)),available && p.res.can_afford(cost));
-				}
-				auto q = host ? host->production(ent->ref) : ProductionStatus{};
-				float x=start+2*cell,w=2*cell-8*u;
-				centered(x,row+4*u,w,26*u,"Hàng đợi   "+std::to_string(q.queued)+"/5",18,gold);
-				float slot = std::min(w/5,50*u);
-				for (unsigned i=0;i<5;++i) {
-					float px=x+(w-slot*5)/2+slot*i;
-					dl->AddRect(ImVec2(px,row+34*u),ImVec2(px+slot-4*u,row+30*u+slot),gold,3*u);
-					if (i<q.queued) portrait(q.units.at(i),px+u,row+35*u,slot-6*u,slot-6*u,player_index());
-				}
-				if (q.queued) {
-					float progress=1.f-float(q.seconds)/entity_info.at((unsigned)q.units.front()).time;
-					dl->AddRectFilled(ImVec2(x,row+92*u),ImVec2(x+w,row+99*u),IM_COL32(96,77,55,255));
-					dl->AddRectFilled(ImVec2(x,row+92*u),ImVec2(x+w*progress,row+99*u),IM_COL32(138,198,97,255));
+				unsigned unit_pages = std::max(1u, unsigned((recruits.size() + 1) / 2));
+				unsigned tech_pages = unsigned((techs.size() + 3) / 4);
+				unsigned total_pages = unit_pages + tech_pages;
+				unsigned page = train_page % total_pages;
+				if (total_pages > 1)
+					key(4,1,bb::more_recruits, page + 1 < unit_pages ? "Quân khác" : (tech_pages && page + 1 == unit_pages ? "Nâng cấp" : "Xem tiếp"), true);
+				else
+					key(4,1,bb::idle,"Dân rảnh");
+				if (page < unit_pages) {
+					int begin = int(page * 2), end = std::min(int(recruits.size()), begin + 2);
+					for (int j=begin; j<end; ++j) {
+						auto type=recruits[j];
+						auto cost=p.init.cost(type);
+						bool civ_ok = civ_allows_unit(civ, type);
+						bool available = civ_ok && dev.age >= unlock_age(type);
+						card(j-begin,bb::recruit+int(type),type,town ? "Xin dân" : type==ET::melee1 ? "Lính chùy" : entity_info.at((unsigned)type).name,
+							!civ_ok ? "Văn minh khóa" : available ? price_label(cost) : "Cần đời "+std::to_string(unlock_age(type)),
+							available && p.res.can_afford(cost));
+					}
+					auto q = host ? host->production(ent->ref) : ProductionStatus{};
+					float x=start+2*cell,w=2*cell-8*u;
+					centered(x,row+4*u,w,26*u,"Hàng đợi   "+std::to_string(q.queued)+"/5",18,gold);
+					float slot = std::min(w/5,50*u);
+					for (unsigned i=0;i<5;++i) {
+						float px=x+(w-slot*5)/2+slot*i;
+						dl->AddRect(ImVec2(px,row+34*u),ImVec2(px+slot-4*u,row+30*u+slot),gold,3*u);
+						if (i<q.queued) portrait(q.units.at(i),px+u,row+35*u,slot-6*u,slot-6*u,player_index());
+					}
+					if (q.queued) {
+						float progress=1.f-float(q.seconds)/entity_info.at((unsigned)q.units.front()).time;
+						dl->AddRectFilled(ImVec2(x,row+92*u),ImVec2(x+w,row+99*u),IM_COL32(96,77,55,255));
+						dl->AddRectFilled(ImVec2(x,row+92*u),ImVec2(x+w*progress,row+99*u),IM_COL32(138,198,97,255));
+					}
+				} else {
+					size_t tbegin = size_t(page - unit_pages) * 4;
+					size_t tend = std::min(techs.size(), tbegin + 4);
+					render_techs(tbegin, tend);
 				}
 			}
 			if (town || ent->type == ET::storage_pit) {
 				bool gear = !town;
-				auto c = dev.cost(gear);
-				bool maxed = gear ? dev.gear+1>=dev.age : dev.age>=4;
-				bool enough_bld = gear || !host || host->age_buildings(player_index()) >= 2;
-				auto n=[](unsigned v){return std::to_string(v);};
-				std::string cost = gear ? n(c.gold)+" vàng "+n(c.stone)+" đá" : n(c.food)+" thực"+(c.gold ? " "+n(c.gold)+" vàng" : "");
-				std::string sub = dev.seconds ? "Đang nghiên cứu" : maxed ? "Đã tối đa" :
-					!enough_bld ? "Cần 2 nhà đời "+n(dev.age) : cost;
-				card(gear ? 0 : 1,gear ? bb::equip : bb::advance,gear ? ET::melee1 : ET::town_center,
-					gear ? "Trang bị" : maxed ? "Đời IV" : "Lên đời "+n(dev.age+1),
-					sub, !maxed && enough_bld && p.res.can_afford(c));
-				if (gear) centered(start+cell,row,3*cell,110*u,"Lính được thêm 5 máu và 1 công mỗi cấp",18,ivory);
-			} else {
-				if (recruits.size()<2) portrait(ent->type,start+cell,row+10*u,cell-7*u,82*u,player_index());
-				if (!producer) centered(start+2*cell,row,2*cell,110*u,ent->type==ET::house ? "+4 chỗ ở" :
-					ent->type==ET::farm ? "Chọn dân rồi chạm ruộng" : entity_info.at((unsigned)ent->type).name,19,gold);
+				if (gear) {
+					unsigned sp_pages = 1u + unsigned((techs.size() + 3) / 4);
+					unsigned sp_page = tech_page % sp_pages;
+					key(4,1,bb::more_techs, sp_page == 0 ? "Công nghệ" : "Xem tiếp", true);
+					if (sp_page == 0) {
+						auto c = dev.cost(true);
+						bool maxed = dev.gear+1>=dev.age;
+						auto n=[](unsigned v){return std::to_string(v);};
+						std::string cost = n(c.gold)+" vàng "+n(c.stone)+" đá";
+						std::string sub = dev.seconds ? "Đang nghiên cứu" : maxed ? "Đã tối đa" : cost;
+						card(0,bb::equip,ET::melee1,"Trang bị",sub,!maxed && p.res.can_afford(c));
+						centered(start+cell,row,3*cell,110*u,"Bấm Công nghệ để nâng giáp, công, khiên PC",18,ivory);
+					} else {
+						size_t tbegin = size_t(sp_page - 1) * 4;
+						size_t tend = std::min(techs.size(), tbegin + 4);
+						render_techs(tbegin, tend);
+					}
+				} else {
+					auto c = dev.cost(false);
+					bool maxed = dev.age>=4;
+					bool enough_bld = !host || host->age_buildings(player_index()) >= 2;
+					auto n=[](unsigned v){return std::to_string(v);};
+					std::string cost = n(c.food)+" thực"+(c.gold ? " "+n(c.gold)+" vàng" : "");
+					std::string sub = dev.seconds ? "Đang nghiên cứu" : maxed ? "Đã tối đa" :
+						!enough_bld ? "Cần 2 nhà đời "+n(dev.age) : cost;
+					card(1,bb::advance,ET::town_center,maxed ? "Đời IV" : "Lên đời "+n(dev.age+1),
+						sub, !maxed && enough_bld && p.res.can_afford(c));
+				}
+			} else if (!techs.empty() && !producer) {
+				unsigned tpages = std::max(1u, unsigned((techs.size() + 3) / 4));
+				unsigned tpage = tech_page % tpages;
+				if (tpages > 1) key(4,1,bb::more_techs,"Xem tiếp",true);
+				else key(4,1,bb::idle,"Dân rảnh");
+				size_t tbegin = size_t(tpage) * 4, tend = std::min(techs.size(), tbegin + 4);
+				render_techs(tbegin, tend);
+				if (ent->type==ET::granary) centered(start+2*cell,row,2*cell,110*u,"Nhận quả và lúa",19,gold);
+			} else if (!producer) {
+				key(4,1,bb::idle,"Dân rảnh");
+				portrait(ent->type,start+cell,row+10*u,cell-7*u,82*u,player_index());
+				centered(start+2*cell,row,2*cell,110*u,ent->type==ET::house ? "+4 chỗ ở" :
+					ent->type==ET::farm ? "Chọn dân rồi chạm ruộng" :
+					ent->type==ET::gate ? "Quân đồng minh đi qua được" :
+					entity_info.at((unsigned)ent->type).name,19,gold);
 			}
 			break;
 		}

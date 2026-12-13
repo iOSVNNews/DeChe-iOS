@@ -73,40 +73,169 @@ float Entity::lookat(float x, float y) noexcept {
 	return sqrt(dx * dx + dy * dy);
 }
 
-void Entity::apply_upgrades(unsigned learned) {
+void Entity::apply_upgrades(const TechMask &learned) {
 	unsigned old=stats.maxhp;
 	bool mounted=is_mounted(type);
-	auto fresh=[&](Upgrade u){ return (learned & (1u<<unsigned(u))) && !has(u); };
-	if (mounted && fresh(Upgrade::nobility)) stats.maxhp=old*115/100;
-	if (is_building() && fresh(Upgrade::architecture)) stats.maxhp=old*120/100;
-	if (!is_constructing()) stats.hp+=stats.maxhp-old;
+	auto fresh=[&](Upgrade u){ return learned.has(u) && !has(u); };
+	auto boost=[&](Upgrade u, unsigned hp_add, unsigned atk_add, unsigned bld_add = 9999u) {
+		if (!fresh(u)) return;
+		stats.maxhp += hp_add;
+		stats.attack += atk_add;
+		stats.attack_bld += (bld_add == 9999u ? atk_add : bld_add);
+	};
+
+	if (mounted && fresh(Upgrade::nobility)) stats.maxhp = stats.maxhp * 115 / 100;
+	if (is_building() && fresh(Upgrade::architecture)) stats.maxhp = stats.maxhp * 120 / 100;
+
+	// Unit line and fortification tier upgrades (matching Rise of Rome empires.dat)
+	if (type == EntityType::melee1) boost(Upgrade::axeman, 10, 2);
+	if (type == EntityType::swordsman) {
+		boost(Upgrade::broad_sword, 10, 2);
+		boost(Upgrade::long_sword, 10, 2);
+		boost(Upgrade::legion, 80, 2);
+	}
+	if (type == EntityType::archer) {
+		boost(Upgrade::improved_bow, 5, 1);
+		boost(Upgrade::composite_bow, 5, 1);
+	}
+	if (type == EntityType::horse_archer) boost(Upgrade::heavy_horse_archer, 30, 1);
+	if (type == EntityType::chariot) boost(Upgrade::scythe_chariot, 20, 2);
+	if (type == EntityType::cavalry) {
+		boost(Upgrade::heavy_cavalry, 0, 2);
+		boost(Upgrade::cataphract, 30, 2);
+	}
+	if (type == EntityType::war_elephant) boost(Upgrade::armored_elephant, 0, 3);
+	if (type == EntityType::hoplite) {
+		boost(Upgrade::phalanx, 0, 3);
+		boost(Upgrade::centurion, 40, 10);
+	}
+	if (type == EntityType::catapult) boost(Upgrade::heavy_catapult, 75, 10);
+	if (type == EntityType::fishing_boat) boost(Upgrade::fishing_ship, 30, 0);
+	if (type == EntityType::warship) {
+		boost(Upgrade::war_galley, 40, 3);
+		boost(Upgrade::trireme, 40, 4);
+		boost(Upgrade::juggernaught, 0, 23);
+	}
+	if (type == EntityType::transport_boat) boost(Upgrade::heavy_transport, 50, 0);
+	if (type == EntityType::trade_boat) boost(Upgrade::merchant_ship, 50, 0);
+	if (type == EntityType::wall || type == EntityType::gate) {
+		boost(Upgrade::med_wall, 100, 0);
+		boost(Upgrade::fortified_wall, 100, 0);
+	}
+	if (type == EntityType::tower) {
+		boost(Upgrade::sentry_tower, 50, 1);
+		boost(Upgrade::guard_tower, 50, 2);
+		boost(Upgrade::ballista_tower, 0, 14);
+	}
+	if (type == EntityType::priest && fresh(Upgrade::mysticism)) stats.maxhp *= 2;
+	if (is_worker(type) && fresh(Upgrade::jihad)) { stats.maxhp += 40; stats.attack += 2; }
+
+	// Storage Pit attack upgrades (+2/+2/+3) and Siege Craft / Alchemy
+	bool melee_or_cav = type == EntityType::melee1 || type == EntityType::swordsman ||
+		type == EntityType::hoplite || type == EntityType::scout || type == EntityType::cavalry ||
+		type == EntityType::camel || type == EntityType::chariot || type == EntityType::war_elephant;
+	if (melee_or_cav) {
+		boost(Upgrade::tool_working, 0, 2);
+		boost(Upgrade::metal_working, 0, 2);
+		boost(Upgrade::metallurgy, 0, 3);
+	}
+	if (is_ranged_unit(type) && type != EntityType::tower) {
+		unsigned aadd = (type == EntityType::catapult || type == EntityType::warship) ? 2 : 1;
+		boost(Upgrade::alchemy, 0, aadd);
+	}
+	if ((type == EntityType::slinger || type == EntityType::catapult || type == EntityType::ballista) &&
+	    fresh(Upgrade::siege_craft)) {
+		stats.attack += 2; stats.attack_bld += 2;
+	}
+
+	if (!is_constructing() && stats.maxhp > old) stats.hp += stats.maxhp - old;
 	upgrades=learned;
+}
+
+unsigned Entity::melee_armor() const noexcept {
+	unsigned arm = 0;
+	if (type == EntityType::hoplite) arm += has(Upgrade::centurion) ? 8 : has(Upgrade::phalanx) ? 7 : 5;
+	else if (type == EntityType::cavalry && has(Upgrade::cataphract)) arm += 3;
+	else if (type == EntityType::war_elephant && has(Upgrade::armored_elephant)) arm += 2;
+	else if (type == EntityType::swordsman && has(Upgrade::legion)) arm += 2;
+	bool inf = type == EntityType::melee1 || type == EntityType::swordsman || type == EntityType::hoplite || type == EntityType::slinger;
+	bool arch = type == EntityType::archer || type == EntityType::chariot_archer || type == EntityType::horse_archer || type == EntityType::elephant_archer;
+	bool cav = is_mounted(type) || type == EntityType::war_elephant;
+	if (inf) arm += 2u * (has(Upgrade::inf_armor1) + has(Upgrade::inf_armor2) + has(Upgrade::inf_armor3));
+	if (arch) arm += 2u * (has(Upgrade::arch_armor1) + has(Upgrade::arch_armor2) + has(Upgrade::arch_armor3));
+	if (cav) arm += 2u * (has(Upgrade::cav_armor1) + has(Upgrade::cav_armor2) + has(Upgrade::cav_armor3));
+	return arm;
+}
+
+unsigned Entity::pierce_armor() const noexcept {
+	unsigned arm = 0;
+	if (type == EntityType::slinger) arm += 2;
+	if (type == EntityType::war_elephant && has(Upgrade::armored_elephant)) arm += 2;
+	if (type == EntityType::cavalry && has(Upgrade::cataphract)) arm += 1;
+	if (type == EntityType::melee1 || type == EntityType::swordsman || type == EntityType::hoplite ||
+	    type == EntityType::slinger || is_mounted(type))
+		arm += has(Upgrade::bronze_shield) + has(Upgrade::iron_shield) + has(Upgrade::tower_shield);
+	return arm;
 }
 
 unsigned Entity::attack_range(const Entity *target) const {
 	if (type == EntityType::hunter)
 		return (target && is_live_animal(target->type)) ? 4 : 0;
 	unsigned range=entity_info.at((unsigned)type).range;
-	if (type==EntityType::archer) {
+	if (type==EntityType::archer || type==EntityType::chariot_archer || type==EntityType::horse_archer ||
+	    type==EntityType::elephant_archer || type==EntityType::warship || type==EntityType::tower) {
 		if (has(Upgrade::wood)) ++range;
+		if (has(Upgrade::artisanship)) ++range;
+		if (has(Upgrade::craftsmanship)) ++range;
+	}
+	if (type==EntityType::archer) {
+		if (has(Upgrade::improved_bow)) ++range;
+		if (has(Upgrade::composite_bow)) ++range;
 		if (civ_tag=="Minoan") range+=2;
 	}
-	if (type==EntityType::horse_archer && civ_tag=="Minoan") ++range;
+	if ((type==EntityType::horse_archer || type==EntityType::chariot_archer || type==EntityType::elephant_archer) &&
+	    civ_tag=="Minoan") ++range;
+	if (type==EntityType::slinger && has(Upgrade::stone)) ++range;
+	if (type==EntityType::slinger && has(Upgrade::siege_craft)) ++range;
+	if (type==EntityType::tower) {
+		if (has(Upgrade::sentry_tower)) ++range;
+		if (has(Upgrade::guard_tower)) ++range;
+		if (civ_tag=="Choson") range+=2;
+	}
+	if (type==EntityType::warship) {
+		if (has(Upgrade::war_galley)) ++range;
+		if (has(Upgrade::trireme)) ++range;
+		if (has(Upgrade::juggernaught)) range+=3;
+		if (civ_tag=="Hittite") range+=2;
+	}
 	if ((type==EntityType::catapult || type==EntityType::ballista) && has(Upgrade::engineering)) range+=2;
-	if (type==EntityType::priest && civ_tag=="Egyptian") range+=3;
-	if (type==EntityType::tower && civ_tag=="Choson") range+=2;
-	if (type==EntityType::warship && civ_tag=="Hittite") range+=2;
+	if (type==EntityType::catapult && has(Upgrade::heavy_catapult)) range+=2;
+	if (type==EntityType::ballista && has(Upgrade::helepolis)) ++range;
+	if (type==EntityType::priest) {
+		if (civ_tag=="Egyptian") range+=3;
+		if (has(Upgrade::afterlife)) range+=3;
+	}
 	return range;
 }
 
 bool Entity::move(WorldView &wv, const Entity *target) noexcept {
 	float speed=entity_info.at((unsigned)type).speed;
 	if (is_worker(type) && has(Upgrade::wheel)) speed+=.7f;
+	if (is_worker(type) && has(Upgrade::jihad)) speed+=.3f;
 	if (is_worker(type) && (civ_tag=="Assyrian" || civ_tag=="Yamato" || civ_tag=="Palmyran")) speed*=1.2f;
-	if (type==EntityType::hoplite && civ_tag=="Greek") speed*=1.3f;
+	if (type==EntityType::hoplite) {
+		if (civ_tag=="Greek") speed*=1.3f;
+		if (has(Upgrade::aristocracy)) speed+=0.25f;
+	}
 	if (type==EntityType::warship && civ_tag=="Greek") speed*=1.2f;
+	if (type==EntityType::fishing_boat && has(Upgrade::fishing_ship)) speed=2.0f;
+	if (type==EntityType::transport_boat && has(Upgrade::heavy_transport)) speed=1.75f;
+	if (type==EntityType::trade_boat && has(Upgrade::merchant_ship)) speed=2.5f;
+	if (type==EntityType::horse_archer && has(Upgrade::heavy_horse_archer)) speed=2.5f;
+	if (type==EntityType::priest && has(Upgrade::polytheism)) speed*=1.4f;
 	if (type==EntityType::war_elephant && civ_tag=="Persian") speed*=1.25f;
 	if (type==EntityType::transport_boat && civ_tag=="Carthaginian") speed*=1.25f;
+	if (type==EntityType::artifact && playerid==Player::gaia) speed=0.f;
 	float budget=speed/DEFAULT_TICKS_PER_SECOND;
 	if (!wv.route(*this,target)) return task_cancel(true);
 	while (!route.empty()) {
@@ -136,14 +265,30 @@ bool Entity::attack(WorldView &wv) noexcept {
 		return set_state(EntityState::moving);
 	}
 
-	// stop attacking if dead or same player (except building/farming/boarding/healing)
-	if (!t->is_alive() || t->is_garrisoned() || (t->playerid == playerid && !can_build(*t) && !can_farm(*t) && !can_board(*t) && !can_heal(*t))) {
+	// stop attacking if dead or same player (except building/farming/boarding/healing/trading)
+	bool trade_visit = type == EntityType::trade_boat && t->type == EntityType::dock && t->is_alive() && !t->is_constructing() &&
+		wv.is_allied(playerid, t->playerid);
+	if (!t->is_alive() || t->is_garrisoned() || (t->playerid == playerid && !can_build(*t) && !can_farm(*t) && !can_board(*t) && !can_heal(*t) && !trade_visit)) {
 		target_ref = invalid_ref;
 		return set_state(EntityState::alive);
 	}
 
 	// determine if we have to follow the target to stay in range of attack
 	if (in_range(*t)) {
+		if (trade_visit) {
+			unsigned gold = has(Upgrade::merchant_ship) ? 32u : 24u;
+			if (has(Upgrade::coinage)) gold = gold * 125 / 100;
+			if (drop != invalid_ref && drop != t->ref) wv.collect(playerid, Resources(0, 0, gold, 0));
+			drop = t->ref;
+			if (Entity *next = wv.find_trade_partner(*this, t->ref)) {
+				target_ref = next->ref;
+				target_x = next->x;
+				target_y = next->y;
+				return try_state(EntityState::attack_follow);
+			}
+			target_ref = invalid_ref;
+			return set_state(EntityState::alive);
+		}
 		if (can_board(*t)) {
 			wv.board_unit(*this, *t);
 			return true;
@@ -272,7 +417,8 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 	}
 
 	if (aggressor.can_heal(*this)) {
-		stats.hp = std::min(stats.maxhp, stats.hp + 4u);
+		unsigned heal = aggressor.has(Upgrade::medicine) ? 7u : 4u;
+		stats.hp = std::min(stats.maxhp, stats.hp + heal);
 		if (stats.hp >= stats.maxhp) aggressor.task_cancel();
 		return true;
 	}
@@ -316,6 +462,12 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 	unsigned atk = is_resource(type) && !is_tree(type) ? 1 : get_atk(aggressor.stats);
 	if (aggressor.type == EntityType::camel && is_mounted(type))
 		atk += 6;
+	if (aggressor.type == EntityType::slinger && (type == EntityType::archer || type == EntityType::chariot_archer || type == EntityType::horse_archer))
+		atk += 2;
+	if (!is_resource(type) && !is_objective(type) && aggressor.type != EntityType::priest && aggressor.type != EntityType::catapult) {
+		unsigned arm = is_ranged_unit(aggressor.type) ? pierce_armor() : melee_armor();
+		atk = atk > arm ? atk - arm : 1u;
+	}
 
 	switch (aggressor.type) {
 	case EntityType::priest:
@@ -436,7 +588,13 @@ bool Entity::task_attack(Entity &e) noexcept {
 		return false;
 
 	if ((e.type==EntityType::fish) != (type==EntityType::fishing_boat)) return false;
-	if (type==EntityType::priest && (e.is_building() || is_boat(e.type) || is_resource(e.type))) return false;
+	if (type==EntityType::trade_boat) {
+		if (e.type != EntityType::dock || !e.is_alive() || e.is_constructing()) return false;
+	} else if (type==EntityType::priest) {
+		bool can_monotheism = has(Upgrade::monotheism) && e.is_building() && e.type != EntityType::town_center && e.type != EntityType::wonder;
+		if ((e.is_building() && !can_monotheism) || is_boat(e.type) || is_resource(e.type) || is_objective(e.type)) return false;
+		if (e.type == EntityType::priest && !has(Upgrade::monotheism)) return false;
+	}
 	if (type==EntityType::transport_boat) return false;
 	route.clear();
 	drop = invalid_ref;
@@ -604,7 +762,11 @@ bool Entity::imgtick(unsigned n) noexcept {
 		case EntityState::moving: {
 			mult = state == EntityState::moving ? img.moving : img.attack_follow;
 			unsigned ms = type == EntityType::villager ? pc::walk_ms : pc::working_walk_ms;
-			if (!is_worker(type)) ms=type==EntityType::catapult ? 120 : type==EntityType::archer || type==EntityType::hoplite ? 90 : 100;
+			if (state == EntityState::moving || state == EntityState::attack_follow) {
+			// trade_boat skips combat branch
+		}
+		bool is_ranged_spd = type==EntityType::archer || type==EntityType::horse_archer || type==EntityType::chariot_archer;
+		if (!is_worker(type)) ms=type==EntityType::catapult ? 120 : is_ranged_spd || type==EntityType::hoplite ? 90 : 100;
 			float step = n * 1000.f / (DEFAULT_TICKS_PER_SECOND * ms);
 			subimage = fmodf(subimage + step, mult) + face * mult;
 			break;

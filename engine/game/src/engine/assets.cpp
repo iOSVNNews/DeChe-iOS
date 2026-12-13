@@ -225,7 +225,7 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 		trn_deepwater.load(drs_terrain, pal.get(), DrsId::trn_deepwater);
 	}
 
-	std::map<DrsId, Animation> buildings, extra_units;
+	std::map<DrsId, Animation> buildings, extra_units, extra_units2;
 	Animation bld_construct2, bld_construct3;
 	Animation gif_bld_fire1, gif_bld_fire2, gif_bld_fire3;
 	Animation gif_bird1, gif_bird1_shadow, gif_bird1_glide, gif_bird1_glide_shadow;
@@ -256,19 +256,29 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 						if (!buildings.count(id) && drs_graphics.contains(id, DrsKind::slp))
 							buildings[id].load(drs_graphics, pal.get(), id);
 					}
-		// Extra PC animation sheets share the asset cache with buildings and a second unit atlas.
+		// Extra PC animation sheets share the asset cache across world, units, and units2 atlases.
 		for (const auto &unit : entity_img_info) {
 			if (unit.type < EntityType::builder || unit.type==EntityType::melee1 || unit.type==EntityType::priest) continue;
-			bool in_extra = unit.type >= EntityType::horse_archer && unit.type <= EntityType::ballista;
-			auto &target = in_extra ? extra_units : buildings;
+			bool in_units2 = unit.type == EntityType::elephant_archer || unit.type == EntityType::fire_galley;
+			bool in_extra = !in_units2 && (unit.type >= EntityType::horse_archer && unit.type <= EntityType::chariot);
+			auto &target = in_units2 ? extra_units2 : in_extra ? extra_units : buildings;
 			for (auto id : {unit.slp_die,unit.slp_decay,unit.slp_attack,unit.slp_moving,unit.slp_alive}) {
-				if (id==DrsId::gif_villager_move || buildings.count(id) || extra_units.count(id)) continue;
-				target[id].load(drs_graphics,pal.get(),id);
+				if (id==DrsId::gif_villager_move || buildings.count(id) || extra_units.count(id) || extra_units2.count(id)) continue;
+				if (drs_graphics.contains(id, DrsKind::slp))
+					target[id].load(drs_graphics,pal.get(),id);
 			}
 		}
-		for (unsigned key : {626u,479u,478u,331u,392u,428u,667u,324u,386u,215u,458u})
-			if (!buildings.count((DrsId)key) && !extra_units.count((DrsId)key))
+		for (unsigned key : {626u,479u,478u,331u,392u,428u,667u,324u,386u,215u,458u,
+		                     25u,44u,23u,42u,593u,236u,31u,50u,474u,648u,691u,693u,639u,640u,244u,248u,250u})
+			if (!buildings.count((DrsId)key) && !extra_units.count((DrsId)key) && !extra_units2.count((DrsId)key) &&
+			    drs_graphics.contains((DrsId)key, DrsKind::slp))
 				buildings[(DrsId)key].load(drs_graphics,pal.get(),(DrsId)key);
+		for (unsigned key : {415u,654u,205u,437u,678u,220u,436u,677u,219u,
+		                     414u,653u,204u,439u,681u,223u,423u,662u,210u,
+		                     781u,794u,764u,776u,789u,760u,438u,679u,221u,420u,659u,208u})
+			if (!buildings.count((DrsId)key) && !extra_units.count((DrsId)key) && !extra_units2.count((DrsId)key) &&
+			    drs_graphics.contains((DrsId)key, DrsKind::slp))
+				extra_units2[(DrsId)key].load(drs_graphics,pal.get(),(DrsId)key);
 		bld_construct2.load(drs_graphics, pal.get(), DrsId::bld_construct2);
 		bld_construct3.load(drs_graphics, pal.get(), DrsId::bld_construct3);
 
@@ -379,9 +389,10 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 		add_gifs(p, trn_water, DrsId::trn_water);
 		add_gifs(p, trn_deepwater, DrsId::trn_deepwater);
 
-		gfx::ImagePacker world(gfx::world_sheet), units_pack(gfx::units_sheet);
+		gfx::ImagePacker world(gfx::world_sheet), units_pack(gfx::units_sheet), units2_pack(gfx::units2_sheet);
 		for (auto &kv : buildings) add_gifs(world, kv.second, kv.first);
 		for (auto &kv : extra_units) add_gifs(units_pack, kv.second, kv.first);
+		for (auto &kv : extra_units2) add_gifs(units2_pack, kv.second, kv.first);
 		add_gifs(p, bld_construct2, DrsId::bld_construct2);
 		add_gifs(p, bld_construct3, DrsId::bld_construct3);
 
@@ -465,6 +476,8 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 		buildings.clear();
 		ts_units=units_pack.collect(size,size);
 		extra_units.clear();
+		ts_units2=units2_pack.collect(size,size);
+		extra_units2.clear();
 		ts_ui = p.collect(size, size);
 	}
 

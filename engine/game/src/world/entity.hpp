@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <idpool.hpp>
 #include <optional>
 
@@ -67,7 +68,41 @@ public:
 };
 
 class WorldView;
-enum class Upgrade : unsigned;
+enum class Upgrade : unsigned {
+	wall,tower,domestication,plow,irrigation,wood,gold,stone,wheel,nobility,engineering,architecture,
+	med_wall,fortified_wall,sentry_tower,guard_tower,ballista_tower,
+	artisanship,craftsmanship,coinage,siege_craft,
+	writing,logistics,aristocracy,ballistics,alchemy,
+	axeman,broad_sword,long_sword,legion,
+	improved_bow,composite_bow,heavy_horse_archer,
+	scythe_chariot,heavy_cavalry,cataphract,armored_elephant,
+	phalanx,centurion,
+	heavy_catapult,helepolis,
+	fishing_ship,war_galley,trireme,juggernaught,heavy_transport,merchant_ship,
+	tool_working,metal_working,metallurgy,
+	inf_armor1,inf_armor2,inf_armor3,
+	arch_armor1,arch_armor2,arch_armor3,
+	cav_armor1,cav_armor2,cav_armor3,
+	bronze_shield,iron_shield,tower_shield,
+	astrology,mysticism,polytheism,afterlife,monotheism,fanaticism,medicine,jihad,martyrdom,
+	count
+};
+static_assert(unsigned(Upgrade::count) <= 128);
+
+struct TechMask {
+	uint64_t lo = 0, hi = 0;
+	constexpr bool has(Upgrade u) const noexcept {
+		unsigned k = unsigned(u);
+		return k < 64 ? ((lo >> k) & 1ULL) != 0 : ((hi >> (k - 64)) & 1ULL) != 0;
+	}
+	constexpr void set(Upgrade u) noexcept {
+		unsigned k = unsigned(u);
+		if (k < 64) lo |= 1ULL << k;
+		else if (k < 128) hi |= 1ULL << (k - 64);
+	}
+	constexpr bool operator==(const TechMask &b) const noexcept { return lo == b.lo && hi == b.hi; }
+	constexpr bool operator!=(const TechMask &b) const noexcept { return lo != b.lo || hi != b.hi; }
+};
 
 class Entity final {
 public:
@@ -86,9 +121,11 @@ public:
 
 	// Local simulation only. Clients receive positions and deposited balances.
 	Resources cargo;
-	unsigned upgrades=0;
-	void apply_upgrades(unsigned learned);
-	bool has(Upgrade u) const { return (upgrades & (1u<<unsigned(u)))!=0; }
+	TechMask upgrades{};
+	void apply_upgrades(const TechMask &learned);
+	bool has(Upgrade u) const noexcept { return upgrades.has(u); }
+	unsigned melee_armor() const noexcept;
+	unsigned pierce_armor() const noexcept;
 	unsigned attack_range(const Entity *target = nullptr) const;
 	unsigned work_credit = 0, build_ticks = 0, food_left = 0, cooldown = 0;
 	unsigned convert_progress = 0;
@@ -103,7 +140,8 @@ public:
 	}
 	bool can_board(const Entity &ship) const noexcept {
 		return is_alive() && !is_garrisoned() && !is_building() && !is_resource(type) && !is_boat(type) &&
-		       type!=EntityType::bird1 && ship.type==EntityType::transport_boat && ship.playerid==playerid && ship.is_alive();
+		       type!=EntityType::bird1 && !is_objective(type) && ship.type==EntityType::transport_boat &&
+		       ship.playerid==playerid && ship.is_alive();
 	}
 	bool can_heal(const Entity &mate) const noexcept {
 		return type==EntityType::priest && mate.playerid==playerid && mate.is_alive() && !mate.is_garrisoned() &&

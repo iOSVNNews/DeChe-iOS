@@ -261,6 +261,7 @@ class UICache final {
 	size_t portrait_start = 0;
 	unsigned build_page = 0;
 	unsigned train_page = 0;
+	unsigned tech_page = 0;
 	std::string feedback;
 	unsigned feedback_until = 0;
 	std::vector<uint8_t> ui_fog;

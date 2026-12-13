@@ -728,6 +728,8 @@ void Engine::set_game_data() {
 	a.ts_world.write(texture_world);
 	if (!texture_units) glGenTextures(1,&texture_units);
 	a.ts_units.write(texture_units);
+	if (!texture_units2) glGenTextures(1,&texture_units2);
+	a.ts_units2.write(texture_units2);
 	a.ts_ui.write(texture1);
 
 	GLCHK;
@@ -1190,6 +1192,7 @@ int Engine::mainloop() {
 		eventloop(sdl, prog, vao);
 		if (texture_world) glDeleteTextures(1,&texture_world);
 		if (texture_units) glDeleteTextures(1,&texture_units);
+		if (texture_units2) glDeleteTextures(1,&texture_units2);
 		if (bb_menu_texture) { glDeleteTextures(1, &bb_menu_texture); bb_menu_texture = 0; }
 	}
 
