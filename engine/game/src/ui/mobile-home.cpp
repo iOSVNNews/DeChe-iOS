@@ -178,7 +178,9 @@ void Engine::show_mobile_home() {
 					ImGui::InputScalar("Cổng (Port)", ImGuiDataType_U16, &connection_port);
 					if (!connection_port) connection_port = 32768;
 					ImGui::Spacing();
-					bool can_host = !isspace(username) && ui_tasks.size() == 0;
+					bool has_name = false;
+					for (unsigned char ch : username) if (ch > ' ') { has_name = true; break; }
+					bool can_host = has_name && ui_tasks.size() == 0;
 					ImGui::BeginDisabled(!can_host);
 					ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.62f, 0.39f, 0.14f, 1.0f));
 					if (ImGui::Button("TẠO PHÒNG MỚI (HOST)", ImVec2(-1, 52 * u))) {
