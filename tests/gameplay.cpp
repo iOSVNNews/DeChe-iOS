@@ -29,7 +29,7 @@ public:
 };
 
 class GameplayTest {
-	static void setup(World &w, TestServer &server, bool cpu = false) {
+	static void setup(World &w, IServer &server, bool cpu = false) {
 		w.s = &server;
 		w.scn.players.emplace_back("Player", 0, 1, Resources());
 		w.scn.players.emplace_back("Computer", 0, 2, Resources());
@@ -463,8 +463,8 @@ public:
 		auto &sg = find(w3, ET::melee1, 1);
 		sg.stance = UnitStance::stand_ground;
 		sg.anchor_x = 25.0f; sg.anchor_y = 25.0f;
-		WorldView wv3(w3);
-		sg.attack(wv3, find(w3, ET::archer, 2), true);
+		sg.task_attack(find(w3, ET::archer, 2));
+		w3.tick_entities();
 		require(sg.x == 25.0f && sg.y == 25.0f, "Stand ground melee unit does not chase");
 
 		w3.add_building(ET::wonder, 1, 10, 10);
