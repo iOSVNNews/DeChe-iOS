@@ -665,10 +665,14 @@ bool UICache::valid_site(EntityType type, int tx, int ty) {
 	int x0 = tx - s / 2, y0 = ty - s / 2, x1 = x0 + s, y1 = y0 + s;
 	bool ok = x0 >= 1 && y0 >= 1 && x1 < (int)e->gv.t.w && y1 < (int)e->gv.t.h;
 
-	for (int yy = y0; ok && yy < y1; ++yy)
-		for (int xx = x0; ok && xx < x1; ++xx)
-			if (!is_dry_land(Terrain::tile_type(e->gv.t.tile_at(xx, yy))))
-				ok = false;
+	bool land=false,water=false;
+	for (int yy=y0;ok && yy<y1;++yy) for (int xx=x0;xx<x1;++xx) {
+		auto tile=Terrain::tile_type(e->gv.t.tile_at(xx,yy));
+		land |= is_dry_land(tile);
+		water |= is_water(tile);
+		if (type!=EntityType::dock && !is_dry_land(tile)) ok=false;
+	}
+	if (type==EntityType::dock && (!land || !water)) ok=false;
 
 	for (const Entity &o : e->gv.entities) {
 		if (!ok)

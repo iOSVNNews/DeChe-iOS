@@ -156,7 +156,7 @@ void UICache::show_mobile_hud() {
 				dl->AddRectFilled(ImVec2(x,y),ImVec2(x+w,y+36*u),IM_COL32(60,45,30,255),4*u);
 				dl->AddCircleFilled(ImVec2(x+17*u,y+18*u),7*u,colors[display_color(i)],16);
 				label(x+35*u,y+7*u,player.init.civilization().c_str(),19,ivory);
-				const std::string role = i==player_index() ? "Bạn" : "AI "+std::to_string(i-1);
+				const std::string role = (i==player_index() ? "Bạn · " : "") + std::string("Đ") + std::to_string(player.init.team);
 				centered(x+w-66*u,y,62*u,36*u,role,17,colors[display_color(i)]);
 			}
 			centered(x,my+417*u,w,28*u,"Chạm bản đồ để chuyển góc nhìn",16,gold);
@@ -205,7 +205,7 @@ void UICache::show_mobile_hud() {
 		if (is_soldier(ent->type))
 			info += " · Công " + std::to_string(ent->stats.attack) + " · Giáp " + std::to_string(ent->melee_armor()) + "/" + std::to_string(ent->pierce_armor());
 		if (ent->playerid == player_index() && ent->type == EntityType::transport_boat)
-			info += "   ·   Chở " + std::to_string(host ? host->cargo_count(ent->ref) : e->gv.hud.cargo(ent->ref)) + "/5";
+			info += "   ·   Chở " + std::to_string(host ? host->cargo_count(ent->ref) : e->gv.hud.cargo(ent->ref)) + (ent->has(Upgrade::heavy_transport) ? "/10" : "/5");
 		if (ent->playerid == player_index() && is_building(ent->type)) {
 			if (ent->type==EntityType::farm && !ent->is_constructing())
 				info+="   ·   Còn "+std::to_string(host ? host->farm_supply(ent->ref) : e->gv.hud.farm(ent->ref))+" thực";
@@ -852,7 +852,7 @@ void UICache::show_mobile_hud() {
 			key(2,1,bb::build_menu,"Xây nhà"); key(3,1,bb::gather_menu,"Khai thác");
 		} else if (ent->type == ET::transport_boat) {
 			unsigned cc = host ? host->cargo_count(ent->ref) : e->gv.hud.cargo(ent->ref);
-			centered(start+2*cell,row+58*u,cell-7*u,52*u,"Chở "+std::to_string(cc)+"/5",17,ivory);
+			centered(start+2*cell,row+58*u,cell-7*u,52*u,"Chở "+std::to_string(cc)+(ent->has(Upgrade::heavy_transport) ? "/10" : "/5"),17,ivory);
 			key(3,1,bb::delete_ent,"Xóa");
 		} else {
 			UnitStance st = host ? host->entity_stance(ent->ref) : e->gv.hud.stance(ent->ref);

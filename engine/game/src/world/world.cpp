@@ -1218,6 +1218,10 @@ void World::sanitize_player_settings(Server &ss) {
 
 	std::unique_lock<std::mutex> lk{ ss.m_peers, std::defer_lock };
 
+	// Apply the selected quick-match civilization before bonuses and player snapshots.
+	// LAN lobbies and loaded games keep their own player settings.
+	if (quick_civ>=0 && size_t(quick_civ)<ss.civnames.size() && scn.players.size()>1)
+		scn.players[1].civ=quick_civ;
 	// sanitize players: change team if one_team and check civ and name
 	for (unsigned i = 0; i < scn.players.size(); ++i) {
 		PlayerSetting &p = scn.players[i];

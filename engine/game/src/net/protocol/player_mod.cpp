@@ -76,7 +76,7 @@ NetPlayerControl NetPkg::get_player_control() {
 			NetPlayerScore ps{};
 			unsigned flags;
 
-			pos += read("HBi6IlB", args, pos);
+			pos += read("2HBi6IlB", args, pos);
 			ps.playerid = u16(1);
 			ps.team = u16(2);
 			ps.age = u8(3);

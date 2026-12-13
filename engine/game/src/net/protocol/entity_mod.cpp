@@ -43,7 +43,7 @@ void NetPkg::entity_add(const EntityView &e, NetEntityControlType type) {
 		e.ref.first, e.ref.second, e.x, e.y);
 	writef("HHHB", (uint16_t)(e.angle * UINT16_MAX / (2 * M_PI)),
 		e.playerid, e.subimage, (uint8_t)e.state);
-	writef("bbBHH",
+	writef("bb3H",
 		(int8_t)(INT8_MAX * fmodf(e.x, 1)), (int8_t)(INT8_MAX * fmodf(e.y, 1)),
 		e.stats.attack, e.stats.hp, e.stats.maxhp);
 }
@@ -120,7 +120,7 @@ NetEntityMod NetPkg::get_entity_mod() {
 		EntityView ev;
 		args.clear();
 
-		pos += read("H2I2FHHHBbbBHH", args, pos);
+		pos += read("H2I2FHHHBbb3H", args, pos);
 
 		ev.type = (EntityType)u16(0);
 		ev.ref.first = u32(1); ev.ref.second = u32(2);
@@ -138,7 +138,7 @@ NetEntityMod NetPkg::get_entity_mod() {
 			ev.y += dy / (float)INT8_MAX;
 		}
 
-		ev.stats.attack = u8(11);
+		ev.stats.attack = u16(11);
 		ev.stats.hp     = u16(12);
 		ev.stats.maxhp  = u16(13);
 

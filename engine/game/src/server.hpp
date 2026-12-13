@@ -123,6 +123,7 @@ class World final {
 	Terrain::CampaignData campaign_data;
 	bool campaign_loaded = false;
 	std::string game_root, load_path, campaign_briefing;
+	int quick_civ = -1;
 	unsigned ai_level = 1, map_index = 0, map_mode = 0, random_map = 3;
 	void separate_units();
 	IdPoolRef add_objective(EntityType t, unsigned player, float x, float y);
@@ -290,6 +291,7 @@ public:
 	struct CountdownStatus {
 		unsigned wonder_team = 0, wonder_sec = 0, objective_team = 0, objective_sec = 0;
 	};
+	void set_quick_civ(int civ) { w.quick_civ = civ; }
 	void set_visibility(bool known, bool fog) {
 		w.known_map = known;
 		w.permanent_vision = !fog;

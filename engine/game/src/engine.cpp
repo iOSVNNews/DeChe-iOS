@@ -273,9 +273,9 @@ void Engine::bb_quick_game() {
 	if (username.find_first_not_of(" \t") == std::string::npos)
 		username = "Player";
 	connection_mode = 0;
-	start_server(connection_port);
 	bb_quick_stage = 1;
 	bb_quick_frames = 0;
+	start_server(connection_port);
 }
 
 void Engine::bb_load_game() {
@@ -285,9 +285,9 @@ void Engine::bb_load_game() {
 	if (username.find_first_not_of(" \t") == std::string::npos)
 		username = "Player";
 	connection_mode = 0;
-	start_server(connection_port);
 	bb_quick_stage = 1;
 	bb_quick_frames = 0;
+	start_server(connection_port);
 }
 
 void Engine::bb_quick_tick() {
@@ -654,7 +654,10 @@ void Engine::start_server(uint16_t port) {
 				auto *host = new Server;
 				server.reset(host);
 #ifdef BB_IOS
-				host->set_visibility(cfg.reveal_map, cfg.fog);
+				if (bb_quick_stage && !bb_loading_save) {
+					host->set_visibility(cfg.reveal_map, cfg.fog);
+					host->set_quick_civ(cfg.civilization);
+				}
 				host->configure_match(game_dir, cfg.difficulty, cfg.map_size, cfg.pace,
 					(unsigned)cfg.map_mode, (unsigned)cfg.random_map,
 					bb_loading_save ? bb::save_game_path(bb_slot) : "");
