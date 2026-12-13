@@ -628,10 +628,7 @@ void Client::set_username(const std::string &s) {
 
 /** set me to \a ref. NOTE assuming mutex \a m has already been acquired. */
 void Client::set_me(IdPoolRef ref) {
-	{
-		lock lk(m);
-		me = ref;
-	}
+	me = ref;
 	modflags |= (unsigned)ClientModFlags::ref;
 }
 

@@ -619,32 +619,25 @@ public:
 
 		// 3. Full Online TCP 2-Client lobby + gameplay + hud/fog sync test
 		{
-			std::cerr << "[tcp] 1 start server\n";
 			Server srv;
 			struct ServerGuard {
 				Server &srv;
 				std::thread st;
 				~ServerGuard() {
-					std::cerr << "[tcp] cleanup close\n";
 					srv.close();
-					std::cerr << "[tcp] cleanup join\n";
 					if (st.joinable()) st.join();
-					std::cerr << "[tcp] cleanup done\n";
 				}
 			} sg{srv, std::thread([&]() { srv.mainloop(39768, 1, true); })};
 			srv.wait_active(true);
-			std::cerr << "[tcp] 2 start c1\n";
 			Client c1("Host"), c2("Guest");
 			c1.start("127.0.0.1", 39768);
 			for (int w = 0; w < 200 && !c1.is_joined(); ++w)
 				std::this_thread::sleep_for(std::chrono::milliseconds(10));
 			require(c1.is_joined(), "Host TCP client completes handshake");
-			std::cerr << "[tcp] 3 start c2\n";
 			c2.start("127.0.0.1", 39768);
 			for (int w = 0; w < 200 && !c2.is_joined(); ++w)
 				std::this_thread::sleep_for(std::chrono::milliseconds(10));
 			require(c2.is_joined(), "Guest TCP client completes handshake");
-			std::cerr << "[tcp] 4 configure lobby\n";
 			ScenarioSettings ss;
 			ss.width = ss.height = 48;
 			ss.cheating = true;
@@ -657,12 +650,10 @@ public:
 			c1.send_ready(true);
 			c2.send_ready(true);
 			std::this_thread::sleep_for(std::chrono::milliseconds(80));
-			std::cerr << "[tcp] 5 send_start_game\n";
 			c1.send_start_game();
 			for (int w = 0; w < 200 && (!c1.is_running() || !c2.is_running()); ++w)
 				std::this_thread::sleep_for(std::chrono::milliseconds(20));
 			require(c1.is_running() && c2.is_running(), "Multiplayer match starts for both peers");
-			std::cerr << "[tcp] 6 wait gameview\n";
 			GameView gv2;
 			for (int w = 0; w < 100; ++w) {
 				gv2.try_read(c2.g);
@@ -672,7 +663,6 @@ public:
 			require(!gv2.entities.empty(), "Remote client receives entities");
 			require(!gv2.fog.empty(), "Remote client receives fog_sync");
 			require(gv2.hud.ages[1] == 1, "Remote client receives hud_sync");
-			std::cerr << "[tcp] 7 send cheat\n";
 			NetMatchCmd cheat;
 			cheat.cmd = MatchCmdType::cheat;
 			cheat.text = "pepperoni pizza";
@@ -684,11 +674,8 @@ public:
 				std::this_thread::sleep_for(std::chrono::milliseconds(20));
 			}
 			require(pv2.has_value() && pv2->res.food >= 1200, "Remote client cheat syncs resources");
-			std::cerr << "[tcp] 8 stop c2\n";
 			c2.stop();
-			std::cerr << "[tcp] 9 stop c1\n";
 			c1.stop();
-			std::cerr << "[tcp] 10 done\n";
 		}
 
 		std::cout << "PASS: resources, host training, construction, population, combat, allies, AI, collision, cheats & TCP multiplayer sync\n";
