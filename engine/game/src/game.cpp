@@ -17,7 +17,7 @@ std::map<EntityType, SfxId> spawn_sfx{
 	{EntityType::big_momma, SfxId::melee_spawn},
 	{EntityType::photon_man, SfxId::melee_spawn},
 	{EntityType::emc2, SfxId::melee_spawn},
-	{EntityType::winnebago, SfxId::melee_spawn},
+	{EntityType::pow, SfxId::melee_spawn},
 	{EntityType::medusa, SfxId::melee_spawn},
 	{EntityType::stormbilly, SfxId::melee_spawn} };
 
