@@ -245,6 +245,7 @@ struct NetHudState {
 class GameView;
 struct NetPlayerScore;
 class LocalClient;
+class Client;
 
 enum class GameMod {
 	terrain = 1 << 0,
@@ -276,6 +277,7 @@ class Game final {
 	unsigned team_won;
 	friend GameView;
 	friend LocalClient;
+	friend Client;
 public:
 	std::atomic<bool> running;
 
