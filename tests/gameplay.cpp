@@ -106,10 +106,15 @@ public:
 			require(d.campaign_loaded && d.players[1].development.age == 1, "Dawn of a New Age starts in Stone Age");
 			for (int i = 0; i < 40; ++i) d.tick();
 			require(!d.gameover, "Dawn of a New Age must not instant-win");
+			d.players[1].res.food = 500;
+			d.strategy_ticks = DEFAULT_TICKS_PER_SECOND - 1;
+			d.tick_strategy();
+			require(!d.gameover, "Dawn of a New Age does not end when the upgrade becomes affordable");
+			d.players[1].res.food = 0; // Cost paid.
 			d.players[1].development.age = 2;
 			d.strategy_ticks = DEFAULT_TICKS_PER_SECOND - 1;
 			d.tick_strategy();
-			require(d.gameover, "Dawn of a New Age wins upon reaching Tool Age");
+			require(d.gameover && dServer.winner == 1, "Dawn of a New Age wins upon reaching Tool Age");
 		}
 	}
 	static void run() {

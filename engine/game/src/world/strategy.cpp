@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <limits>
+#include <string_view>
 
 namespace aoe {
 
@@ -165,12 +166,15 @@ void World::update_objectives() {
 		}
 		unsigned p1_team = players[first_player_idx].init.team ? players[first_player_idx].init.team : first_player_idx;
 		auto win_if = [&](bool cond) { if (cond) stop(p1_team); };
-		if (brief.find("7 villagers") != std::string::npos || brief.find("hunting") != std::string::npos) {
+		// Dawn's briefing also mentions "500 food": that is the cost of advancing,
+		// not the victory condition. Resolve the known mission before scanning hints.
+		if (map_index < pc_map_count && std::string_view(pc_maps[map_index].title) == "Dawn of a New Age") {
+			win_if(players[first_player_idx].development.age >= 2);
+		} else if (brief.find("7 villagers") != std::string::npos || brief.find("hunting") != std::string::npos) {
 			win_if(p1_workers >= 7);
 		} else if (brief.find("500 food") != std::string::npos || brief.find("foraging") != std::string::npos) {
 			win_if(players[first_player_idx].res.food >= 500);
-		} else if (brief.find("tool age") != std::string::npos || brief.find("dawn of a new age") != std::string::npos ||
-		           brief.find("homelands") != std::string::npos) {
+		} else if (brief.find("tool age") != std::string::npos || brief.find("homelands") != std::string::npos) {
 			win_if(players[first_player_idx].development.age >= 2);
 		} else if (brief.find("bronze age") != std::string::npos) {
 			win_if(players[first_player_idx].development.age >= 3);
