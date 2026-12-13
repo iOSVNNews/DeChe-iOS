@@ -69,6 +69,23 @@ public:
 	void generate();
 	void refresh_shores();
 	bool campaign_map(const std::string &root, unsigned map, std::vector<unsigned char> &raw);
+	struct CampaignObject {
+		unsigned player;
+		uint16_t type;
+		float x, y, angle;
+	};
+	struct CampaignPlayer {
+		std::string name;
+		int food = 200, wood = 200, gold = 0, stone = 150;
+		uint8_t diplomacy[8]{}; // 0=allied, 1=neutral, 3=enemy
+	};
+	struct CampaignData {
+		std::string instructions;
+		unsigned num_players = 0;
+		CampaignPlayer players[8];
+		std::vector<CampaignObject> objects;
+	};
+	bool campaign_scenario(const std::string &root, unsigned map, std::vector<unsigned char> &raw, CampaignData &out);
 	bool random_map_pc(unsigned script_index, unsigned player_count, std::vector<unsigned char> &raw);
 
 	static constexpr tile_t tile_id(TileType type, unsigned subimage) noexcept {

@@ -37,8 +37,8 @@ public:
 	bool autostart;
 	double music_volume, sfx_volume;
 	int pace = 1, map_size = 50, opponents = 1, difficulty = 1, civilization = 0;
-	int map_mode = 0, random_map = 3, random_size = 1;
-	bool rich_start = false, reveal_map = false;
+	int map_mode = 0, random_map = 3, random_size = 1, team_mode = 0;
+	bool rich_start = false, reveal_map = false, death_match = false;
 	unsigned map_tiles() const {
 		static constexpr unsigned sizes[] = {72, 120, 168, 250};
 		return map_mode == 1 ? sizes[unsigned(random_size) % 4] : pc_maps[map_size].size;

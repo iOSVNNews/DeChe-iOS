@@ -317,10 +317,16 @@ void Engine::bb_quick_tick() {
 		match.width = match.height = cfg.map_tiles();
 		match.seed = SDL_GetTicks() | 1u;
 		match.explored = cfg.reveal_map;
-		if (cfg.rich_start) match.res = Resources(800, 800, 300, 300);
+		if (cfg.death_match) match.res = Resources(20000, 20000, 10000, 5000);
+		else if (cfg.rich_start) match.res = Resources(800, 800, 300, 300);
 		c->send_scn_vars(match);
-		for (unsigned i=1; i<n && !old_lang.civ_names.empty(); ++i)
-			c->send_set_player_civ(i,(cfg.civilization+i-1)%old_lang.civ_names.size());
+		for (unsigned i=1; i<n; ++i) {
+			if (!old_lang.civ_names.empty())
+				c->send_set_player_civ(i,(cfg.civilization+i-1)%old_lang.civ_names.size());
+			unsigned team = cfg.team_mode == 1 ? (1u + ((i - 1u) & 1u)) :
+				cfg.team_mode == 2 ? (1u + ((i + (match.seed & 1u)) % std::min(3u, std::max(2u, n - 1u)))) : i;
+			c->send_set_player_team(i, team);
+		}
 		c->claim_player(1);
 		bb_quick_stage = 2;
 		bb_quick_frames = 0;

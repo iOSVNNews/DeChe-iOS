@@ -431,6 +431,71 @@ public:
 		require(arc2.stats.hp == arc_before - (pc::slinger.attack + 2), "Slinger deals +2 bonus vs archer");
 		require(uwv.walkable(20, 12, false, 1) && !uwv.walkable(20, 12, false, 2), "Gate passes friendly units and blocks enemies");
 
+		// Wave 3B: collision separation, stances, wonder/artifact victories, diplomacy/tribute, and v3 save/load.
+		World w3;
+		TestServer w3Server;
+		setup(w3, w3Server);
+		w3.scn.players[1].team = 1;
+		w3.scn.players[2].team = 2;
+		w3.create_terrain();
+		w3.create_players();
+		w3.add_unit(ET::villager, 1, 15.0f, 15.0f);
+		w3.add_unit(ET::villager, 1, 15.0f, 15.05f);
+		w3.separate_units();
+		std::vector<Entity *> v3;
+		for (auto &kv : w3.entities) if (kv.second.playerid == 1 && kv.second.type == ET::villager) v3.push_back(&kv.second);
+		require(v3.size() == 2 && std::hypot(v3[0]->x - v3[1]->x, v3[0]->y - v3[1]->y) > 0.10f, "Separate stacked units");
+
+		w3.add_unit(ET::melee1, 1, 25.0f, 25.0f);
+		w3.add_unit(ET::archer, 2, 29.0f, 25.0f);
+		auto &sg = find(w3, ET::melee1, 1);
+		sg.stance = UnitStance::stand_ground;
+		sg.anchor_x = 25.0f; sg.anchor_y = 25.0f;
+		WorldView wv3(w3);
+		sg.attack(wv3, find(w3, ET::archer, 2), true);
+		require(sg.x == 25.0f && sg.y == 25.0f, "Stand ground melee unit does not chase");
+
+		w3.add_building(ET::wonder, 1, 10, 10);
+		w3.update_objectives();
+		require(w3.wonder_team == 1 && w3.wonder_ticks == 200 && !w3.gameover, "Completed Wonder starts 200s countdown");
+		w3.wonder_ticks = 1;
+		w3.update_objectives();
+		require(w3.gameover && w3Server.winner == 1, "Wonder countdown ends in victory");
+
+		World objw;
+		TestServer objServer;
+		setup(objw, objServer);
+		objw.scn.players[1].team = 1;
+		objw.scn.players[2].team = 2;
+		objw.create_terrain();
+		objw.create_players();
+		objw.add_objective(ET::artifact, 0, 18.0f, 18.0f);
+		objw.add_unit(ET::melee1, 1, 18.5f, 18.0f);
+		objw.update_objectives();
+		require(objw.objective_team == 1 && objw.objective_ticks == 200, "Captured artifact starts 200s countdown");
+		objw.campaign_briefing = "Destroy all enemies";
+		std::string s3 = (std::filesystem::temp_directory_path() / "deche-test-v3.deche").string();
+		require(objw.save_game(s3), "Save v3 state");
+		World objLoad; TestServer objLoadServer; objLoad.s = &objLoadServer;
+		require(objLoad.load_game(s3) && objLoad.objective_team == 1 && objLoad.objective_ticks == 200 &&
+		        objLoad.campaign_briefing == "Destroy all enemies", "Load v3 preserves countdown and briefing");
+		std::filesystem::remove(s3);
+		objw.objective_ticks = 1;
+		objw.update_objectives();
+		require(objw.gameover && objServer.winner == 1, "Artifact countdown ends in victory");
+
+		Server srv;
+		srv.w.s = &srv;
+		setup(srv.w, srv);
+		srv.w.players[1].res = Resources(200, 200, 0, 0);
+		srv.w.players[2].res = Resources(0, 0, 0, 0);
+		srv.toggle_ally(1, 2);
+		require(srv.w.players[1].init.team == srv.w.players[2].init.team, "Diplomacy toggle allies two players");
+		require(srv.tribute(1, 2, 0, 100), "Tribute succeeds");
+		require(srv.w.players[1].res.food == 100 && srv.w.players[2].res.food == 75, "Tribute deducts 25% fee before Coinage");
+		srv.cycle_speed();
+		require(srv.match_speed() > 1.0, "Cycle speed increases speed from 1.0x");
+
 		World large;
 		TestServer largeServer;
 		setup(large,largeServer,true);
@@ -518,6 +583,16 @@ int main(int argc, char **argv) {
 			if (!bb::extract_game_zip(zip, out.string(), error)) throw std::runtime_error(error);
 			for (int i=0; i<aoe::pc_map_count; ++i) {
 				for (unsigned count : {2u, 8u}) aoe::GameplayTest::check_map(out.string(),i,count);
+			}
+			{
+				aoe::World cmp; aoe::TestServer cmpServer;
+				cmp.s = &cmpServer; cmp.game_root = out.string(); cmp.map_index = 0; cmp.map_mode = 2;
+				for (unsigned i = 1; i <= 4; ++i) cmp.scn.players.emplace_back("Player", 0, i, aoe::Resources());
+				cmp.create_terrain();
+				aoe::require(cmp.campaign_loaded, "Campaign scenario loads terrain and metadata");
+				cmp.create_players();
+				cmp.create_entities();
+				aoe::require(cmp.entities.size() > 10, "Campaign scenario places mission units and buildings");
 			}
 			std::cout << "PASS: " << aoe::pc_map_count << " PC maps with 2 and 8 players" << std::endl;
 			aoe::io::DRS graphics((out / "data/graphics.drs").string());

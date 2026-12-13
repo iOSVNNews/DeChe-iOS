@@ -106,9 +106,16 @@ void World::create_terrain() {
 	ZoneScoped;
 	this->t.resize(scn.width, scn.height, scn.seed, scn.players.size(), scn.wrap, scn.type);
 	gate_owners.assign(size_t(t.w) * t.h, 0);
-	if (map_mode == 1 && t.random_map_pc(random_map, (unsigned)std::max(2, non_gaia_players()), pc_tiles))
+	campaign_loaded = false;
+	campaign_briefing.clear();
+	if (map_mode == 1 && t.random_map_pc(random_map, (unsigned)std::max(2, non_gaia_players()), pc_tiles)) {
 		printf("[map] PC random map %u (%s) %u x %u\n", random_map, pc_random_maps[random_map].title, t.w, t.h);
-	else if (!t.campaign_map(game_root, map_index, pc_tiles)) t.generate();
+	} else if (map_mode == 2) {
+		campaign_loaded = t.campaign_scenario(game_root, map_index, pc_tiles, campaign_data);
+		campaign_briefing = campaign_data.instructions;
+		if (!campaign_loaded) t.generate();
+		else printf("[map] PC campaign scenario %u x %u (%zu objects)\n", t.w, t.h, campaign_data.objects.size());
+	} else if (!t.campaign_map(game_root, map_index, pc_tiles)) t.generate();
 	else printf("[map] PC campaign terrain %u x %u\n", t.w,t.h);
 }
 
@@ -271,6 +278,64 @@ void World::unload_transport(Entity &ship) {
 	ship.unload_pending = false;
 }
 
+void World::separate_units() {
+	if (!t.w || !t.h) return;
+	const int cell = 2;
+	const int cols = (int(t.w) + cell - 1) / cell;
+	const int rows = (int(t.h) + cell - 1) / cell;
+	std::vector<int> head(size_t(cols) * rows, -1);
+	struct Node { Entity *e; int next; };
+	std::vector<Node> nodes;
+	nodes.reserve(128);
+	for (auto &kv : entities) {
+		Entity &e = kv.second;
+		if (!e.is_alive() || e.is_garrisoned() || e.is_building() || is_resource(e.type) ||
+		    is_objective(e.type) || e.type == EntityType::bird1 || is_boat(e.type))
+			continue;
+		int cx = std::clamp(int(e.x) / cell, 0, cols - 1);
+		int cy = std::clamp(int(e.y) / cell, 0, rows - 1);
+		size_t b = size_t(cy) * cols + cx;
+		nodes.push_back({&e, head[b]});
+		head[b] = int(nodes.size()) - 1;
+	}
+	WorldView wv(*this);
+	for (int i = 0; i < int(nodes.size()); ++i) {
+		Entity &a = *nodes[i].e;
+		int cx = std::clamp(int(a.x) / cell, 0, cols - 1);
+		int cy = std::clamp(int(a.y) / cell, 0, rows - 1);
+		for (int dy = -1; dy <= 1; ++dy) {
+			int ny = cy + dy;
+			if (ny < 0 || ny >= rows) continue;
+			for (int dx = -1; dx <= 1; ++dx) {
+				int nx = cx + dx;
+				if (nx < 0 || nx >= cols) continue;
+				for (int j = head[size_t(ny) * cols + nx]; j >= 0; j = nodes[j].next) {
+					if (j <= i) continue;
+					Entity &b = *nodes[j].e;
+					float rx = a.x - b.x, ry = a.y - b.y;
+					float d2 = rx * rx + ry * ry;
+					if (d2 >= 0.30f) continue; // radius ~0.55 tile
+					float d = std::sqrt(d2);
+					float ux = d > 0.001f ? rx / d : ((i & 1) ? 0.7f : -0.7f);
+					float uy = d > 0.001f ? ry / d : ((i & 2) ? 0.7f : -0.7f);
+					float push = 0.06f;
+					auto nudge = [&](Entity &u, float sx, float sy) {
+						if (u.state == EntityState::attack) return;
+						float tx = u.x + sx, ty = u.y + sy;
+						if (wv.walkable(int(std::round(tx)), int(std::round(ty)), false, u.playerid)) {
+							u.x = tx;
+							u.y = ty;
+							dirty_entities.emplace(u.ref);
+						}
+					};
+					nudge(a, ux * push, uy * push);
+					nudge(b, -ux * push, -uy * push);
+				}
+			}
+		}
+	}
+}
+
 void World::tick_entities() {
 	ZoneScoped;
 
@@ -312,6 +377,20 @@ void World::tick_entities() {
 
 		if (alive && !ent.is_alive())
 			died_entities.emplace(ent.ref);
+
+		if (ent.is_alive() && ent.state == EntityState::alive && is_soldier(ent.type) && !is_boat(ent.type) &&
+		    (fog_ticks & 3) == (unsigned(ent.ref.first) & 3)) {
+			float rad = ent.stance == UnitStance::stand_ground ? float(ent.attack_range()) + 0.5f :
+				ent.stance == UnitStance::defensive ? float(ent.attack_range()) + 3.0f : float(ent.attack_range()) + 6.0f;
+			if (Entity *foe = nearest_enemy(ent, rad)) {
+				if (ent.stance != UnitStance::stand_ground || ent.in_range(*foe)) {
+					if (ent.task_attack(*foe)) dirty = true;
+				}
+			} else if (ent.stance == UnitStance::defensive &&
+			           std::hypot(ent.x - ent.anchor_x, ent.y - ent.anchor_y) > 4.0f) {
+				if (ent.task_move(ent.anchor_x, ent.anchor_y)) dirty = true;
+			}
+		}
 
 		switch (ent.state) {
 			case EntityState::dying:
@@ -435,6 +514,8 @@ void World::tick_entities() {
 	// now iterate all killed entities
 	for (IdPoolRef ref : killed_entities)
 		nuke_ref(ref);
+
+	if ((fog_ticks & 1) == 0) separate_units();
 }
 
 /** Iterate all particles and remove those whose animation has ended. */
@@ -1102,6 +1183,20 @@ void World::create_players() {
 		// TODO send view to client
 	}
 	player_fog.assign(players.size(), std::vector<uint8_t>(size, scn.explored ? 2 : 0));
+	if (map_mode == 2 && campaign_loaded) {
+		for (unsigned i = first_player_idx; i < players.size() && i - 1 < 8; ++i) {
+			const auto &cp = campaign_data.players[i - 1];
+			if (!cp.name.empty()) players[i].init.name = cp.name;
+			players[i].res = Resources(cp.wood, cp.food, cp.gold, cp.stone);
+			// Map Player 1's diplomacy (0 = allied -> team 1; enemy -> separate team i).
+			uint8_t rel = campaign_data.players[0].diplomacy[i - 1];
+			if (i > 1) {
+				unsigned tm = rel == 0 ? players[1].init.team : i;
+				players[i].init.team = tm;
+				if (i < scn.players.size()) scn.players[i].team = tm;
+			}
+		}
+	}
 }
 
 static void apply_civ_bonuses(Entity &e, const std::string &civ) {
@@ -1337,9 +1432,18 @@ void World::add_unit(EntityType t, unsigned player, float x, float y, float angl
 
 	auto p = entities.emplace(t, player, x, y, angle, state);
 	assert(p.second);
+	p.first->second.anchor_x = x;
+	p.first->second.anchor_y = y;
 	apply_civ_bonuses(p.first->second, players.at(player).init.civilization());
 
 	players.at(player).new_entity(p.first->second);
+}
+
+IdPoolRef World::add_objective(EntityType t, unsigned player, float x, float y) {
+	auto p = entities.emplace(t, player, x, y, 0.f, EntityState::alive);
+	assert(p.second);
+	players.at(player).new_entity(p.first->second);
+	return p.first->first;
 }
 
 void World::add_resource(EntityType t, float x, float y, unsigned subimage) {
@@ -1377,6 +1481,8 @@ void World::spawn_unit(EntityType t, unsigned player, float x, float y, float an
 	assert(p.second);
 
 	auto &ref = p.first;
+	ref->second.anchor_x = x;
+	ref->second.anchor_y = y;
 	apply_civ_bonuses(ref->second, players.at(player).init.civilization());
 	ref->second.apply_upgrades(players.at(player).development.completed);
 	equip_unit(ref->second, players.at(player).development.gear);
@@ -1400,7 +1506,110 @@ void World::create_entities() {
 	entities.clear();
 	train_queues.clear();
 	strategy_ticks = 0;
+	wonder_team = wonder_ticks = objective_team = objective_ticks = 0;
 	gate_owners.assign(size_t(t.w) * t.h, 0);
+
+	if (map_mode == 2 && campaign_loaded && !campaign_data.objects.empty()) {
+		auto map_pc_unit = [](uint16_t id, EntityType &out, bool &is_res, bool &is_bld, bool &is_obj) -> bool {
+			using E = EntityType;
+			is_res = is_bld = is_obj = false;
+			switch (id) {
+			case 109: case 71: out = E::town_center; is_bld = true; return true;
+			case 12: case 132: out = E::barracks; is_bld = true; return true;
+			case 70: case 154: out = E::house; is_bld = true; return true;
+			case 68: out = E::granary; is_bld = true; return true;
+			case 103: case 105: out = E::storage_pit; is_bld = true; return true;
+			case 84: case 116: out = E::market; is_bld = true; return true;
+			case 50: out = E::farm; is_bld = true; return true;
+			case 87: out = E::range; is_bld = true; return true;
+			case 101: case 86: out = E::stable; is_bld = true; return true;
+			case 104: out = E::temple; is_bld = true; return true;
+			case 0: out = E::academy; is_bld = true; return true;
+			case 49: out = E::siege; is_bld = true; return true;
+			case 82: out = E::government; is_bld = true; return true;
+			case 45: case 133: out = E::dock; is_bld = true; return true;
+			case 79: case 199: case 69: case 278: case 236: case 380: case 383: out = E::tower; is_bld = true; return true;
+			case 72: case 117: case 155: out = E::wall; is_bld = true; return true;
+			case 276: out = E::wonder; is_bld = true; return true;
+			case 83: case 119: case 120: case 122: case 123: case 124: case 251: case 293: out = E::villager; return true;
+			case 73: case 74: out = E::melee1; return true;
+			case 347: out = E::slinger; return true;
+			case 75: case 76: case 77: case 282: out = E::swordsman; return true;
+			case 4: case 5: case 6: out = E::archer; return true;
+			case 41: out = E::chariot_archer; return true;
+			case 25: out = E::elephant_archer; return true;
+			case 39: case 281: case 237: out = E::horse_archer; return true;
+			case 299: out = E::scout; return true;
+			case 40: case 339: out = E::chariot; return true;
+			case 37: case 38: case 283: case 62: case 233: case 375: case 376: case 381: out = E::cavalry; return true;
+			case 338: out = E::camel; return true;
+			case 46: case 345: out = E::war_elephant; return true;
+			case 93: case 94: case 291: case 58: case 63: case 227: out = E::hoplite; return true;
+			case 35: case 36: case 280: case 235: out = E::catapult; return true;
+			case 11: case 279: out = E::ballista; return true;
+			case 125: case 228: out = E::priest; return true;
+			case 13: case 14: out = E::fishing_boat; return true;
+			case 19: case 20: case 21: case 250: case 277: out = E::warship; return true;
+			case 360: out = E::fire_galley; return true;
+			case 17: case 18: out = E::transport_boat; return true;
+			case 15: case 16: out = E::trade_boat; return true;
+			case 59: out = E::berries; is_res = true; return true;
+			case 66: out = E::gold; is_res = true; return true;
+			case 102: out = E::stone; is_res = true; return true;
+			case 65: case 384: case 262: out = E::gazelle; is_res = true; return true;
+			case 48: case 90: case 1: case 89: case 126: case 362: out = E::elephant; is_res = true; return true;
+			case 52: case 53: case 260: case 263: case 370: out = E::fish; is_res = true; return true;
+			case 159: case 10: out = E::artifact; is_obj = true; return true;
+			case 158: case 163: out = E::ruins; is_obj = true; return true;
+			case 113: case 114: case 121: case 129: case 134: case 135: case 136: case 137: case 139: case 140:
+			case 141: case 142: case 143: case 144: case 145: case 146: case 147: case 148: case 149: case 150:
+			case 151: case 152: case 153: case 161: case 164: case 165: case 166: case 169: case 193: case 194:
+			case 195: case 197: case 198: case 203: case 226: case 343: case 365: case 366: case 367: case 391:
+			case 392: case 393: case 56:
+				out = (id >= 365 || id <= 153) ? grass_tree(id) : desert_tree(id);
+				is_res = true;
+				return true;
+			default: return false;
+			}
+		};
+		size_t tree_count = 0;
+		for (const auto &obj : campaign_data.objects) {
+			if (obj.player >= players.size()) continue;
+			EntityType et{};
+			bool is_res = false, is_bld = false, is_obj = false;
+			if (!map_pc_unit(obj.type, et, is_res, is_bld, is_obj)) continue;
+			if (is_tree(et) && ++tree_count % std::max<size_t>(1, (t.w * t.h) / 5000) != 0) continue;
+			int ix = std::clamp(int(std::round(obj.x)), 1, int(t.w) - 2);
+			int iy = std::clamp(int(std::round(obj.y)), 1, int(t.h) - 2);
+			if (is_res) {
+				if (et == EntityType::fish && !is_water(Terrain::tile_type(t.tile_at(ix, iy)))) continue;
+				if (et != EntityType::fish && t.is_obstructed(ix, iy)) continue;
+				add_resource(et, float(ix), float(iy), et == EntityType::fish ? 12 : 0);
+			} else if (is_obj) {
+				add_objective(et, obj.player, float(ix), float(iy));
+			} else if (is_bld) {
+				if (can_place(et, ix, iy)) {
+					add_building(et, obj.player, ix, iy);
+					unsigned unlock = unlock_age(et);
+					if (players[obj.player].development.age < unlock) players[obj.player].development.age = unlock;
+					if (et == EntityType::farm) entities.rbegin()->second.food_left = pc::farm_food;
+				}
+			} else {
+				add_unit(et, obj.player, obj.x, obj.y, obj.angle);
+				unsigned unlock = unlock_age(et);
+				if (players[obj.player].development.age < unlock) players[obj.player].development.age = unlock;
+			}
+		}
+		bool p1_alive = false;
+		for (const auto &kv : entities)
+			if (kv.second.playerid == 1 && !is_objective(kv.second.type)) { p1_alive = true; break; }
+		if (p1_alive) {
+			update_fog();
+			return;
+		}
+		entities.clear();
+		gate_owners.assign(size_t(t.w) * t.h, 0);
+	}
 
 	/*
 	strategy:
@@ -1559,6 +1768,15 @@ void World::create_entities() {
 			default: add_resource(grass_tree(j), px, py, 0); break;
 			}
 		}
+	}
+	// Place neutral artifacts and ruins on middle ground for Relic/Ruins victory.
+	unsigned obj_placed = 0;
+	for (unsigned k = 0; k < 24 && obj_placed < 4; ++k) {
+		int ox = int(t.w / 4 + (re() % std::max(4u, t.w / 2)));
+		int oy = int(t.h / 4 + (re() % std::max(4u, t.h / 2)));
+		if (!can_place(EntityType::house, ox, oy)) continue;
+		add_objective(obj_placed < 2 ? EntityType::artifact : EntityType::ruins, Player::gaia, float(ox), float(oy));
+		++obj_placed;
 	}
 	update_fog();
 }

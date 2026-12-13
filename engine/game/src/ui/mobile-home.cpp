@@ -110,7 +110,7 @@ void Engine::show_mobile_home() {
 		text(status, 15, ImVec2(origin.x + (W - ts.x) / 2, y + 3 * (bh + gap) + 7 * u), IM_COL32(255, 224, 175, 255));
 	}
 	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.10f, 0.075f, 0.055f, 0.99f));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(26 * u, 16 * u));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24 * u, 14 * u));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6 * u);
 	ImGui::SetNextWindowPos(ImVec2(origin.x + W / 2, origin.y + H / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSize(ImVec2(std::min(742 * u, W - 50), 0));
@@ -127,7 +127,7 @@ void Engine::show_mobile_home() {
 			for (int i = 0; i < n; ++i) {
 				if (i) ImGui::SameLine();
 				ImGui::PushStyleColor(ImGuiCol_Button, i == value ? ImVec4(.61f,.36f,.13f,1) : ImVec4(.2f,.14f,.1f,1));
-				if (ImGui::Button(labels[i], ImVec2(width, 43 * u))) value = i;
+				if (ImGui::Button(labels[i], ImVec2(width, 38 * u))) value = i;
 				ImGui::PopStyleColor();
 			}
 			ImGui::PopID();
@@ -135,11 +135,12 @@ void Engine::show_mobile_home() {
 		};
 		static int page = 0;
 		const char *rivals[] = {"1", "2", "3", "4", "5", "6", "7"};
-		const char *resources[] = {"Tiêu chuẩn", "Dồi dào"};
+		const char *resources[] = {"Tiêu chuẩn", "Dồi dào", "Death Match"};
+		const char *teams[] = {"Tự do", "2 phe", "Ngẫu nhiên"};
 		const char *levels[] = {"Dễ", "Vừa", "Khó"};
-		const char *map_modes[] = {"Địa hình PC (64)", "Random Map PC (10)"};
+		const char *map_modes[] = {"Địa hình (64)", "Random (10)", "Chiến dịch (64)"};
 		const char *rmap_sizes[] = {"72×72", "120×120", "168×168", "250×250"};
-		int mode = choices("Kiểu bản đồ", map_modes, 2, cfg.map_mode);
+		int mode = choices("Kiểu bản đồ", map_modes, 3, cfg.map_mode);
 		int rmap = cfg.random_map;
 		int rsize = cfg.random_size;
 		int size = cfg.map_size;
@@ -202,10 +203,14 @@ void Engine::show_mobile_home() {
 		int pace = choices("Tốc độ", speeds, 3, cfg.pace);
 		int level = choices("Độ khó AI", levels, 3, cfg.difficulty);
 		int count = 1 + choices("Đối thủ", rivals, 7, cfg.opponents - 1);
-		bool rich = choices("Tài nguyên", resources, 2, cfg.rich_start) != 0;
+		int tmode = choices("Chia đội", teams, 3, cfg.team_mode);
+		int rmode = choices("Tài nguyên", resources, 3, cfg.death_match ? 2 : (cfg.rich_start ? 1 : 0));
+		bool rich = rmode == 1, dm = rmode == 2;
 		if (pace != cfg.pace || level != cfg.difficulty || size != cfg.map_size || count != cfg.opponents ||
-		    rich != cfg.rich_start || mode != cfg.map_mode || rmap != cfg.random_map || rsize != cfg.random_size) {
-			cfg.pace = pace; cfg.difficulty = level; cfg.map_size = size; cfg.opponents = count; cfg.rich_start = rich;
+		    rich != cfg.rich_start || dm != cfg.death_match || tmode != cfg.team_mode ||
+		    mode != cfg.map_mode || rmap != cfg.random_map || rsize != cfg.random_size) {
+			cfg.pace = pace; cfg.difficulty = level; cfg.map_size = size; cfg.opponents = count;
+			cfg.rich_start = rich; cfg.death_match = dm; cfg.team_mode = tmode;
 			cfg.map_mode = mode; cfg.random_map = rmap; cfg.random_size = rsize;
 			save();
 		}

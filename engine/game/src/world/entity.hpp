@@ -21,6 +21,12 @@ enum class EntityState {
 	garrisoned,   // boarded inside a transport ship
 };
 
+enum class UnitStance : uint8_t {
+	aggressive,
+	defensive,
+	stand_ground,
+};
+
 enum class EntityTaskType {
 	move,
 	infer, // use context to determine task
@@ -122,6 +128,8 @@ public:
 	// Local simulation only. Clients receive positions and deposited balances.
 	Resources cargo;
 	TechMask upgrades{};
+	UnitStance stance = UnitStance::aggressive;
+	float anchor_x = 0, anchor_y = 0;
 	void apply_upgrades(const TechMask &learned);
 	bool has(Upgrade u) const noexcept { return upgrades.has(u); }
 	unsigned melee_armor() const noexcept;
