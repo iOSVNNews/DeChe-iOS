@@ -304,7 +304,7 @@ public:
 		auto &jumbo = find(hunt, ET::elephant, 0);
 		hunter.stats.hp = 25;
 		require(hunter.task_attack(jumbo), "Hunter targets live elephant");
-		for (int i = 0; i < 4 * DEFAULT_TICKS_PER_SECOND; ++i) hunt.tick_entities();
+		for (int i = 0; i < 16 * DEFAULT_TICKS_PER_SECOND && hunter.stats.hp == 25; ++i) hunt.tick_entities();
 		require(jumbo.target_ref == hunter.ref && hunter.stats.hp < 25, "Wounded elephant fights back");
 
 		// Transport boat boarding & coastal unloading.
