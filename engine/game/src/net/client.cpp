@@ -416,6 +416,7 @@ void Client::start_game() {
 	std::lock_guard<std::mutex> lk(m_eng);
 
 	g.set_players(scn.players);
+	g.running = true;
 
 	puts("start game");
 	if (eng)
@@ -627,7 +628,10 @@ void Client::set_username(const std::string &s) {
 
 /** set me to \a ref. NOTE assuming mutex \a m has already been acquired. */
 void Client::set_me(IdPoolRef ref) {
-	me = ref;
+	{
+		lock lk(m);
+		me = ref;
+	}
 	modflags |= (unsigned)ClientModFlags::ref;
 }
 

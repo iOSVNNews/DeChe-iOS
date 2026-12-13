@@ -588,6 +588,7 @@ public:
 	}
 
 	bool is_running() const noexcept override { return g.running; }
+	bool is_joined() { lock lk(m); return m_connected && me != invalid_ref; }
 
 	void start(const char *host, uint16_t port, bool run=true);
 	void stop() override;
