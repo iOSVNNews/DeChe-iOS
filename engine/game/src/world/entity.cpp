@@ -682,6 +682,8 @@ const EntityBldInfo &Entity::bld_info() const {
 }
 
 const EntityImgInfo &Entity::img_info() const {
+	if (is_cheat_unit(type))
+		return entity_img_info.at(entity_img_info.size() - 5u + (unsigned(type) - unsigned(EntityType::bigdaddy)));
 	return entity_img_info.at((unsigned)type - (unsigned)entity_img_info[0].type);
 }
 
@@ -746,7 +748,7 @@ bool Entity::imgtick(unsigned n) noexcept {
 	unsigned face = faces[uface];
 	xflip = uface < 3;
 
-	if (type >= entity_img_info[0].type && type <= entity_img_info.back().type) {
+	if ((type >= EntityType::bird1 && type <= EntityType::trade_boat) || is_cheat_unit(type)) {
 		const EntityImgInfo &img = img_info();
 
 		switch (state) {
