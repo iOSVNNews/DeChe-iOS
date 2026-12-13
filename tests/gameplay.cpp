@@ -1,4 +1,5 @@
 #include "../engine/game/src/engine.hpp"
+#include "../engine/game/src/world/pc_random_maps.hpp"
 #include "bb_ios.h"
 
 #define MINIZ_HEADER_FILE_ONLY
