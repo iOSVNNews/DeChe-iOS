@@ -296,6 +296,13 @@ bool Entity::attack(WorldView &wv) noexcept {
 		lookat(t->x,t->y);
 		return try_state(EntityState::attack);
 	}
+	if (stance == UnitStance::stand_ground) {
+		target_ref = invalid_ref;
+		return set_state(EntityState::alive);
+	}
+	if (stance == UnitStance::defensive && std::hypot(t->x - anchor_x, t->y - anchor_y) > 8.0f) {
+		return task_move(anchor_x, anchor_y);
+	}
 
 	bool d = try_state(EntityState::attack_follow);
 	target_x = t->x;
@@ -572,6 +579,8 @@ bool Entity::task_move(float x, float y) noexcept {
 	this->target_ref = invalid_ref;
 	this->target_x = x;
 	this->target_y = y;
+	this->anchor_x = x;
+	this->anchor_y = y;
 	this->state = EntityState::moving;
 	autotask = false;
 

@@ -72,7 +72,7 @@ bool World::save_game(const std::string &path) {
 	if (!out) return false;
 
 	const char magic[4] = {'D', 'C', 'H', '1'};
-	const uint32_t version = 2;
+	const uint32_t version = 3;
 	out.write(magic, 4);
 	write_pod(out, version);
 
@@ -84,6 +84,11 @@ bool World::save_game(const std::string &path) {
 	write_pod(out, speed);
 	write_pod(out, strategy_ticks);
 	write_pod(out, gameover);
+	write_pod(out, wonder_team);
+	write_pod(out, wonder_ticks);
+	write_pod(out, objective_team);
+	write_pod(out, objective_ticks);
+	write_str(out, campaign_briefing);
 
 	write_pod(out, scn.width);
 	write_pod(out, scn.height);
@@ -170,6 +175,10 @@ bool World::save_game(const std::string &path) {
 		write_pod(out, e.autotask);
 		write_res(out, e.cargo);
 		write_pod(out, e.upgrades);
+		uint8_t stn = (uint8_t)e.stance;
+		write_pod(out, stn);
+		write_pod(out, e.anchor_x);
+		write_pod(out, e.anchor_y);
 		write_pod(out, e.work_credit);
 		write_pod(out, e.build_ticks);
 		write_pod(out, e.food_left);
@@ -218,11 +227,13 @@ bool World::load_game(const std::string &path) {
 	char magic[4]{};
 	uint32_t version = 0;
 	if (!in.read(magic, 4) || std::memcmp(magic, "DCH1", 4) != 0) return false;
-	if (!read_pod(in, version) || version != 2) return false;
+	if (!read_pod(in, version) || version != 3) return false;
 
 	uint32_t speed = 4;
 	if (!read_pod(in, map_index) || !read_pod(in, map_mode) || !read_pod(in, random_map) ||
-	    !read_pod(in, ai_level) || !read_pod(in, speed) || !read_pod(in, strategy_ticks) || !read_pod(in, gameover))
+	    !read_pod(in, ai_level) || !read_pod(in, speed) || !read_pod(in, strategy_ticks) || !read_pod(in, gameover) ||
+	    !read_pod(in, wonder_team) || !read_pod(in, wonder_ticks) ||
+	    !read_pod(in, objective_team) || !read_pod(in, objective_ticks) || !read_str(in, campaign_briefing))
 		return false;
 	logic_gamespeed = speed;
 
@@ -306,15 +317,17 @@ bool World::load_game(const std::string &path) {
 		auto ins = entities.emplace((EntityType)et, pid, x, y, angle, EntityState::alive);
 		Entity &e = ins.first->second;
 		ref_map[old_ref] = e.ref;
-		uint8_t st = 0;
+		uint8_t st = 0, stn = 0;
 		uint32_t pass_n = 0;
 		if (!read_pod(in, e.target_ref) || !read_pod(in, e.target_x) || !read_pod(in, e.target_y) ||
 		    !read_pod(in, e.subimage) || !read_pod(in, st) || !read_pod(in, e.xflip) || !read_pod(in, e.autotask) ||
-		    !read_res(in, e.cargo) || !read_pod(in, e.upgrades) || !read_pod(in, e.work_credit) ||
+		    !read_res(in, e.cargo) || !read_pod(in, e.upgrades) || !read_pod(in, stn) ||
+		    !read_pod(in, e.anchor_x) || !read_pod(in, e.anchor_y) || !read_pod(in, e.work_credit) ||
 		    !read_pod(in, e.build_ticks) || !read_pod(in, e.food_left) || !read_pod(in, e.cooldown) ||
 		    !read_pod(in, e.convert_progress) || !read_str(in, e.civ_tag) || !read_pod(in, pass_n) || pass_n > 16)
 			return false;
 		e.state = (EntityState)st;
+		e.stance = (UnitStance)stn;
 		e.passengers.resize(pass_n);
 		for (uint32_t j = 0; j < pass_n; ++j)
 			if (!read_pod(in, e.passengers[j])) return false;

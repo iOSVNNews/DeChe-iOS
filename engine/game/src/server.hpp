@@ -118,8 +118,14 @@ class World final {
 	std::vector<std::vector<uint8_t>> player_fog;
 	void set_gate(int x, int y, unsigned pid);
 	unsigned fog_ticks = 0;
-	std::string game_root, load_path;
+	unsigned wonder_team = 0, wonder_ticks = 0, objective_team = 0, objective_ticks = 0;
+	Terrain::CampaignData campaign_data;
+	bool campaign_loaded = false;
+	std::string game_root, load_path, campaign_briefing;
 	unsigned ai_level = 1, map_index = 0, map_mode = 0, random_map = 3;
+	void separate_units();
+	IdPoolRef add_objective(EntityType t, unsigned player, float x, float y);
+	void update_objectives();
 	friend class Server;
 	IServer *s;
 	bool gameover;
@@ -266,9 +272,20 @@ class Server final : public ServerSocketController, public IServer {
 
 	friend Debug;
 	friend World;
+	friend class GameplayTest;
 public:
 	static constexpr unsigned max_peers = 255; // could be more. it's just to prevent DoS
 	Server();
+	struct DiplomacyRow {
+		unsigned pid, team;
+		int64_t score;
+		bool alive;
+		std::string name, civ;
+		uint32_t kills, losses, razings, economy, religion, tech;
+	};
+	struct CountdownStatus {
+		unsigned wonder_team = 0, wonder_sec = 0, objective_team = 0, objective_sec = 0;
+	};
 	void configure_match(const std::string &root, unsigned level, unsigned map, int pace,
 	                     unsigned mode = 0, unsigned rmap = 3, const std::string &save_in = "") {
 		w.logic_gamespeed = pace == 0 ? 3 : pace == 1 ? 4 : 6;
@@ -278,6 +295,78 @@ public:
 		w.game_root = root;
 		w.load_path = save_in;
 		w.ai_level = std::min(2u, level);
+	}
+	void cycle_speed() {
+		std::lock_guard<std::mutex> guard(w.m);
+		unsigned cur = w.logic_gamespeed.load();
+		unsigned next = cur <= 3 ? 4 : cur == 4 ? 6 : cur == 6 ? 8 : 3;
+		w.logic_gamespeed = next;
+		if (m_running) {
+			NetPkg pkg;
+			pkg.set_gamespeed(NetGamespeedType::increase, next);
+			broadcast(pkg);
+		}
+	}
+	void cycle_stance(IdPoolRef ref) {
+		std::lock_guard<std::mutex> guard(w.m);
+		auto *u = w.entities.try_get(ref);
+		if (!u || !u->is_alive()) return;
+		uint8_t s = (uint8_t(u->stance) + 1) % 3;
+		u->stance = UnitStance(s);
+		u->anchor_x = u->x;
+		u->anchor_y = u->y;
+	}
+	UnitStance entity_stance(IdPoolRef ref) {
+		std::lock_guard<std::mutex> guard(w.m);
+		auto *u = w.entities.try_get(ref);
+		return u ? u->stance : UnitStance::aggressive;
+	}
+	std::vector<DiplomacyRow> diplomacy_rows() {
+		std::lock_guard<std::mutex> guard(w.m);
+		std::vector<DiplomacyRow> out;
+		for (unsigned i = first_player_idx; i < w.players.size(); ++i) {
+			Player &p = w.players[i];
+			auto sc = p.get_score();
+			out.push_back({i, p.init.team, sc.score, p.alive, p.init.name, p.init.civilization(),
+				sc.kills, sc.losses, sc.razings, uint32_t(std::max<int64_t>(0, sc.economy_score)),
+				sc.religion_score, sc.technology_score});
+		}
+		return out;
+	}
+	void toggle_ally(unsigned me_pid, unsigned other_pid) {
+		std::lock_guard<std::mutex> guard(w.m);
+		if (me_pid < first_player_idx || other_pid < first_player_idx ||
+		    me_pid >= w.players.size() || other_pid >= w.players.size() || me_pid == other_pid) return;
+		unsigned my_team = w.players[me_pid].init.team ? w.players[me_pid].init.team : me_pid;
+		w.players[me_pid].init.team = my_team;
+		if (me_pid < w.scn.players.size()) w.scn.players[me_pid].team = my_team;
+		unsigned next_team = w.players[other_pid].init.team == my_team ? (other_pid + 10u) : my_team;
+		w.players[other_pid].init.team = next_team;
+		if (other_pid < w.scn.players.size()) w.scn.players[other_pid].team = next_team;
+		w.update_fog();
+	}
+	bool tribute(unsigned from_pid, unsigned to_pid, unsigned kind, int amount) {
+		std::lock_guard<std::mutex> guard(w.m);
+		if (from_pid >= w.players.size() || to_pid >= w.players.size() || from_pid == to_pid || amount <= 0) return false;
+		Player &src = w.players[from_pid], &dst = w.players[to_pid];
+		if (!dst.alive) return false;
+		Resources cost(kind == 1 ? amount : 0, kind == 0 ? amount : 0, kind == 2 ? amount : 0, kind == 3 ? amount : 0);
+		if (!src.res.can_afford(cost)) return false;
+		src.res -= cost;
+		bool no_fee = src.development.learned(Upgrade::coinage) || src.init.civilization() == "Palmyran";
+		int recv = no_fee ? amount : amount * 3 / 4;
+		dst.res += Resources(kind == 1 ? recv : 0, kind == 0 ? recv : 0, kind == 2 ? recv : 0, kind == 3 ? recv : 0);
+		w.resources_out.emplace(from_pid);
+		w.resources_out.emplace(to_pid);
+		return true;
+	}
+	CountdownStatus countdown_status() {
+		std::lock_guard<std::mutex> guard(w.m);
+		return {w.wonder_team, w.wonder_ticks, w.objective_team, w.objective_ticks};
+	}
+	std::string mission_briefing() {
+		std::lock_guard<std::mutex> guard(w.m);
+		return w.campaign_briefing;
 	}
 	bool save_game(const std::string &path) { return w.save_game(path); }
 	void fog_snapshot(unsigned player, std::vector<uint8_t> &out) {

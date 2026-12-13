@@ -21,6 +21,12 @@ enum class EntityState {
 	garrisoned,   // boarded inside a transport ship
 };
 
+enum class UnitStance : uint8_t {
+	aggressive,
+	defensive,
+	stand_ground,
+};
+
 enum class EntityTaskType {
 	move,
 	infer, // use context to determine task
@@ -122,6 +128,8 @@ public:
 	// Local simulation only. Clients receive positions and deposited balances.
 	Resources cargo;
 	TechMask upgrades{};
+	UnitStance stance = UnitStance::aggressive;
+	float anchor_x = 0, anchor_y = 0;
 	void apply_upgrades(const TechMask &learned);
 	bool has(Upgrade u) const noexcept { return upgrades.has(u); }
 	unsigned melee_armor() const noexcept;
@@ -230,6 +238,7 @@ public:
 	const EntityImgInfo &img_info() const;
 
 	bool imgtick(unsigned n) noexcept;
+	bool in_range(const Entity&) const noexcept;
 private:
 	void reset_anim() noexcept;
 	bool set_state(EntityState) noexcept;
@@ -239,7 +248,6 @@ private:
 	int goal_x = -1, goal_y = -1;
 	bool move(WorldView&, const Entity *target = nullptr) noexcept;
 	bool attack(WorldView&) noexcept;
-	bool in_range(const Entity&) const noexcept;
 
 	/* Compute facing angle and return euclidean distance. */
 	float lookat(float x, float y) noexcept;

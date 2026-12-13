@@ -230,19 +230,10 @@ void UICache::select_at(float mx, float my, bool select_area) {
 	SfxId sfx = SfxId::ui_click;
 
 	if (ent) {
-		switch (ent->type) {
-		case EntityType::town_center:
-			sfx = SfxId::towncenter;
-			break;
-		case EntityType::barracks:
-			sfx = SfxId::barracks;
-			break;
-		case EntityType::villager:
-		case EntityType::melee1:
-		case EntityType::priest:
-			sfx = SfxId::villager_random;
-			break;
-		}
+		if (ent->type == EntityType::town_center) sfx = SfxId::towncenter;
+		else if (is_building(ent->type)) sfx = SfxId::barracks;
+		else if (ent->type == EntityType::priest) sfx = SfxId::priest;
+		else if (is_worker(ent->type) || is_soldier(ent->type)) sfx = SfxId::villager_random;
 	}
 
 	// only play if valid and we can control the entity
@@ -312,12 +303,88 @@ bool UICache::bb_action(int action) {
 		return true;
 	}
 	if (!e->client || player_index() >= e->gv.players.size()) return false;
+	if (action == bb::cycle_speed) {
+		auto *host = dynamic_cast<Server *>(e->server.get());
+		if (!host) return notify("Chỉ hỗ trợ trong trận trên máy");
+		host->cycle_speed();
+		char buf[48];
+		snprintf(buf, sizeof buf, "Tốc độ game: %.2gx", host->match_speed());
+		e->sfx.play_sfx(SfxId::hud_click);
+		return notify(buf, true);
+	}
+	if (action == bb::cycle_stance) {
+		auto *host = dynamic_cast<Server *>(e->server.get());
+		if (!host || selected.empty()) return false;
+		UnitStance target_stance = UnitStance::aggressive;
+		bool any = false;
+		for (IdPoolRef ref : selected) {
+			const Entity *u = e->gv.try_get(ref);
+			if (u && u->playerid == player_index() && u->is_alive() && !is_building(u->type)) {
+				if (!any) {
+					host->cycle_stance(ref);
+					target_stance = host->entity_stance(ref);
+					any = true;
+				} else {
+					while (host->entity_stance(ref) != target_stance)
+						host->cycle_stance(ref);
+				}
+			}
+		}
+		if (!any) return false;
+		e->sfx.play_sfx(SfxId::hud_click);
+		const char *lbl = target_stance == UnitStance::defensive ? "Thế: Phòng thủ" :
+			target_stance == UnitStance::stand_ground ? "Thế: Đứng yên" : "Thế: Chủ động";
+		return notify(lbl, true);
+	}
+	if (action == bb::delete_ent) {
+		if (!e->client || !e->client->is_running()) return notify("Bấm Tiếp tục để ra lệnh");
+		if (selected.empty()) return notify("Chưa chọn đơn vị để xóa");
+		bool any = false;
+		for (IdPoolRef ref : selected) {
+			const Entity *u = e->gv.try_get(ref);
+			if (u && u->playerid == player_index() && u->is_alive()) {
+				e->client->entity_kill(ref);
+				any = true;
+			}
+		}
+		if (!any) return false;
+		selected.clear();
+		mobile_panel = 0;
+		e->sfx.play_sfx(SfxId::hud_click);
+		return notify("Đã xóa đơn vị đã chọn", true);
+	}
+	if (action >= bb::ally_toggle && action < bb::ally_toggle + int(MAX_PLAYERS)) {
+		auto *host = dynamic_cast<Server *>(e->server.get());
+		unsigned target = unsigned(action - bb::ally_toggle);
+		if (!host || target == player_index() || target >= e->gv.players.size()) return false;
+		host->toggle_ally(player_index(), target);
+		e->sfx.play_sfx(SfxId::chat);
+		return notify("Đã cập nhật quan hệ ngoại giao", true);
+	}
+	if (action >= bb::tribute && action < bb::tribute + int(MAX_PLAYERS) * 4) {
+		auto *host = dynamic_cast<Server *>(e->server.get());
+		unsigned code = unsigned(action - bb::tribute);
+		unsigned target = code / 4, kind = code % 4;
+		if (!host || target == player_index() || target >= e->gv.players.size()) return false;
+		if (!host->tribute(player_index(), target, kind, 100)) {
+			e->sfx.play_sfx(SfxId::queue_error);
+			return notify("Cần ít nhất 100 tài nguyên để viện trợ");
+		}
+		e->sfx.play_sfx(SfxId::chat);
+		return notify("Đã gửi viện trợ 100 tài nguyên", true);
+	}
+	if (action >= bb::play_taunt && action < bb::play_taunt + 50) {
+		unsigned tid = unsigned(action - bb::play_taunt);
+		e->sfx.play_taunt(TauntId(tid));
+		return notify("Đã phát tín hiệu giọng nói", true);
+	}
 	if (action != bb::center_camera) {
 		feedback.clear();
 		place_type = build_menu = -1;
 		bb::arm_selection(action == bb::box_workers && !bb::selection_armed());
 		if (action == bb::box_workers || action == bb::back) { mobile_panel = 0; return true; }
-		if (action >= bb::build_menu && action <= bb::leave_menu) {
+		if ((action >= bb::build_menu && action <= bb::leave_menu) ||
+		    action == bb::diplomacy_menu || action == bb::scores_menu) {
 			mobile_panel = mobile_panel == action ? 0 : action;
 			return true;
 		}
@@ -605,10 +672,21 @@ void UICache::command_at(float mx, float my) {
 			nearest_tap_target(mx, my, 24.f * ImGui::GetIO().DisplaySize.y / 600.f);
 
 		if (t != invalid_ref) {
+			const Entity *tgt = e->gv.try_get(t);
+			bool played = false;
 			for (IdPoolRef r : selected) {
 				Entity *ent = e->gv.try_get(r);
-				if (ent && ent->playerid == player_index() && ent->is_alive() && !ent->is_garrisoned() && !is_building(ent->type))
+				if (ent && ent->playerid == player_index() && ent->is_alive() && !ent->is_garrisoned() && !is_building(ent->type)) {
 					e->client->entity_infer(ent->ref, t);
+					if (!played) {
+						played = true;
+						if (ent->type == EntityType::priest) e->sfx.play_sfx(SfxId::priest_attack_random);
+						else if (tgt && is_tree(tgt->type)) e->sfx.play_sfx(SfxId::worker_wood_attack);
+						else if (tgt && (tgt->type == EntityType::gold || tgt->type == EntityType::stone)) e->sfx.play_sfx(SfxId::worker_miner_attack);
+						else if (tgt && (tgt->type == EntityType::berries || tgt->type == EntityType::farm)) e->sfx.play_sfx(SfxId::worker_berries_attack);
+						else e->sfx.play_sfx(SfxId::villager_attack_random);
+					}
+				}
 			}
 
 			return;
@@ -618,11 +696,15 @@ void UICache::command_at(float mx, float my) {
 	// Use the same diamond picking rule as building placement, including mixed terrain.
 	int x, y;
 	if (!tile_at(mx, my, x, y)) return;
+	bool moved = false;
 	for (IdPoolRef ref : selected) {
 		const Entity *unit = e->gv.try_get(ref);
-		if (unit && unit->is_alive() && !unit->is_garrisoned() && unit->playerid == player_index() && !unit->is_building())
+		if (unit && unit->is_alive() && !unit->is_garrisoned() && unit->playerid == player_index() && !unit->is_building()) {
 			e->client->entity_move(ref, x, y);
+			moved = true;
+		}
 	}
+	if (moved) e->sfx.play_sfx(SfxId::villager_random);
 }
 
 }
