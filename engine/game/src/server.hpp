@@ -76,6 +76,7 @@ public:
 	void building_done(Entity &bld);
 	bool walkable(int x, int y, bool boat=false);
 	bool route(Entity &unit, const Entity *target);
+	bool reachable(float x, float y, const Entity &target);
 };
 
 /** Units waiting to be trained at one building. */
@@ -107,6 +108,7 @@ class World final {
 	std::map<IdPoolRef, TrainQueue> train_queues;
 	uint64_t strategy_ticks = 0;
 	std::vector<unsigned char> pc_tiles;
+	std::vector<int> land_regions;
 	std::string game_root;
 	unsigned ai_level = 1, map_index = 0;
 	friend class Server;

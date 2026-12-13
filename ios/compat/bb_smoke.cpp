@@ -80,7 +80,7 @@ public:
 		throw std::runtime_error("Touch placement never created a house");
 	}
 	static void checkMatch() {
-		if (!Mix_PlayingMusic()) throw std::runtime_error("Match soundtrack did not start");
+		if (!Mix_PlayingMusic() || Mix_VolumeMusic(-1)<=0) throw std::runtime_error("Match soundtrack did not start");
 		auto *server = dynamic_cast<Server *>(eng->server.get());
 		if (eng->cfg.pace != 1 || !server || server->match_speed() != 1.0)
 			throw std::runtime_error("Match must default to 1x");
@@ -355,16 +355,22 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			}
 			return false;
 		}
+		if (game_frames == 189 && stage==1) tap(.72f,.845f);
 		if (game_frames == 191) {
+			if (Mix_PlayingMusic()) throw std::runtime_error("Mute button did not stop music");
+			tap(.72f,.845f);
+		}
+		if (game_frames == 194) {
+			if (!Mix_PlayingMusic()) throw std::runtime_error("Unmute button did not restart music");
 			aoe::ui::MobileSmoke::checkMenu(true);
 			screenshot("menu.png");
 			tap(.89f,.94f);
 		}
-		if (game_frames == 196) {
+		if (game_frames == 199) {
 			aoe::ui::MobileSmoke::checkMenu(false);
 			tap(.91f,.048f);
 		}
-		if (game_frames == 201) {
+		if (game_frames == 204) {
 			tap(.41f,.94f);
 			stage = 2;
 			home_frames = 0;

@@ -39,7 +39,7 @@ ghi lại khác bản gốc. IPA giữ nguyên DAT trong gói ZIP và dùng [b�
 | data2/empires.dat | 16 | 127 | 218 | 10 |
 
 Bản port dùng bảng Rise of Rome cho máu, giá cơ bản, thời gian, biểu tượng và các lớp hình
-của năm loại công trình, dân và lính chùy. Hình công trình trên bản đồ thay đổi theo năm
+của 17 loại công trình và 10 loại dân, quân, thuyền. Hình công trình trên bản đồ thay đổi theo năm
 nhóm kiến trúc và bốn đời. Mười cấu hình sinh bản đồ chỉ được giải mã trong bước chuyển đổi.
 Chúng chưa chạy trong game và không được cộng vào 64 địa hình chiến dịch.
 
@@ -54,8 +54,9 @@ Chúng chưa chạy trong game và không được cộng vào 64 địa hình c
 
 Tốc độ cơ bản: dân 1,1 ô/giây, Clubman 1,2 ô/giây. Sức đánh cơ bản của Clubman là 3.
 Đây là đối chiếu thông số, chưa đưa toàn bộ bộ mô phỏng TypeScript hay các hiệu ứng
-văn minh/công nghệ của decheonline vào engine C++. Thời gian xây thực tế và nhịp
-chiến đấu trong engine hiện vẫn được đơn giản hóa theo hoạt ảnh.
+văn minh/công nghệ của decheonline vào engine C++. Thời gian xây của một dân tính theo nhịp mô phỏng. Nhiều dân cùng xây đóng góp song song. Cách xử lý giáp, đạn, chuyển đổi quân và hiệu ứng văn minh còn đơn giản.
+
+Bảng công nghệ bổ sung lấy giá, thời gian, đời và biểu tượng từ 12 mục của DAT. Kho lương mở tường và chòi canh. Chợ có ba cấp ruộng, các nâng cấp gỗ, vàng, đá và bánh xe. Nhà chính phủ có Quý tộc, Kỹ thuật và Kiến trúc. Các hiệu ứng tương ứng được áp dụng bằng mã C++ cho những quân và nhà đã hỗ trợ.
 
 ## Quy tắc hiện có
 
@@ -63,5 +64,5 @@ chiến đấu trong engine hiện vẫn được đơn giản hóa theo hoạt 
 - Các hiệu ứng được áp dụng một phần theo dữ liệu EFFECT_RECORDS. Dân Shang giá 35 thực, Palmyran giá 75 thực. Nhà lính Roman giá 106 gỗ. Các dân tộc còn lại dùng giá cơ bản trong bảng.
 - Engine mô phỏng thêm 20% sản lượng khi Egyptian lấy vàng, Babylonian lấy đá, Phoenician lấy gỗ và Palmyran khai thác cả bốn loại. Phần lẻ được cộng dồn.
 - Chi phí và thời gian lên đời lấy từ các mục 101, 102, 103 của data2/empires.dat. Bản port chưa áp dụng đầy đủ điều kiện công trình và công nghệ.
-- Dân thường đi 1,1 ô mỗi giây trong game. Thời gian mỗi khung đi bộ là 70 ms hoặc 80 ms theo nghề. Sau khi đốn cây, dân lấy 0,55 gỗ mỗi giây. Tốc độ hái quả, đào vàng và đá là 0,45 mỗi giây. Dân giao hàng tại nhà chính, kho lương (quả) hoặc kho chứa (gỗ, vàng, đá). Tốc độ trận mặc định 1×, tùy chọn 0,75× hoặc 1,5×.
+- Dân thường đi 1,1 ô mỗi giây trong game. Thời gian mỗi khung đi bộ là 70 ms hoặc 80 ms theo nghề. Sau khi đốn cây, dân lấy 0,55 gỗ mỗi giây. Tốc độ hái quả, đào vàng và đá là 0,45 mỗi giây. Dân giao hàng tại nhà chính, kho lương (quả, lúa) hoặc kho chứa (gỗ, thịt hươu, vàng, đá). Tốc độ trận mặc định 1×, tùy chọn 0,75× hoặc 1,5×.
 - Trang bị, phân công dân và nhịp tiến công là quy tắc của bản port. Mức Dễ, Vừa, Khó có mục tiêu lần lượt 8, 10, 12 dân. AI cần lên đời và đủ quân trước khi chủ động tiến công. Tỉ lệ nước trên bản đồ làm tăng thời gian chuẩn bị. Quân vẫn tự vệ khi có địch ở gần.

@@ -8,20 +8,23 @@ namespace aoe {
 using namespace ui;
 
 void UICache::draw_tile(uint8_t id, uint8_t h, int x, int y, const ImVec2 &size, ImU32 col) {
+	auto terrain=Terrain::tile_type(id);
+	if (terrain==TileType::water || terrain==TileType::deepwater) {
+		unsigned seed=unsigned(x)*73856093u ^ unsigned(y)*19349663u;
+		unsigned phase=(SDL_GetTicks()/180+seed%7)%7;
+		id=Terrain::tile_id(terrain,phase*4+((seed>>8)&3));
+	}
 	const gfx::ImageRef &img = imgtile(id);
 
 	ImVec2 tpos(e->tilepos(x, y, left, top, h));
 
-	float x0 = tpos.x - img.hotspot_x;
-	float y0 = tpos.y - img.hotspot_y;
+	float x0 = std::round(tpos.x) - img.hotspot_x;
+	float y0 = std::round(tpos.y) - img.hotspot_y;
 
 	float x1 = x0 + img.bnds.w;
 	float y1 = y0 + img.bnds.h;
 
 	if (x1 >= 0 && x0 < size.x && y1 >= 0 && y0 < size.y) {
-		if (x == 0 && y == 0)
-			--tpos.x;
-
 		display_area.emplace_back(x, y, SDL_Rect{ (int)x0, (int)y0, (int)img.bnds.w + 1, (int)img.bnds.h + 1 });
 
 		bkg->AddImage(e->tex1, ImVec2(x0, y0), ImVec2(x1, y1), ImVec2(img.s0, img.t0), ImVec2(img.s1, img.t1), col);

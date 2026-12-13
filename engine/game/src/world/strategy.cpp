@@ -17,7 +17,11 @@ Entity *World::nearest_enemy(const Entity &unit, float radius) {
 		if (team && team == players.at(other.playerid).init.team) continue;
 		float dx = other.x - unit.x, dy = other.y - unit.y;
 		float distance = dx * dx + dy * dy;
-		if (distance < best) { best = distance; nearest = &other; }
+		if (distance >= best) continue;
+		if (!unit.is_building() && !is_boat(unit.type) && distance>unit.attack_range()*unit.attack_range() &&
+		    !WorldView(*this).reachable(unit.x,unit.y,other)) continue;
+		best=distance;
+		nearest=&other;
 	}
 	return nearest;
 }

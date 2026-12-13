@@ -33,7 +33,7 @@ Entity *WorldView::try_get_alive(float x, float y, EntityType t) {
 				double dx = e.x - x, dy = e.y - y;
 				double d2 = sqrt(dx * dx + dy * dy);
 
-				if (d2 < d) {
+				if (d2 < d && reachable(x,y,e)) {
 					d = d2;
 					closest = &e;
 				}
@@ -51,7 +51,7 @@ Entity *WorldView::try_get_alive(float x, float y, EntityType t) {
 			double dx = e.x - x, dy = e.y - y;
 			double d2 = sqrt(dx * dx + dy * dy);
 
-			if (d2 < d) {
+			if (d2 < d && reachable(x,y,e)) {
 				d = d2;
 				closest = &e;
 			}
@@ -100,6 +100,7 @@ void World::load_scn(const ScenarioSettings &scn) {
 }
 
 void World::create_terrain() {
+	land_regions.clear();
 	ZoneScoped;
 	this->t.resize(scn.width, scn.height, scn.seed, scn.players.size(), scn.wrap, scn.type);
 	if (!t.campaign_map(game_root, map_index, pc_tiles)) t.generate();
@@ -148,7 +149,7 @@ Entity *WorldView::drop_site(const Entity &worker) {
 		if (!accepts) continue;
 		float dx=b.x-worker.x, dy=b.y-worker.y;
 		float dist=dx*dx+dy*dy;
-		if (dist < best) { nearest=&b; best=dist; }
+		if (dist < best && (is_boat(worker.type) || reachable(worker.x,worker.y,b))) { nearest=&b; best=dist; }
 	}
 	return nearest;
 }
@@ -279,7 +280,10 @@ void World::tick_entities() {
 	// now iterate all died entities
 	for (IdPoolRef ref : died_entities) {
 		Entity &ent = entities.at(ref);
-		if (ent.is_building()) t.add_building(ent.type,ent.x,ent.y,false);
+		if (ent.is_building()) {
+			land_regions.clear();
+			t.add_building(ent.type,ent.x,ent.y,false);
+		}
 		players[ent.playerid].lost_entity(ref);
 	}
 
@@ -619,6 +623,7 @@ void World::entity_kill(WorldEvent &ev) {
 		nuke_ref(ref);
 	} else if (ent->die()) {
 		if (is_building(ent->type)) {
+			land_regions.clear();
 			t.add_building(ent->type,ent->x,ent->y,false);
 			spawn_particle(ParticleType::explode2, ent->x, ent->y);
 		}
@@ -631,6 +636,7 @@ void World::entity_kill(WorldEvent &ev) {
 /** Completely remove entity with no death animation, no particles or anything. Resources are always nuked. */
 void World::nuke_ref(IdPoolRef ref) {
 	ZoneScoped;
+	land_regions.clear();
 	if (auto *e = entities.try_get(ref); e && is_resource(e->type))
 		t.block_resource(e->x,e->y,false);
 	if (!entities.try_invalidate(ref))
@@ -875,6 +881,7 @@ void World::add_building(EntityType t, unsigned player, int x, int y) {
 	ZoneScoped;
 	assert(is_building(t) && player < MAX_PLAYERS);
 
+	land_regions.clear();
 	this->t.add_building(t, x, y);
 
 	auto p = entities.emplace(t, player, x, y);
@@ -884,6 +891,7 @@ void World::add_building(EntityType t, unsigned player, int x, int y) {
 }
 
 IdPoolRef World::spawn_building(EntityType t, unsigned player, int x, int y) {
+	land_regions.clear();
 	this->t.add_building(t, x, y);
 
 	auto p = entities.emplace(t, player, x, y, 0.0f, EntityState::constructing);
@@ -910,6 +918,7 @@ bool World::can_place(EntityType type, int x, int y) {
 	for (int yy=y0; yy<y1; ++yy)
 		for (int xx=x0; xx<x1; ++xx) {
 			if (t.is_obstructed(xx,yy)) return false;
+			if (!pc_tiles.empty() && (pc_tiles[yy*t.w+xx]==14 || pc_tiles[yy*t.w+xx]==16)) return false;
 			auto tile=Terrain::tile_type(t.tile_at(xx,yy));
 			land |= is_dry_land(tile);
 			water |= is_water(tile);
@@ -920,9 +929,9 @@ bool World::can_place(EntityType type, int x, int y) {
 	// keep resources and other buildings out of the way
 	for (auto &kv : entities) {
 		const Entity &e = kv.second;
-		if (!e.is_alive() || !(is_resource(e.type) || e.is_building()))
+		if (!e.is_alive() || e.type==EntityType::bird1)
 			continue;
-		if (e.x >= x0 && e.x < x1 && e.y >= y0 && e.y < y1) {
+		if (std::round(e.x)>=x0 && std::round(e.x)<x1 && std::round(e.y)>=y0 && std::round(e.y)<y1) {
 			return false;
 		}
 	}
@@ -1075,6 +1084,7 @@ void World::add_resource(EntityType t, float x, float y, unsigned subimage) {
 	assert(is_resource(t));
 	// TODO add resource values
 	entities.emplace(t, x, y, subimage);
+	land_regions.clear();
 	this->t.block_resource(x,y,true);
 }
 
@@ -1173,6 +1183,8 @@ void World::create_entities() {
 			for (int y=sector[1]*size+margin; y<(sector[1]+1)*size-margin-1; y+=2)
 				for (int x=sector[0]*size+margin; x<(sector[0]+1)*size-margin-1; x+=2) {
 					int score = std::abs(x-target_x) + std::abs(y-target_y);
+					int border=std::min({x,y,int(t.w)-1-x,int(t.h)-1-y});
+					score+=30*std::max(0,17-border);
 					for (int yy=y-6; yy<=y+8; ++yy) for (int xx=x-6; xx<=x+8; ++xx) {
 						if (!is_dry_land(Terrain::tile_type(t.tile_at(xx,yy)))) score+=1000;
 						if (t.h_at(xx,yy)!=t.h_at(x,y)) score+=4;
@@ -1187,6 +1199,8 @@ void World::create_entities() {
 		bases.emplace_back(t_x,t_y);
 		// Leave one tile for shore transitions around every resource patch.
 		for (int y=t_y-7; y<=t_y+9 && y<(int)t.h; ++y) for (int x=t_x-7; x<=t_x+9 && x<(int)t.w; ++x) {
+			if (!pc_tiles.empty() && (pc_tiles[y*t.w+x]==14 || pc_tiles[y*t.w+x]==16))
+				pc_tiles[y*t.w+x]=0;
 			if (is_water(Terrain::tile_type(t.tile_at(x,y)))) {
 				t.set({Terrain::tile_id(TileType::desert,(x*17+y*31)%9)}, {0}, x,y,1,1);
 				changed_coast = true;

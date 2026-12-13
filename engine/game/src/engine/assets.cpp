@@ -86,13 +86,29 @@ void Animation::load(io::DRS &drs, const SDL_Palette *pal, io::DrsId id) {
 	Slp slp(drs.open_slp((DrsId)id));
 	if (slp.frames.empty()) throw std::runtime_error("Empty animation "+std::to_string((unsigned)id));
 
-	images.reset(new Image[all_count = image_count = slp.frames.size()]);
+	// Original water SLPs store glints in seven palette slots. The
+	// default palette leaves them black. Bake the cycle once so scrolling
+	// and animation need no texture uploads or per-pixel work at runtime.
+	bool water=id==DrsId::trn_water || id==DrsId::trn_deepwater;
+	bool shore=id==DrsId::trn_water_desert || id==DrsId::trn_water_overlay;
+	if (water && slp.frames.size()<4) throw std::runtime_error("Missing flat water tiles");
+	images.reset(new Image[all_count = image_count = water ? 4*7 : slp.frames.size()]);
 	dynamic = false;
 
 	for (unsigned i = 0; i < image_count; ++i) {
-		if (images[i].load(pal, slp, i, 0, id)) {
+		if (images[i].load(pal, slp, water ? i%4 : i, 0, id)) {
 			dynamic = true;
 			break;
+		}
+		if (water || shore) {
+			auto *surface=images[i].surface.get();
+			const unsigned char tones[]={23,22,21,20,21,22,23};
+			for (int y=0;y<surface->h;++y) {
+				auto *row=static_cast<unsigned char *>(surface->pixels)+y*surface->pitch;
+				for (int x=0;x<surface->w;++x)
+					if (row[x]>=248 && row[x]<=254)
+						row[x]=tones[(row[x]-248+(water ? i/4 : 0))%7]+(id==DrsId::trn_deepwater ? 1 : 0);
+			}
 		}
 	}
 

@@ -135,26 +135,26 @@ void Terrain::smooth_water() {
 				unsigned edges = 0, subimage = 0;
 
 				for (TileType t : nn)
-					if (t == TileType::water)
+					if (is_water(t))
 						++edges;
 
 				switch (edges) {
 				case 1:
-					if (nn[0] == TileType::water)
+					if (is_water(nn[0]))
 						subimage = 11;
-					else if (nn[1] == TileType::water)
+					else if (is_water(nn[1]))
 						subimage = 8;
-					else if (nn[2] == TileType::water)
+					else if (is_water(nn[2]))
 						subimage = 9;
 					else
 						subimage = 10;
 					break;
 				case 2:
-					if (nn[1] == TileType::water && nn[3] == TileType::water)
+					if (is_water(nn[1]) && is_water(nn[3]))
 						subimage = 0;
-					else if (nn[1] == TileType::water && nn[0] == TileType::water)
+					else if (is_water(nn[1]) && is_water(nn[0]))
 						subimage = 1;
-					else if (nn[2] == TileType::water && nn[3] == TileType::water)
+					else if (is_water(nn[2]) && is_water(nn[3]))
 						subimage = 2;
 					else
 						subimage = 3;
@@ -163,11 +163,11 @@ void Terrain::smooth_water() {
 					// find diagonal neighbors
 					nn = fdn(tiles, w, h, x, y, TileType::desert);
 
-					if (nn[0] == TileType::water)
+					if (is_water(nn[0]))
 						subimage = 5;
-					else if (nn[1] == TileType::water)
+					else if (is_water(nn[1]))
 						subimage = 7;
-					else if (nn[2] == TileType::water)
+					else if (is_water(nn[2]))
 						subimage = 4;
 					else
 						subimage = 6;

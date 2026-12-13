@@ -88,6 +88,7 @@ void UICache::show_mobile_hud() {
 		// Batch runs of the same terrain to stay within the GLES draw list on large maps.
 		auto terrain_color = [&](unsigned x, unsigned y) -> ImU32 {
 			auto t = Terrain::tile_type(map.tile_at(x,y));
+			if (t==TileType::deepwater) return IM_COL32(27,60,107,255);
 			if (is_water(t)) return IM_COL32(42,91,128,255);
 			if (t == TileType::water_desert) return IM_COL32(197,170,120,255);
 			if (t == TileType::desert) return IM_COL32(165,133,86,255);

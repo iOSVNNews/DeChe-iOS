@@ -17,6 +17,50 @@ bool WorldView::walkable(int x, int y, bool boat) {
 	return !is_water(Terrain::tile_type(t.tile_at(x,y)));
 }
 
+// Rebuild only after the obstacle layout changes. Avoid repeated searches
+// across an entire island for an unreachable resource or raid destination.
+bool WorldView::reachable(float x, float y, const Entity &target) {
+	int width=w.t.w, height=w.t.h;
+	auto &regions=w.land_regions;
+	if (regions.empty()) {
+		regions.assign(width*height,0);
+		std::vector<int> open;
+		for (int i=0;i<width*height;++i) {
+			if (regions[i] || !walkable(i%width,i/width)) continue;
+			regions[i]=i+1;
+			open.push_back(i);
+			while (!open.empty()) {
+				int p=open.back();
+				open.pop_back();
+				auto push=[&](int xx,int yy) {
+					if (!walkable(xx,yy)) return;
+					int next=yy*width+xx;
+					if (regions[next]) return;
+					regions[next]=i+1;
+					open.push_back(next);
+				};
+				push(p%width-1,p/width);
+				push(p%width+1,p/width);
+				push(p%width,p/width-1);
+				push(p%width,p/width+1);
+			}
+		}
+	}
+	int ix=int(std::round(x)), iy=int(std::round(y));
+	if (ix<0 || ix>=width || iy<0 || iy>=height) return false;
+	int home=regions[iy*width+ix];
+	if (!home) return true; // Can still step off a newly occupied tile.
+	int size=target.is_building() ? int(entity_info.at((unsigned)target.type).size) : 1;
+	int left=int(std::round(target.x))-size/2, top=int(std::round(target.y))-size/2;
+	auto same=[&](int xx,int yy) {
+		return xx>=0 && yy>=0 && xx<width && yy<height && regions[yy*width+xx]==home;
+	};
+	if (!target.is_building() && !is_resource(target.type)) return same(left,top);
+	for (int i=0;i<size;++i)
+		if (same(left+i,top-1) || same(left+i,top+size) || same(left-1,top+i) || same(left+size,top+i)) return true;
+	return false;
+}
+
 // A* on the simulation grid. Stop on the perimeter of a work site. Never
 // enter a blocked diagonal via two touching corners. Store steps in reverse.
 bool WorldView::route(Entity &u, const Entity *target) {

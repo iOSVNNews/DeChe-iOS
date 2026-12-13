@@ -139,6 +139,13 @@ public:
 		}
 		require(walker.x==18 && walker.y==10,"Find a detour around water and buildings");
 
+		for (unsigned y=0;y<paths.t.h;++y)
+			paths.t.set({Terrain::tile_id(TileType::water,0)},{0},15,y,1,1);
+		paths.add_berries(13,10);
+		paths.add_berries(28,10);
+		auto *fruit=WorldView(paths).try_get_alive(walker.x,walker.y,EntityType::berries);
+		require(fruit && fruit->x==28,"Avoid a closer but unreachable food source across water");
+
 		World harvest;
 		TestServer harvestServer;
 		setup(harvest,harvestServer);

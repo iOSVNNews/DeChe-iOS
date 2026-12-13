@@ -37,14 +37,14 @@ static const std::map<SfxId, SfxPriority> prios = {
 
 static inline int exponential_to_linear(double y)
 {
-	y = std::clamp(0.0, y, 1.0);
+	y = std::clamp(y, 0.0, 1.0);
 	double x = log(y * (exp_base - 1.0) + 1.0) / log(exp_base);
-	return std::clamp(0, (int)round(x * scale), SDL_MIX_MAXVOLUME);
+	return std::clamp((int)round(x * scale), 0, SDL_MIX_MAXVOLUME);
 }
 
 static inline double linear_to_exponential(double y)
 {
-	double x = std::clamp<double>(0, y, scale) / scale;
+	double x = std::clamp<double>(y, 0, scale) / scale;
 	return (pow(exp_base, x) - 1.0) / (exp_base - 1.0);
 }
 
@@ -112,8 +112,8 @@ void Audio::close() {
 void Audio::load(IniParser &ini) {
 	const char *section = "audio";
 
-	music_vol = std::clamp(0.0, ini.get_or_default(section, "music_volume", 0.3), 1.0);
-	sfx_vol = std::clamp(0.0, ini.get_or_default(section, "sounds_volume", 0.5), 1.0);
+	music_vol = std::clamp(ini.get_or_default(section, "music_volume", 0.3), 0.0, 1.0);
+	sfx_vol = std::clamp(ini.get_or_default(section, "sounds_volume", 0.5), 0.0, 1.0);
 
 	set_music_volume(music_vol);
 	set_sound_volume(sfx_vol);
