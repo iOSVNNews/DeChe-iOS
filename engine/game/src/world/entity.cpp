@@ -405,7 +405,7 @@ void Entity::set_type(EntityType type, bool resethp) {
 		if (is_worker(type) && civ_tag == "Sumerian")
 			this->stats.maxhp += 15;
 		this->upgrades = {};
-		if (saved.bits)
+		if (saved.lo || saved.hi)
 			apply_upgrades(saved);
 		this->stats.hp = std::clamp(hp, 0u, this->stats.maxhp);
 	}
