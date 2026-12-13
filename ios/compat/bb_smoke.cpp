@@ -1,3 +1,4 @@
+#include "../../engine/game/src/localization.hpp"
 #include "bb_ios.h"
 
 #if !defined(__APPLE__)
@@ -113,7 +114,7 @@ public:
 	static void checkResearch() {
 		auto *host = dynamic_cast<Server *>(eng->server.get());
 		if (!host) throw std::runtime_error("Missing local host");
-		if (!host->development(eng->cv.playerindex).seconds && eng->ui.feedback != "Cần 2 nhà đời 1")
+		if (!host->development(eng->cv.playerindex).seconds && eng->ui.feedback != aoe::tr("Cần 2 nhà đời 1"))
 			throw std::runtime_error("Research button did not start or explain age requirement");
 	}
 	static void checkOverview(bool open) {
@@ -198,7 +199,7 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		release_after = 2;
 	}
 	if (stage == 0 && home_frames == 15) {
-		auto *popup = ImGui::FindWindowByName("Cài đặt##home");
+		auto *popup = ImGui::FindWindowByName(aoe::tr("Cài đặt##home"));
 		if (!popup || !popup->Active) throw std::runtime_error("Settings did not open");
 		screenshot("settings.png");
 		cursor = ImVec2(io.DisplaySize.x/2,popup->Pos.y+popup->Size.y-48);

@@ -1,3 +1,4 @@
+#include "localization.hpp"
 // NOTE this header must be included before any OpenGL headers
 #include "engine/gfx.hpp"
 #include "engine.hpp"
@@ -250,12 +251,12 @@ void Engine::verify_game_data(const std::string &path) {
 
 			{
 				std::lock_guard<std::mutex> lk(m_async);
-				bb_data_error = std::string("Không đọc được dữ liệu game: ") + e.what();
+				bb_data_error = std::string(tr("Không đọc được dữ liệu game: ")) + e.what();
 			}
 			fprintf(stderr, "%s: %s (%s)\n", func, e.what(), what);
 		} catch (std::exception &e) {
 			std::lock_guard<std::mutex> lk(m_async);
-			bb_data_error = std::string("Không đọc được dữ liệu game: ") + e.what();
+			bb_data_error = std::string(tr("Không đọc được dữ liệu game: ")) + e.what();
 			fprintf(stderr, "%s: %s\n", func, e.what());
 		}
 		bb_loading_data = false;

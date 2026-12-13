@@ -1,3 +1,4 @@
+#include "../localization.hpp"
 #include "../server.hpp"
 #include "pc_maps.hpp"
 #include "pc_random_maps.hpp"
@@ -406,8 +407,8 @@ bool WorldView::is_steroids() const {
 
 std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 	std::lock_guard<std::mutex> lock(m);
-	if (match_mode == MatchMode::Online) return "Không thể dùng cheat khi chơi online";
-	if (pid < first_player_idx || pid >= players.size()) return "Lỗi người chơi";
+	if (match_mode == MatchMode::Online) return tr("Không thể dùng cheat khi chơi online");
+	if (pid < first_player_idx || pid >= players.size()) return tr("Lỗi người chơi");
 	auto trim_lower = [](std::string in) {
 		size_t a = 0, b = in.size();
 		while (a < b && (unsigned char)in[a] <= ' ') ++a;
@@ -417,7 +418,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 		return in;
 	};
 	std::string code = trim_lower(raw);
-	if (code.empty()) return "Hãy nhập hoặc chọn mã cheat";
+	if (code.empty()) return tr("Hãy nhập hoặc chọn mã cheat");
 	Player &player = players[pid];
 	auto spawn_cheat_unit = [&](EntityType ut) -> Entity* {
 		float cx = this->t.w * 0.5f, cy = this->t.h * 0.5f;
@@ -457,34 +458,34 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 	if (code == "pepperoni pizza") {
 		player.res += Resources(0, 1000, 0, 0);
 		resources_out.emplace(pid);
-		return "Cheat OK: +1000 Thực";
+		return tr("Cheat OK: +1000 Thực");
 	}
 	if (code == "woodstock") {
 		player.res += Resources(1000, 0, 0, 0);
 		resources_out.emplace(pid);
-		return "Cheat OK: +1000 Gỗ";
+		return tr("Cheat OK: +1000 Gỗ");
 	}
 	if (code == "coinage") {
 		player.res += Resources(0, 0, 1000, 0);
 		resources_out.emplace(pid);
-		return "Cheat OK: +1000 Vàng";
+		return tr("Cheat OK: +1000 Vàng");
 	}
 	if (code == "quarry") {
 		player.res += Resources(0, 0, 0, 1000);
 		resources_out.emplace(pid);
-		return "Cheat OK: +1000 Đá";
+		return tr("Cheat OK: +1000 Đá");
 	}
 	if (code == "all res" || code == "ninjaclub" || code == "robin hood") {
 		player.res += Resources(10000, 10000, 10000, 10000);
 		resources_out.emplace(pid);
-		return "Cheat OK: +10.000 Gỗ/Thực/Vàng/Đá";
+		return tr("Cheat OK: +10.000 Gỗ/Thực/Vàng/Đá");
 	}
 	if (code == "reveal map") {
 		if (player_fog.size() != players.size())
 			player_fog.assign(players.size(), std::vector<uint8_t>(size_t(t.w) * t.h, scn.explored ? 2 : 0));
 		if (pid < player_fog.size())
 			for (auto &v : player_fog[pid]) if (v == 0) v = 1;
-		return "Cheat OK: Đã mở toàn bản đồ";
+		return tr("Cheat OK: Đã mở toàn bản đồ");
 	}
 	if (code == "no fog") {
 		if (pid < 32) nofog_mask ^= (1u << pid);
@@ -492,11 +493,11 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 			player_fog.assign(players.size(), std::vector<uint8_t>(size_t(t.w) * t.h, scn.explored ? 2 : 0));
 		if (pid < player_fog.size() && (nofog_mask & (1u << pid)))
 			for (auto &v : player_fog[pid]) if (v <= 1) v = 2;
-		return (nofog_mask & (1u << pid)) ? "Cheat OK: Đã bật No Fog (xóa sương mù)" : "Cheat OK: Đã tắt No Fog";
+		return (nofog_mask & (1u << pid)) ? tr("Cheat OK: Đã bật No Fog (xóa sương mù)") : tr("Cheat OK: Đã tắt No Fog");
 	}
 	if (code == "steroids") {
 		cheat_steroids = !cheat_steroids;
-		return cheat_steroids ? "Cheat OK: Bật Steroids (xây/luyện/nâng 1 nhịp)" : "Cheat OK: Đã tắt Steroids";
+		return cheat_steroids ? tr("Cheat OK: Bật Steroids (xây/luyện/nâng 1 nhịp)") : tr("Cheat OK: Đã tắt Steroids");
 	}
 	if (code == "hoyohoyo") {
 		unsigned count = 0;
@@ -509,7 +510,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 				++count;
 			}
 		}
-		return count ? "Cheat OK: Phù thủy 600HP + chạy siêu nhanh!" : "Chưa có Phù thủy để tăng lực";
+		return count ? tr("Cheat OK: Phù thủy 600HP + chạy siêu nhanh!") : tr("Chưa có Phù thủy để tăng lực");
 	}
 	if (code == "dark rain") {
 		unsigned count = 0;
@@ -523,7 +524,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 				++count;
 			}
 		}
-		return count ? "Cheat OK: Cung thủ biến thành siêu xạ thủ!" : "Chưa có Cung thủ để nâng cấp";
+		return count ? tr("Cheat OK: Cung thủ biến thành siêu xạ thủ!") : tr("Chưa có Cung thủ để nâng cấp");
 	}
 	if (code == "full tech" || code == "all tech" || code == "age4") {
 		player.development.age = 4;
@@ -538,34 +539,34 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 				}
 			}
 			push_hud_sync();
-			return "Cheat OK: Đời IV + mở toàn bộ công nghệ thần!";
+			return tr("Cheat OK: Đời IV + mở toàn bộ công nghệ thần!");
 		}
 		push_hud_sync();
-		return "Cheat OK: Đã lên Đời IV!";
+		return tr("Cheat OK: Đã lên Đời IV!");
 	}
 	if (code == "bigdaddy" || code == "big daddy")
-		return spawn_cheat_unit(EntityType::bigdaddy) ? "Cheat OK: Đã gọi Big Daddy!" : "Không đủ chỗ trống gần nhà";
+		return spawn_cheat_unit(EntityType::bigdaddy) ? tr("Cheat OK: Đã gọi Big Daddy!") : tr("Không đủ chỗ trống gần nhà");
 	if (code == "big momma" || code == "bigmomma")
-		return spawn_cheat_unit(EntityType::big_momma) ? "Cheat OK: Đã gọi Big Momma!" : "Không đủ chỗ trống gần nhà";
+		return spawn_cheat_unit(EntityType::big_momma) ? tr("Cheat OK: Đã gọi Big Momma!") : tr("Không đủ chỗ trống gần nhà");
 	if (code == "photon man")
-		return spawn_cheat_unit(EntityType::photon_man) ? "Cheat OK: Đã gọi Photon Man!" : "Không đủ chỗ trống gần nhà";
+		return spawn_cheat_unit(EntityType::photon_man) ? tr("Cheat OK: Đã gọi Photon Man!") : tr("Không đủ chỗ trống gần nhà");
 	if (code == "e=mc2 trooper" || code == "emc2")
-		return spawn_cheat_unit(EntityType::emc2) ? "Cheat OK: Đã gọi E=MC2 Trooper!" : "Không đủ chỗ trống gần nhà";
+		return spawn_cheat_unit(EntityType::emc2) ? tr("Cheat OK: Đã gọi E=MC2 Trooper!") : tr("Không đủ chỗ trống gần nhà");
 	if (code == "pow")
-		return spawn_cheat_unit(EntityType::pow) ? "Cheat OK: Đã gọi Baby POW!" : "Không đủ chỗ trống gần nhà";
+		return spawn_cheat_unit(EntityType::pow) ? tr("Cheat OK: Đã gọi Baby POW!") : tr("Không đủ chỗ trống gần nhà");
 	if (code == "medusa")
-		return spawn_cheat_unit(EntityType::medusa) ? "Cheat OK: Đã gọi Medusa!" : "Không đủ chỗ trống gần nhà";
+		return spawn_cheat_unit(EntityType::medusa) ? tr("Cheat OK: Đã gọi Medusa!") : tr("Không đủ chỗ trống gần nhà");
 	if (code == "stormbilly")
-		return spawn_cheat_unit(EntityType::stormbilly) ? "Cheat OK: Đã gọi Robot Stormbilly!" : "Không đủ chỗ trống gần nhà";
+		return spawn_cheat_unit(EntityType::stormbilly) ? tr("Cheat OK: Đã gọi Robot Stormbilly!") : tr("Không đủ chỗ trống gần nhà");
 	if (code == "convert this!" || code == "convert this") {
 		if (Entity *pr = spawn_cheat_unit(EntityType::priest)) {
 			pr->stats.maxhp = pr->stats.hp = 200;
 			pr->bonus_speed = 0.8f;
 			pr->bonus_range = 4;
 			dirty_entities.emplace(pr->ref);
-			return "Cheat OK: Đã gọi Saint Francis (Phù thủy sét)!";
+			return tr("Cheat OK: Đã gọi Saint Francis (Phù thủy sét)!");
 		}
-		return "Không đủ chỗ trống gần nhà";
+		return tr("Không đủ chỗ trống gần nhà");
 	}
 	if (code == "king arthur") {
 		unsigned n = 0;
@@ -595,7 +596,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 				}
 			}
 		}
-		return n ? "Cheat OK: King Arthur (Kỵ sĩ Rồng)!" : "Không gọi được King Arthur";
+		return n ? tr("Cheat OK: King Arthur (Kỵ sĩ Rồng)!") : tr("Không gọi được King Arthur");
 	}
 	if (code == "flying dutchman" || code == "flyingdutchman") {
 		unsigned n = 0;
@@ -622,7 +623,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 				++n;
 			}
 		}
-		return n ? "Cheat OK: Chiến thuyền ma Flying Dutchman!" : "Chưa có vùng nước cho Flying Dutchman";
+		return n ? tr("Cheat OK: Chiến thuyền ma Flying Dutchman!") : tr("Chưa có vùng nước cho Flying Dutchman");
 	}
 	if (code == "icbm") {
 		unsigned n = 0;
@@ -635,7 +636,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 				++n;
 			}
 		}
-		return n ? "Cheat OK: Pháo bẹt ICBM tầm bắn +100!" : "Chưa có Pháo bẹt (Ballista) để nâng ICBM";
+		return n ? tr("Cheat OK: Pháo bẹt ICBM tầm bắn +100!") : tr("Chưa có Pháo bẹt (Ballista) để nâng ICBM");
 	}
 	if (code == "jack be nimble" || code == "big bertha") {
 		unsigned n = 0;
@@ -650,7 +651,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 				++n;
 			}
 		}
-		return n ? "Cheat OK: Siêu Cẩu Đá +150 sát thương!" : "Chưa có Cẩu đá để cường hóa";
+		return n ? tr("Cheat OK: Siêu Cẩu Đá +150 sát thương!") : tr("Chưa có Cẩu đá để cường hóa");
 	}
 	if (code == "upsidflintmobile") {
 		unsigned n = 0;
@@ -662,7 +663,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 				++n;
 			}
 		}
-		return n ? "Cheat OK: Ngựa R / Cung R chạy siêu tốc!" : "Chưa có Ngựa R / Cung R";
+		return n ? tr("Cheat OK: Ngựa R / Cung R chạy siêu tốc!") : tr("Chưa có Ngựa R / Cung R");
 	}
 	if (code == "black rider") {
 		unsigned n = 0;
@@ -676,7 +677,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 				++n;
 			}
 		}
-		return n ? "Cheat OK: Kỵ xạ thủ Black Rider!" : "Chưa có Cung ngựa (Horse Archer)";
+		return n ? tr("Cheat OK: Kỵ xạ thủ Black Rider!") : tr("Chưa có Cung ngựa (Horse Archer)");
 	}
 	if (code == "grantlinkspence") {
 		unsigned n = 0;
@@ -690,7 +691,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 				++n;
 			}
 		}
-		return n ? "Cheat OK: Quái thú Grantlinkspence!" : "Không tìm thấy thú hoang";
+		return n ? tr("Cheat OK: Quái thú Grantlinkspence!") : tr("Không tìm thấy thú hoang");
 	}
 	if (code == "gaia") {
 		unsigned n = 0;
@@ -704,7 +705,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 				++n;
 			}
 		}
-		return n ? "Cheat OK: Thu phục toàn bộ thú hoang!" : "Không còn thú hoang Gaia";
+		return n ? tr("Cheat OK: Thu phục toàn bộ thú hoang!") : tr("Không còn thú hoang Gaia");
 	}
 	if (code.rfind("kill", 0) == 0 && code.size() >= 5) {
 		char last = code.back();
@@ -719,7 +720,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 						dirty_entities.emplace(e.ref);
 					}
 				}
-				return std::string("Cheat OK: Tiêu diệt Người chơi #") + last;
+				return std::string(tr("Cheat OK: Tiêu diệt Người chơi #")) + last;
 			}
 		}
 	}
@@ -733,12 +734,12 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 			died_entities.emplace(e.ref);
 			dirty_entities.emplace(e.ref);
 		}
-		return "Cheat OK: Tiêu diệt toàn bộ đối thủ!";
+		return tr("Cheat OK: Tiêu diệt toàn bộ đối thủ!");
 	}
 	if (code == "home run") {
 		unsigned tm = player.init.team ? player.init.team : pid;
 		stop(tm);
-		return "Cheat OK: Chiến thắng tức thì!";
+		return tr("Cheat OK: Chiến thắng tức thì!");
 	}
 	if (code == "resign" || code == "hari kari") {
 		for (auto &kv : entities) {
@@ -749,9 +750,9 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 				dirty_entities.emplace(e.ref);
 			}
 		}
-		return "Cheat OK: Đã tự đầu hàng!";
+		return tr("Cheat OK: Đã tự đầu hàng!");
 	}
-	return "Không hiểu mã cheat (thử: pepperoni pizza, bigdaddy, full tech...)";
+	return tr("Không hiểu mã cheat (thử: pepperoni pizza, bigdaddy, full tech...)");
 }
 
 } // namespace aoe

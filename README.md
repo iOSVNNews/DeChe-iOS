@@ -13,6 +13,10 @@
 
 ![Căn cứ Yamato bên bờ sông trên bản đồ Birth of Rome](docs/screenshots/rome-wide.png)
 
+## English
+
+Open **Cài đặt** (Settings), select **English**, then reopen Settings if needed. The game remembers your choice. Select **Tiếng Việt** in Settings to switch back. Campaign briefings, original map names and players' chat are shown as supplied by the game data or by the players.
+
 ## Vào trận
 
 Cài IPA bằng công cụ ký phù hợp với máy của bạn. Game chạy ngang trên iOS 15 trở lên. Dữ liệu đã có sẵn trong IPA, lần đầu mở game cần chờ giải nén.

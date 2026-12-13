@@ -1,3 +1,4 @@
+#include "../localization.hpp"
 #include "net.hpp"
 
 #include <cstdio>
@@ -502,7 +503,7 @@ void TcpSocket::connect(const char *address, uint16_t port) {
 		if (res) freeaddrinfo(res);
 		throw SocketError(
 			std::string("tcp: connect failed: cannot resolve \"") + address + "\": " + gai_strerror(gai),
-			std::string("Không tìm thấy máy chủ \"") + address + "\"");
+			std::string(tr("Không tìm thấy máy chủ \"")) + address + "\"");
 	}
 	int flags = fcntl(sock, F_GETFL, 0);
 	bool restore_block = flags >= 0 && !(flags & O_NONBLOCK);

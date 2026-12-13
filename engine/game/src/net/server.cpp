@@ -1,3 +1,4 @@
+#include "../localization.hpp"
 #include "../server.hpp"
 
 #include "../legacy/legacy.hpp"
@@ -122,7 +123,7 @@ bool Server::process_match_cmd(const Peer &p, const NetMatchCmd &c) {
 		// The offline HUD calls the local world directly. No peer can submit cheats.
 		if (opt_pid.has_value()) {
 			NetPkg ack;
-			ack.set_chat_text(invalid_ref, "Không thể dùng cheat qua mạng");
+			ack.set_chat_text(invalid_ref, tr("Không thể dùng cheat qua mạng"));
 			send(p, ack);
 		}
 		return true;

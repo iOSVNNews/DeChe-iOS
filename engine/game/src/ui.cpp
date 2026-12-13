@@ -1,3 +1,4 @@
+#include "localization.hpp"
 #include "engine.hpp"
 #ifdef BB_IOS
 #include "bb_ios.h"
@@ -702,8 +703,8 @@ void UICache::game_mouse_process() {
 		build_menu = place_type = -1;
 		mobile_panel = 0;
 		portrait_start = 0;
-		std::string result = selected.empty() ? (workers_only ? "Không có dân trong vùng" : "Không có đơn vị trong vùng") :
-			"Đã chọn " + std::to_string(selected.size()) + (workers_only ? " dân" : " đơn vị");
+		std::string result = selected.empty() ? (workers_only ? tr("Không có dân trong vùng") : tr("Không có đơn vị trong vùng")) :
+			tr("Đã chọn ") + std::to_string(selected.size()) + (workers_only ? tr(" dân") : tr(" đơn vị"));
 		notify(result.c_str(), !selected.empty());
 		return;
 	}

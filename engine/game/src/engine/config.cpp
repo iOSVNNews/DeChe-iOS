@@ -1,4 +1,5 @@
 #include "../engine.hpp"
+#include "../localization.hpp"
 
 #include <cstdint>
 
@@ -35,6 +36,8 @@ Config::~Config() {
 
 void Config::reset() {
 	pace = 1;
+	english = false;
+	set_english(false);
 	path.clear();
 	game_dir.clear();
 	autostart = false;
@@ -43,6 +46,8 @@ void Config::reset() {
 
 ipStatus Config::load(const std::string &path) {
 	ZoneScoped;
+	english = false;
+	set_english(false);
 	IniParser ini(path.c_str());
 	if (!ini.exists()) {
 		perror(path.c_str());
@@ -58,6 +63,8 @@ ipStatus Config::load(const std::string &path) {
 #endif
 
 	autostart = ini.get_or_default("", "autostart", false);
+	english = ini.get_or_default("", "english_ui", false);
+	set_english(english);
 	ini.try_get("", "username", username);
 	double choice = 0;
 	if (ini.try_clamp("match", "pace", choice, 0, 2) == ipStatus::ok) pace = (int)choice;
@@ -110,6 +117,7 @@ void Config::save(const std::string &path) {
 
 	ini.add_cache("legacy", "game_directory", game_dir);
 	ini.add_cache("", "autostart", autostart);
+	ini.add_cache("", "english_ui", english);
 	ini.add_cache("", "username", username);
 	ini.add_cache("match", "pace", (double)pace);
 	ini.add_cache("match", "civ", (double)civilization);

@@ -1,4 +1,5 @@
 #include "../engine/game/src/engine.hpp"
+#include "../engine/game/src/localization.hpp"
 #include "../engine/game/src/world/pc_random_maps.hpp"
 #include "../engine/game/src/world/techtree.hpp"
 #include "bb_ios.h"
@@ -118,6 +119,16 @@ public:
 		}
 	}
 	static void run() {
+		set_english(false);
+		require(std::string(tr("CHƠI NGAY")) == "CHƠI NGAY", "Vietnamese remains the default");
+		set_english(true);
+		require(std::string(tr("CHƠI NGAY")) == "PLAY NOW" &&
+		        std::string(tr("Chọn dân")) == "Select villagers", "English covers the menu and gameplay");
+		char slot_text[64];
+		snprintf(slot_text, sizeof slot_text, tr("Ô #%d  ·  %ux%u  ·  %u người"), 3, 72u, 72u, 2u);
+		require(std::string(slot_text) == "Slot #3  ·  72x72  ·  2 players", "English save formats preserve all parameters");
+		require(std::string(tr("Birth of Rome")) == "Birth of Rome", "Original scenario names are preserved");
+		set_english(false);
 		{
 			LocalClient local;
 			const auto initial = sp_players[1].color;

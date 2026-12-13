@@ -1,3 +1,4 @@
+#include "../localization.hpp"
 #include "../server.hpp"
 #include "pc_random_maps.hpp"
 #include "techtree.hpp"
@@ -1954,7 +1955,7 @@ void World::startup(UI_TaskInfo *info) {
 
 	bool loaded = !load_path.empty() && load_game(load_path);
 	if (match_mode == MatchMode::Online && !load_path.empty() && !loaded) {
-		pkg.set_chat_text(invalid_ref, "Không đọc được trận online. Hãy chọn ô khác hoặc tạo phòng mới.");
+		pkg.set_chat_text(invalid_ref, tr("Không đọc được trận online. Hãy chọn ô khác hoặc tạo phòng mới."));
 		s->broadcast(pkg);
 		throw std::runtime_error("Cannot load online match");
 	}
