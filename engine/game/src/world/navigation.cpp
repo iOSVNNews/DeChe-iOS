@@ -40,7 +40,7 @@ bool WorldView::route(Entity &u, const Entity *target) {
 	int left=gx-size/2, top=gy-size/2;
 	int reach=target && (target->is_building() || is_resource(target->type)) ? 1 : 0;
 	if (!target && !pass(gx,gy)) reach=1;
-	if (target && !u.delivering()) reach=std::max(reach,int(entity_info.at((unsigned)u.type).range));
+	if (target && !u.delivering()) reach=std::max(reach,int(u.attack_range()));
 	auto estimate = [&](int x,int y) {
 		int dx=std::max({left-x, x-left-size+1,0}), dy=std::max({top-y,y-top-size+1,0});
 		return dx+dy<=reach ? 0 : std::max(1,10*std::max(dx,dy)+4*std::min(dx,dy)-10*reach);

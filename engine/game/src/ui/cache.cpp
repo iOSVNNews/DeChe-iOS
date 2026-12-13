@@ -317,6 +317,19 @@ bool UICache::bb_action(int action) {
 	const Resources &res = e->gv.players[player_index()].res;
 	if (e->cv.gameover) return notify("Trận đấu đã kết thúc");
 	if (!e->client->is_running()) return notify("Bấm Tiếp tục để ra lệnh");
+	if (action>=bb::research_tech && action<bb::research_tech+int(Upgrade::count)) {
+		auto u=Upgrade(action-bb::research_tech);
+		auto *host=dynamic_cast<Server *>(e->server.get());
+		auto *lab=selected.size()==1 ? e->gv.try_get(selected.front()) : nullptr;
+		if (!host || !lab || !mine(*lab) || lab->type!=lab_for(u) || lab->is_constructing()) return false;
+		auto dev=host->development(player_index());
+		if (dev.seconds) return notify("Đang nghiên cứu");
+		if (dev.learned(u)) return notify("Đã nâng cấp");
+		if (!dev.can_learn(u)) return notify("Chưa đủ đời hoặc thiếu công nghệ trước");
+		if (!res.can_afford(dev.price(u))) return notify("Chưa đủ tài nguyên");
+		host->upgrade(e->cv.me,lab->ref,u);
+		return notify("Đã bắt đầu nghiên cứu",true);
+	}
 	bool extra=action>=bb::recruit && action<bb::recruit+int(EntityType::max);
 	if (extra || action == bb::train_worker || action == bb::train_soldier || action == bb::advance || action == bb::equip) {
 		bool soldier = action == bb::train_soldier;
@@ -355,8 +368,8 @@ bool UICache::bb_action(int action) {
 		EntityType type=choice.type;
 		mobile_panel=bb::build_menu;
 		auto *host=dynamic_cast<Server *>(e->server.get());
-		unsigned age=host ? host->development(player_index()).age : 1u;
-		auto need=build_requirement(type,age,player_index(),all);
+		auto dev=host ? host->development(player_index()) : Development{};
+		auto need=build_requirement(type,dev,player_index(),all);
 		if (!need.empty()) return notify(need.c_str());
 		if (!res.can_afford(e->gv.players[player_index()].init.cost(type))) return notify("Chưa đủ tài nguyên để xây");
 		place_type = (int)type;

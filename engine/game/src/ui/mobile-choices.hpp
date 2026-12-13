@@ -41,8 +41,9 @@ inline std::string price_label(Resources c) {
 }
 
 template<class Entities>
-std::string build_requirement(EntityType type, unsigned age, unsigned player, const Entities &all) {
-	if (age<unlock_age(type)) return "Cần đời "+std::to_string(unlock_age(type));
+std::string build_requirement(EntityType type, const Development &dev, unsigned player, const Entities &all) {
+	if (dev.age<unlock_age(type)) return "Cần đời "+std::to_string(unlock_age(type));
+	if (!dev.permits(type)) return "Nâng ở Kho lương";
 	auto need=prerequisite(type);
 	if (need==EntityType::max) return {};
 	for (const auto &e : all)

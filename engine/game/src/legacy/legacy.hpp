@@ -203,6 +203,7 @@ enum class DrsId {
 	gif_priest_decay = 402,
 
 	gif_building_icons = 50704,
+	gif_tech_icons = 50729,
 	gif_task_icons = 50721,
 	gif_unit_icons = 50730,
 	gif_moveto = 50405,

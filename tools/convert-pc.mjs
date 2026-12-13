@@ -67,6 +67,15 @@ for (const id of [101,102,103]) {
   lines.push('    {'+[price(0),price(3),t.researchTime].join(', ')+'},');
 }
 lines.push('};');
+lines.push('struct Tech { unsigned id, age, seconds, icon; int wood, food, gold, stone; };',
+  'inline constexpr Tech techs[] = {');
+for (const id of [11,16,81,31,80,107,108,109,28,34,35,112]) {
+  const t=dat.techs[id], price=kind=>t.costs.find(c=>c.type===kind && c.flag)?.amount ?? 0;
+  const age=t.requiredTechs.find(n=>n>=100 && n<=103)-99;
+  assert(age>=2 && age<=4);
+  lines.push('    {'+[id,age,t.researchTime,t.iconId,price(1),price(0),price(3),price(2)].join(', ')+'}, // '+t.name);
+}
+lines.push('};');
 lines.push('', 'inline unsigned architecture(const std::string &name) {');
 const names = {Carthage:'Carthaginian',Palmyra:'Palmyran'};
 for (const civ of civs) {

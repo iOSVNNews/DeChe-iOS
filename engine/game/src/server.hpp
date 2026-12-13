@@ -265,6 +265,11 @@ public:
 	}
 	ProductionStatus production(IdPoolRef building) { return w.production(building); }
 	Development development(unsigned player) { return w.development(player); }
+	void upgrade(IdPoolRef peer, IdPoolRef lab, Upgrade u) {
+		EntityTask task(EntityTaskType::upgrade,lab,invalid_ref);
+		task.info_value=unsigned(u);
+		w.add_event(peer,WorldEventType::entity_task,task);
+	}
 	void research(IdPoolRef peer, IdPoolRef center, bool equipment) {
 		w.add_event(peer, WorldEventType::entity_task, EntityTask(equipment ? EntityTaskType::equip : EntityTaskType::advance, center, invalid_ref));
 	}

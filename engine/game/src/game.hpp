@@ -62,7 +62,33 @@ public:
 
 class PlayerView;
 
+enum class Upgrade : unsigned {
+	wall,tower,domestication,plow,irrigation,wood,gold,stone,wheel,nobility,engineering,architecture,count
+};
+static_assert(sizeof(pc::techs)/sizeof(pc::Tech)==unsigned(Upgrade::count));
+
+constexpr EntityType lab_for(Upgrade u) {
+	return u<=Upgrade::tower ? EntityType::granary : u<=Upgrade::wheel ? EntityType::market : EntityType::government;
+}
+
 struct Development {
+	unsigned completed=0;
+	Upgrade project=Upgrade::count;
+	IdPoolRef lab=invalid_ref;
+	bool learned(Upgrade u) const { return (completed & (1u<<unsigned(u)))!=0; }
+	bool permits(EntityType t) const {
+		return t==EntityType::tower ? learned(Upgrade::tower) : t!=EntityType::wall || learned(Upgrade::wall);
+	}
+	bool can_learn(Upgrade u) const {
+		if (u>=Upgrade::count || learned(u) || age<pc::techs[unsigned(u)].age || seconds) return false;
+		if (u==Upgrade::plow) return learned(Upgrade::domestication);
+		if (u==Upgrade::irrigation) return learned(Upgrade::plow);
+		return true;
+	}
+	Resources price(Upgrade u) const {
+		const auto &t=pc::techs[unsigned(u)];
+		return Resources(t.wood,t.food,t.gold,t.stone);
+	}
 	unsigned age = 1, gear = 0, seconds = 0;
 	bool equipping = false;
 	bool available(bool equipment) const {

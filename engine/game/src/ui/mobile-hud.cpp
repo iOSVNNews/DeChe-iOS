@@ -104,10 +104,11 @@ void UICache::show_mobile_hud() {
 			}
 		}
 		for (const Entity &ent : e->gv.entities) {
-			if (!ent.is_alive() || !is_resource(ent.type)) continue;
+			if (!ent.is_alive() || !is_resource(ent.type) || (!expanded && ent.type==EntityType::fish)) continue;
 			ImVec2 at(mx+ent.x*sx,my+ent.y*sy);
 			dl->AddRectFilled(at,ImVec2(at.x+(expanded ? 3.5f : 1.6f)*u,at.y+(expanded ? 3.5f : 1.6f)*u),
-				is_tree(ent.type) ? IM_COL32(27,55,20,255) : ent.type==EntityType::gold ? gold : IM_COL32(179,173,148,255));
+				is_tree(ent.type) ? IM_COL32(27,55,20,255) : ent.type==EntityType::gold ? gold :
+				ent.type==EntityType::fish ? IM_COL32(112,189,209,255) : IM_COL32(179,173,148,255));
 		}
 		const ImU32 colors[] = {0, IM_COL32(99,193,255,255), IM_COL32(255,95,72,255), IM_COL32(255,231,71,255),
 			IM_COL32(196,136,255,255), IM_COL32(255,159,66,255), IM_COL32(68,234,178,255), IM_COL32(255,156,202,255), IM_COL32(245,245,245,255)};
@@ -181,7 +182,7 @@ void UICache::show_mobile_hud() {
 	}
 	if (p.init.civ >= 0 && (unsigned)p.init.civ < old_lang.civ_names.size())
 		info = old_lang.civ_names[p.init.civ] + "   ·   " + info;
-	if (dev.seconds) info += std::string(dev.equipping ? "   ·   Trang bị " : "   ·   Lên đời ") + std::to_string(dev.seconds) + "s";
+	if (dev.seconds) info += std::string(dev.project!=Upgrade::count ? "   ·   Nghiên cứu " : dev.equipping ? "   ·   Trang bị " : "   ·   Lên đời ") + std::to_string(dev.seconds) + "s";
 	else info += "   ·   Trang bị " + std::to_string(dev.gear);
 	using ET = EntityType;
 	const auto &models = pc::buildings[pc::architecture(p.init.civilization())][std::min(3u,dev.age-1)];
@@ -232,7 +233,7 @@ void UICache::show_mobile_hud() {
 		for (int i=0; i<4; ++i) {
 			if (build_page*4+i>=choice_count) break;
 			const auto &choice = building_choices[build_page*4+i];
-			auto need=build_requirement(choice.type,dev.age,player_index(),e->gv.entities);
+			auto need=build_requirement(choice.type,dev,player_index(),e->gv.entities);
 			auto cost=p.init.cost(choice.type);
 			const auto &data = models[(unsigned)choice.type];
 			const auto &icon = e->assets->at(icons.try_at(player_index(), data.icon));
@@ -274,7 +275,7 @@ void UICache::show_mobile_hud() {
 			centered(x,y+86*u,w,20*u,need.empty() ? price_label(cost) : need,16,
 				need.empty() && p.res.can_afford(cost) ? gold : IM_COL32(255,138,105,255));
 		}
-		key(4,0,bb::more_buildings,build_page+1==build_pages ? "Trang đầu" : "Nhà khác ›",true);
+		key(4,0,bb::more_buildings,build_page+1==build_pages ? "Trang đầu" : "Nhà khác",true);
 		break;
 	}
 	case bb::gather_menu:
@@ -290,9 +291,9 @@ void UICache::show_mobile_hud() {
 		break;
 	default:
 		if (!own || e->cv.gameover) { shortcut(); break; }
-		key(4,0,bb::clear,"Bỏ chọn");
+		if (ent->type!=ET::market || ent->is_constructing()) key(4,0,bb::clear,"Bỏ chọn");
 		if (is_building(ent->type)) {
-			key(4,1,bb::idle,"Dân rảnh");
+			if (ent->type!=ET::market || ent->is_constructing()) key(4,1,bb::idle,"Dân rảnh");
 			const bool town = ent->type == ET::town_center;
 			std::vector<ET> recruits;
 			for (int j=int(ET::villager);j<=int(ET::warship);++j)
@@ -300,6 +301,32 @@ void UICache::show_mobile_hud() {
 			const bool producer = !recruits.empty();
 			if (ent->is_constructing()) {
 				centered(start,row,4*cell,110*u,"Đang xây dựng",22,gold);
+				break;
+			}
+			if (ent->type==ET::market || ent->type==ET::granary || ent->type==ET::government) {
+				const char *names[]={"Tường đá","Chòi canh","Thuần hóa","Cày ruộng","Thủy lợi","Chặt gỗ",
+					"Đào vàng","Đào đá","Bánh xe","Quý tộc","Kỹ thuật","Kiến trúc"};
+				static_assert(sizeof(names)/sizeof(*names)==unsigned(Upgrade::count));
+				auto farming=!dev.learned(Upgrade::domestication) ? Upgrade::domestication :
+					!dev.learned(Upgrade::plow) ? Upgrade::plow : Upgrade::irrigation;
+				int col=0;
+				for (unsigned j=0;j<unsigned(Upgrade::count);++j) {
+					auto t=Upgrade(j);
+					if (lab_for(t)!=ent->type || (t>=Upgrade::domestication && t<=Upgrade::irrigation && t!=farming)) continue;
+					const auto &rule=pc::techs[j];
+					float x=start+cell*col++,w=cell-7*u;
+					button(bb::research_tech+j,x,row,w,110*u,"",dev.project==t);
+					const auto &sheet=e->assets->anim_at(aoe::io::DrsId::gif_tech_icons);
+					const auto &pic=e->assets->at(sheet.try_at(player_index(),rule.icon));
+					float scale=std::min(54*u/pic.bnds.h,(w-8*u)/pic.bnds.w);
+					image(pic,x+(w-pic.bnds.w*scale)*.5f,row+6*u,scale);
+					centered(x,row+63*u,w,23*u,names[j],18,ivory);
+					std::string sub=dev.learned(t) ? "Đã nâng" : dev.project==t ? std::to_string(dev.seconds)+"s" :
+						dev.age<rule.age ? "Cần đời "+std::to_string(rule.age) : price_label(dev.price(t));
+					centered(x,row+86*u,w,21*u,sub,16,dev.learned(t) || (dev.can_learn(t) && p.res.can_afford(dev.price(t))) ?
+						gold : IM_COL32(255,138,105,255));
+				}
+				if (ent->type==ET::granary) centered(start+2*cell,row,2*cell,110*u,"Nhận quả và lúa",19,gold);
 				break;
 			}
 			if (producer) {

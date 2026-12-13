@@ -73,8 +73,27 @@ float Entity::lookat(float x, float y) noexcept {
 	return sqrt(dx * dx + dy * dy);
 }
 
+void Entity::apply_upgrades(unsigned learned) {
+	unsigned old=stats.maxhp;
+	bool mounted=type==EntityType::cavalry || type==EntityType::scout;
+	auto fresh=[&](Upgrade u){ return (learned & (1u<<unsigned(u))) && !has(u); };
+	if (mounted && fresh(Upgrade::nobility)) stats.maxhp=old*115/100;
+	if (is_building() && fresh(Upgrade::architecture)) stats.maxhp=old*120/100;
+	if (!is_constructing()) stats.hp+=stats.maxhp-old;
+	upgrades=learned;
+}
+
+unsigned Entity::attack_range() const {
+	unsigned range=entity_info.at((unsigned)type).range;
+	if (type==EntityType::archer && has(Upgrade::wood)) ++range;
+	if (type==EntityType::catapult && has(Upgrade::engineering)) range+=2;
+	return range;
+}
+
 bool Entity::move(WorldView &wv, const Entity *target) noexcept {
-	float budget = entity_info.at((unsigned)type).speed / DEFAULT_TICKS_PER_SECOND;
+	float speed=entity_info.at((unsigned)type).speed;
+	if (is_worker(type) && has(Upgrade::wheel)) speed+=.7f;
+	float budget=speed/DEFAULT_TICKS_PER_SECOND;
 	if (!wv.route(*this,target)) return task_cancel(true);
 	while (!route.empty()) {
 		auto [xx,yy]=route.back();
@@ -127,6 +146,9 @@ bool Entity::gather_tick(EntityType resource) {
 		resource == EntityType::fish || resource == EntityType::gazelle) ? pc::forage :
 		resource == EntityType::gold ? pc::mine_gold :
 		resource == EntityType::stone ? pc::mine_stone : pc::cut_wood;
+	if (is_tree(resource) && has(Upgrade::wood)) rate+=20;
+	if (resource==EntityType::gold && has(Upgrade::gold)) rate+=30;
+	if (resource==EntityType::stone && has(Upgrade::stone)) rate+=30;
 	work_credit += rate;
 	if (work_credit < 100 * DEFAULT_TICKS_PER_SECOND) return false;
 	work_credit -= 100 * DEFAULT_TICKS_PER_SECOND;
@@ -136,7 +158,11 @@ bool Entity::gather_tick(EntityType resource) {
 void Entity::load_cargo(WorldView &wv, const Resources &amount, bool exhausted) {
 	cargo += amount;
 	unsigned count = cargo.food + cargo.wood + cargo.gold + cargo.stone;
-	if (!exhausted && count < pc::carry) return;
+	unsigned capacity=pc::carry;
+	if (type==EntityType::worker_wood2 && has(Upgrade::wood)) capacity+=2;
+	if ((type==EntityType::worker_gold && has(Upgrade::gold)) ||
+	    (type==EntityType::worker_stone && has(Upgrade::stone))) capacity+=3;
+	if (!exhausted && count < capacity) return;
 	if (auto *site = wv.drop_site(*this)) drop = site->ref;
 	else task_cancel(true);
 }
@@ -207,6 +233,7 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 	if (aggressor.can_build(*this)) {
 		const EntityInfo &info = entity_info.at((unsigned)type);
 		unsigned ticks=std::max(1u,info.time*DEFAULT_TICKS_PER_SECOND);
+		if (aggressor.has(Upgrade::architecture)) ticks=ticks*2/3;
 		++build_ticks;
 		stats.hp=std::min(stats.maxhp,stats.hp + unsigned(uint64_t(build_ticks)*stats.maxhp/ticks -
 			uint64_t(build_ticks-1)*stats.maxhp/ticks));
@@ -215,7 +242,7 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 			subimage = 0;
 			wv.building_done(*this);
 			if (type==EntityType::farm) {
-				food_left=pc::farm_food;
+				food_left=pc::farm_food+75*(has(Upgrade::domestication)+has(Upgrade::plow)+has(Upgrade::irrigation));
 				aggressor.task_attack(*this);
 			}
 		}
@@ -453,7 +480,7 @@ std::optional<SfxId> Entity::sfxtick() noexcept {
 }
 
 bool Entity::in_range(const Entity &e) const noexcept {
-	float reach=entity_info.at((unsigned)type).range;
+	float reach=attack_range();
 	if (e.is_building() || is_resource(e.type)) {
 		int size = e.is_building() ? int(entity_info.at((unsigned)e.type).size) : 1;
 		float left=e.x-size/2, top=e.y-size/2;

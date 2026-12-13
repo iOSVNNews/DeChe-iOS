@@ -206,6 +206,22 @@ public:
 		owner.development.age=3;
 		require(village.queue_unit(stable,ET::cavalry) && owner.res.gold==4920,"Cavalry costs gold");
 		require(village.production(stable.ref).units.back()==ET::cavalry,"Mixed queue portraits");
+		auto researchAt=[&](ET site,Upgrade u) {
+			EntityTask task(EntityTaskType::upgrade,find(village,site,1).ref,invalid_ref);
+			task.info_value=unsigned(u);
+			WorldEvent order(invalid_ref,WorldEventType::entity_task,task);
+			village.entity_task(order);
+		};
+		int startFood=owner.res.food;
+		researchAt(ET::market,Upgrade::tower);
+		require(!owner.development.seconds,"Tower requires the granary");
+		researchAt(ET::granary,Upgrade::tower);
+		researchAt(ET::granary,Upgrade::tower);
+		require(owner.res.food==startFood-50 && owner.development.seconds==10,"Charge research once");
+		for (int i=0;i<10*DEFAULT_TICKS_PER_SECOND;++i) village.tick_strategy();
+		require(owner.development.permits(ET::tower) && !owner.development.permits(ET::wall),"Separate tower and wall unlocks");
+		researchAt(ET::market,Upgrade::plow);
+		require(!owner.development.seconds,"Plow requires domestication");
 		village.add_building(ET::tower,1,24,24);
 		village.add_unit(ET::melee1,2,28,24);
 		village.tick_entities();

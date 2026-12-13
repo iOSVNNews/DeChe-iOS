@@ -46,6 +46,21 @@ inline constexpr Age ages[] = {
     {800, 0, 140},
     {1000, 800, 160},
 };
+struct Tech { unsigned id, age, seconds, icon; int wood, food, gold, stone; };
+inline constexpr Tech techs[] = {
+    {11, 2, 10, 29, 0, 50, 0, 0}, // Stone Wall
+    {16, 2, 10, 34, 0, 50, 0, 0}, // Watch Tower
+    {81, 2, 40, 90, 50, 200, 0, 0}, // Domestication
+    {31, 3, 75, 32, 75, 250, 0, 0}, // Plow
+    {80, 4, 100, 91, 100, 300, 0, 0}, // Irrigation
+    {107, 2, 60, 76, 75, 120, 0, 0}, // Wood Working
+    {108, 2, 50, 74, 100, 120, 0, 0}, // Gold Mining
+    {109, 2, 30, 17, 0, 100, 0, 50}, // Stone Mining
+    {28, 3, 75, 14, 75, 175, 0, 0}, // Wheel
+    {34, 3, 70, 3, 0, 175, 120, 0}, // Nobility
+    {35, 4, 70, 5, 100, 200, 0, 0}, // Engineering
+    {112, 3, 50, 75, 175, 150, 0, 0}, // Architecture
+};
 
 inline unsigned architecture(const std::string &name) {
 	if (name == "Egyptian") return 0;

@@ -25,7 +25,7 @@ enum class EntityTaskType {
 	attack,
 	train_unit,
 	build, // place a building (or help building one) with a villager
-	advance, equip,
+	advance, equip, upgrade,
 };
 
 class Entity;
@@ -66,6 +66,7 @@ public:
 };
 
 class WorldView;
+enum class Upgrade : unsigned;
 
 class Entity final {
 public:
@@ -84,6 +85,10 @@ public:
 
 	// Local simulation only. Clients receive positions and deposited balances.
 	Resources cargo;
+	unsigned upgrades=0;
+	void apply_upgrades(unsigned learned);
+	bool has(Upgrade u) const { return (upgrades & (1u<<unsigned(u)))!=0; }
+	unsigned attack_range() const;
 	unsigned work_credit = 0, build_ticks = 0, food_left = 0, cooldown = 0;
 	bool can_farm(const Entity &site) const {
 		return is_worker(type) && site.type==EntityType::farm && site.playerid==playerid &&

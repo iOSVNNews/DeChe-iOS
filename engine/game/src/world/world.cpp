@@ -674,6 +674,19 @@ void World::entity_task(WorldEvent &ev) {
 		return;
 
 	switch (task.type) {
+		case EntityTaskType::upgrade: {
+			if (ent->state!=EntityState::alive || task.info_value>=unsigned(Upgrade::count)) break;
+			auto u=Upgrade(task.info_value);
+			auto &owner=players.at(ent->playerid);
+			auto &dev=owner.development;
+			if (lab_for(u)!=ent->type || !dev.can_learn(u) || !owner.res.can_afford(dev.price(u))) break;
+			owner.res-=dev.price(u);
+			resources_out.emplace(ent->playerid);
+			dev.project=u;
+			dev.lab=ent->ref;
+			dev.seconds=pc::techs[task.info_value].seconds;
+			break;
+		}
 		case EntityTaskType::advance:
 		case EntityTaskType::equip:
 			if (ent->is_alive() && !ent->is_constructing() &&
@@ -876,6 +889,7 @@ IdPoolRef World::spawn_building(EntityType t, unsigned player, int x, int y) {
 	auto p = entities.emplace(t, player, x, y, 0.0f, EntityState::constructing);
 	assert(p.second);
 	Entity &e = p.first->second;
+	e.apply_upgrades(players.at(player).development.completed);
 	e.stats.hp = 1;
 
 	players.at(player).new_entity(e);
@@ -1021,7 +1035,7 @@ void World::task_build(Entity &worker, IdPoolRef src, EntityType type, int x, in
 	}
 
 	Player &p = players.at(worker.playerid);
-	if (p.development.age<unlock_age(type)) return;
+	if (!p.development.permits(type) || p.development.age<unlock_age(type)) return;
 	EntityType need=prerequisite(type);
 	if (need!=EntityType::max && std::none_of(entities.begin(),entities.end(),[&](const auto &kv){
 		const auto &e=kv.second;
@@ -1088,6 +1102,7 @@ void World::spawn_unit(EntityType t, unsigned player, float x, float y, float an
 	assert(p.second);
 
 	auto &ref = p.first;
+	ref->second.apply_upgrades(players.at(player).development.completed);
 	equip_unit(ref->second, players.at(player).development.gear);
 	players.at(player).new_entity(ref->second);
 	spawned_entities.emplace(ref->first);
@@ -1235,9 +1250,11 @@ void World::create_entities() {
 			if (!clearing) add_resource((id == 10 || id==19) ? grass_tree(x+2*y) : desert_tree(x+2*y),x,y,0);
 		}
 	}
-	for (unsigned y=2;y+2<t.h;y+=5) for (unsigned x=2;x+2<t.w;x+=5)
+	for (unsigned i=0;i<t.w*t.h/90;++i) {
+		unsigned x=2+re()%(t.w-4), y=2+re()%(t.h-4);
 		if (is_water(Terrain::tile_type(t.tile_at(x,y))) && !t.is_obstructed(x,y))
-			add_resource(EntityType::fish,x,y,0);
+			add_resource(EntityType::fish,x,y,12);
+	}
 	// Scatter small, contested gathering sites across the land between bases.
 	for (unsigned i = 0; i < t.w * t.h / 220; ++i) {
 		int x = 3 + re() % (t.w - 6), y = 3 + re() % (t.h - 6);

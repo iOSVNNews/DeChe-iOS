@@ -99,8 +99,26 @@ void World::tick_strategy() {
 			if (e.type == EntityType::house && e.is_constructing()) house_pending = true;
 		}
 		Development &dev = player.development;
+		if (dev.project!=Upgrade::count) {
+			auto *lab=entities.try_get(dev.lab);
+			if (!lab || !lab->is_alive() || lab->playerid!=pid) {
+				dev.seconds=0;
+				dev.lab=invalid_ref;
+				dev.project=Upgrade::count;
+			}
+		}
 		if (dev.seconds && --dev.seconds == 0) {
-			if (dev.equipping) {
+			if (dev.project!=Upgrade::count) {
+				dev.completed|=1u<<unsigned(dev.project);
+				for (auto &kv : entities) {
+					auto &unit=kv.second;
+					if (unit.playerid!=pid || !unit.is_alive()) continue;
+					unit.apply_upgrades(dev.completed);
+					dirty_entities.emplace(unit.ref);
+				}
+				dev.project=Upgrade::count;
+				dev.lab=invalid_ref;
+			} else if (dev.equipping) {
 				++dev.gear;
 				for (IdPoolRef ref : soldiers) {
 					equip_unit(entities.at(ref), 1);
