@@ -1254,6 +1254,31 @@ public:
 				require(!reload_srv.w.scn.cheating && reload_srv.w.players[2].type == PlayerType::cpu,
 				        "Resumed room keeps cheats off and releases the disconnected peer's seat to AI");
 			}
+			// Continue initially looks healthy even when the very first pan aborts the simulation.
+			rc.cam_move(17, 23, 640, 360);
+			bool moved = false;
+			for (int i = 0; i < 100 && !reload_srv.match_failed(); ++i) {
+				{
+					std::lock_guard<std::mutex> lk(reload_srv.w.m_events);
+					const auto &views = reload_srv.w.views;
+					if (views.size() == 1) {
+						const auto &cam = views.begin()->second;
+						moved = cam.x == 17 && cam.y == 23 && cam.w == 640 && cam.h == 360;
+					}
+				}
+				if (moved) break;
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			}
+			require(moved && !reload_srv.match_failed(), "First pan after Continue reaches the live peer's camera");
+			auto ticks = [&] {
+				std::lock_guard<std::mutex> lk(reload_srv.w.m);
+				return reload_srv.w.strategy_ticks;
+			};
+			const auto after_pan = ticks();
+			for (int i = 0; i < 100 && ticks() == after_pan; ++i)
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			require(ticks() > after_pan && reload_srv.is_running() && !reload_srv.match_failed(),
+			        "Simulation advances after the first pan in a resumed match");
 			rc.stop();
 		}
 

@@ -986,7 +986,8 @@ void World::push_gamespeed_control(WorldEvent &ev) {
 void World::cam_move(WorldEvent &ev) {
 	ZoneScoped;
 	EventCameraMove move(std::get<EventCameraMove>(ev.data));
-	views.at(move.ref) = move.cam;
+	auto view = views.find(move.ref);
+	if (view != views.end()) view->second = move.cam;
 }
 
 unsigned World::set_gamespeed(int v) {
@@ -1341,12 +1342,6 @@ void World::create_players() {
 	for (const PlayerSetting &ps : scn.players)
 		players.emplace_back(ps, size);
 
-	if (ss) {
-		// create player views
-		for (auto kv : ss->peers)
-			views.emplace(kv.second.ref, NetCamSet());
-		// TODO send view to client
-	}
 	uint8_t base_fog = (scn.full_light || (scn.explored && !scn.fog_of_war)) ? 2 : scn.explored ? 1 : 0;
 	player_fog.assign(players.size(), std::vector<uint8_t>(size, base_fog));
 	if (map_mode == 2 && campaign_loaded) {
@@ -2044,6 +2039,15 @@ void World::startup(UI_TaskInfo *info) {
 		pkg.set_chat_text(invalid_ref, match_mode == MatchMode::Online ? tr("Không đọc được trận online. Hãy chọn ô khác hoặc tạo phòng mới.") : tr("Không đọc được trận đã lưu."));
 		s->broadcast(pkg);
 		throw std::runtime_error("Cannot load saved match");
+	}
+
+	// Camera views belong to this connection, not to saved player slots.
+	// Continue skips create_players(), so set up live peers on both paths.
+	views.clear();
+	if (auto *host = dynamic_cast<Server *>(s)) {
+		std::lock_guard<std::mutex> lk(host->m_peers);
+		for (const auto &peer : host->peers)
+			views.emplace(peer.second.ref, NetCamSet());
 	}
 
 	// announce server is starting
