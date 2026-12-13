@@ -153,6 +153,7 @@ void Entity::apply_upgrades(const TechMask &learned) {
 }
 
 unsigned Entity::melee_armor() const noexcept {
+	if (is_cheat_unit(type)) return (type == EntityType::photon_man || type == EntityType::medusa) ? 2u : 10u;
 	unsigned arm = 0;
 	if (type == EntityType::hoplite) arm += has(Upgrade::centurion) ? 8 : has(Upgrade::phalanx) ? 7 : 5;
 	else if (type == EntityType::cavalry && has(Upgrade::cataphract)) arm += 3;
@@ -168,6 +169,7 @@ unsigned Entity::melee_armor() const noexcept {
 }
 
 unsigned Entity::pierce_armor() const noexcept {
+	if (is_cheat_unit(type)) return (type == EntityType::photon_man || type == EntityType::medusa) ? 2u : 10u;
 	unsigned arm = 0;
 	if (type == EntityType::slinger) arm += 2;
 	if (type == EntityType::war_elephant && has(Upgrade::armored_elephant)) arm += 2;
@@ -237,7 +239,13 @@ bool Entity::move(WorldView &wv, const Entity *target) noexcept {
 	if (type==EntityType::transport_boat && civ_tag=="Carthaginian") speed*=1.25f;
 	if (type==EntityType::artifact && playerid==Player::gaia) speed=0.f;
 	float budget=speed/DEFAULT_TICKS_PER_SECOND;
-	if (!wv.route(*this,target)) return task_cancel(true);
+	if (!wv.route(*this,target)) {
+		if (!target && std::hypot(target_x - x, target_y - y) <= 1.8f) {
+			set_state(EntityState::alive);
+			return true;
+		}
+		return task_cancel(true);
+	}
 	while (!route.empty()) {
 		auto [xx,yy]=route.back();
 		float dx=xx-x, dy=yy-y;
@@ -407,7 +415,8 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 		const EntityInfo &info = entity_info.at((unsigned)type);
 		unsigned ticks=std::max(1u,info.time*DEFAULT_TICKS_PER_SECOND);
 		if (aggressor.has(Upgrade::architecture)) ticks=ticks*2/3;
-		++build_ticks;
+		if (wv.is_steroids()) build_ticks = ticks;
+		else ++build_ticks;
 		stats.hp=std::min(stats.maxhp,stats.hp + unsigned(uint64_t(build_ticks)*stats.maxhp/ticks -
 			uint64_t(build_ticks-1)*stats.maxhp/ticks));
 		if (build_ticks >= ticks) {
@@ -757,9 +766,10 @@ bool Entity::imgtick(unsigned n) noexcept {
 			break;
 		case EntityState::attack: {
 			mult = img.attack;
-			unsigned ms = type==EntityType::builder ? 35 : type==EntityType::worker_wood2 ? pc::chop_ms :
-				type==EntityType::villager || type==EntityType::archer ? 70 :
-				type==EntityType::priest ? 150 : type==EntityType::hunter ? 100 : is_worker(type) ? 120 : 100;
+			unsigned ms = type==EntityType::builder ? 95 : type==EntityType::worker_wood2 ? 115 :
+				type==EntityType::villager || type==EntityType::archer ? 95 :
+				type==EntityType::photon_man ? 50 : is_cheat_unit(type) ? 80 :
+				type==EntityType::priest ? 150 : type==EntityType::hunter ? 110 : is_worker(type) ? 125 : 105;
 			float step = n * 1000.f / (DEFAULT_TICKS_PER_SECOND * ms);
 			float frame = fmodf(subimage, mult);
 			// Crossing the impact frame once, even for fractional frame advances.
@@ -770,7 +780,7 @@ bool Entity::imgtick(unsigned n) noexcept {
 		case EntityState::attack_follow:
 		case EntityState::moving: {
 			mult = state == EntityState::moving ? img.moving : img.attack_follow;
-			unsigned ms = type == EntityType::villager ? pc::walk_ms : pc::working_walk_ms;
+			unsigned ms = type == EntityType::villager ? 95 : 100;
 			if (state == EntityState::moving || state == EntityState::attack_follow) {
 			// trade_boat skips combat branch
 		}

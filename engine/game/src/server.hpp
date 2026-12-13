@@ -80,6 +80,7 @@ public:
 	bool route(Entity &unit, const Entity *target);
 	bool reachable(float x, float y, const Entity &target);
 	bool is_allied(unsigned pid_a, unsigned pid_b) const;
+	bool is_steroids() const;
 	const Development *player_dev(unsigned pid) const;
 	Entity *find_trade_partner(const Entity &ship, IdPoolRef avoid = invalid_ref);
 };
@@ -88,11 +89,6 @@ public:
 struct TrainQueue final {
 	std::deque<EntityType> units;
 	unsigned ticks = 0;
-};
-
-struct ProductionStatus {
-	unsigned queued = 0, seconds = 0;
-	std::deque<EntityType> units;
 };
 
 class IServer;
@@ -117,8 +113,10 @@ class World final {
 	std::vector<unsigned> gate_owners;
 	std::vector<std::vector<uint8_t>> player_fog;
 	void set_gate(int x, int y, unsigned pid);
-	unsigned fog_ticks = 0;
+	unsigned fog_ticks = 0, hud_sync_ticks = 0;
 	unsigned wonder_team = 0, wonder_ticks = 0, objective_team = 0, objective_ticks = 0;
+	bool cheat_steroids = false;
+	uint32_t nofog_mask = 0;
 	Terrain::CampaignData campaign_data;
 	bool campaign_loaded = false;
 	std::string game_root, load_path, campaign_briefing;
@@ -143,6 +141,7 @@ public:
 	World();
 	ProductionStatus production(IdPoolRef building);
 	Development development(unsigned player);
+	std::string apply_cheat(unsigned pid, const std::string &raw);
 	bool save_game(const std::string &path);
 	bool load_game(const std::string &path);
 	void update_fog();
@@ -207,6 +206,8 @@ private:
 	void push_particles();
 	void push_scores();
 	void push_resources();
+	void push_hud_sync();
+	void push_fog_sync();
 
 	void cam_move(WorldEvent&);
 
@@ -360,6 +361,7 @@ public:
 		w.resources_out.emplace(to_pid);
 		return true;
 	}
+	std::string apply_cheat(unsigned pid, const std::string &code) { return w.apply_cheat(pid, code); }
 	CountdownStatus countdown_status() {
 		std::lock_guard<std::mutex> guard(w.m);
 		return {w.wonder_team, w.wonder_ticks, w.objective_team, w.objective_ticks};
@@ -446,6 +448,7 @@ private:
 	bool process_clientinfo(const Peer &p, NetPkg &pkg);
 	bool process_playermod(const Peer &p, NetPlayerControl &ctl, std::deque<uint8_t> &out);
 	bool process_entity_mod(const Peer &p, NetEntityMod &em, std::deque<uint8_t> &out);
+	bool process_match_cmd(const Peer &p, const NetMatchCmd &c);
 
 	bool cam_set(const Peer &p, NetCamSet &cam);
 
@@ -517,6 +520,10 @@ public:
 	virtual void entity_train(IdPoolRef, EntityType) =0;
 	virtual void entity_build(IdPoolRef, EntityType, unsigned x, unsigned y) =0;
 	virtual void entity_kill(IdPoolRef) =0;
+	virtual void entity_advance(IdPoolRef) {}
+	virtual void entity_equip(IdPoolRef) {}
+	virtual void entity_upgrade(IdPoolRef, Upgrade) {}
+	virtual void send_match_cmd(const NetMatchCmd&) {}
 };
 
 class LocalClient final : public IClient, IServer {
@@ -558,6 +565,12 @@ public:
 
 	/** Try to destroy entity. */
 	void entity_kill(IdPoolRef) override;
+	void entity_advance(IdPoolRef) override;
+	void entity_equip(IdPoolRef) override;
+	void entity_upgrade(IdPoolRef, Upgrade) override;
+	void send_match_cmd(const NetMatchCmd&) override;
+	std::map<IdPoolRef, ClientInfo> peers_snapshot() { std::lock_guard<std::mutex> lk(m); return peers; }
+	unsigned ready_count() { std::lock_guard<std::mutex> lk(m); unsigned n = 0; for (auto &kv : peers) if (kv.second.flags & (unsigned)ClientInfoFlags::ready) ++n; return n; }
 private:
 	void set_scn_vars(const ScenarioSettings &scn);
 };
@@ -640,6 +653,12 @@ public:
 
 	/** Try to destroy entity. */
 	void entity_kill(IdPoolRef) override;
+	void entity_advance(IdPoolRef) override;
+	void entity_equip(IdPoolRef) override;
+	void entity_upgrade(IdPoolRef, Upgrade) override;
+	void send_match_cmd(const NetMatchCmd&) override;
+	std::map<IdPoolRef, ClientInfo> peers_snapshot() { std::lock_guard<std::mutex> lk(m); return peers; }
+	unsigned ready_count() { std::lock_guard<std::mutex> lk(m); unsigned n = 0; for (auto &kv : peers) if (kv.second.flags & (unsigned)ClientInfoFlags::ready) ++n; return n; }
 };
 
 class ClientView final {

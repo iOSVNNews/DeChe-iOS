@@ -58,6 +58,8 @@ bool Server::process(const Peer &p, NetPkg &pkg, std::deque<uint8_t> &out) {
 			gamespeed_control(p, spd);
 			break;
 		}
+		case NetPkgType::match_cmd:
+			return process_match_cmd(p, pkg.get_match_cmd());
 		default:
 			fprintf(stderr, "bad type: %u\n", (unsigned)pkg.type());
 			throw "invalid type";
@@ -74,6 +76,57 @@ bool Server::cam_set(const Peer &p, NetCamSet &cam) {
 	IdPoolRef ref = peer2ref(p);
 	w.add_event(ref, WorldEventType::peer_cam_move, EventCameraMove(ref, cam));
 
+	return true;
+}
+
+bool Server::process_match_cmd(const Peer &p, const NetMatchCmd &c) {
+	IdPoolRef peer = peer2ref(p);
+	auto opt_pid = w.ref2idx(peer);
+	switch (c.cmd) {
+	case MatchCmdType::lobby_cfg: {
+		if (!p.is_host) return true;
+		unsigned mode = c.a & 0xff, rmap = (c.a >> 8) & 0xff, rsz = (c.a >> 16) & 0xff;
+		unsigned midx = c.b & 0xff, lvl = (c.b >> 8) & 0xff, pace = (c.b >> 16) & 0xff;
+		(void)rsz;
+		configure_match(w.game_root, lvl, midx, int(pace), mode, rmap, w.load_path);
+		NetPkg pkg;
+		pkg.set_match_cmd(c);
+		broadcast(pkg);
+		return true;
+	}
+	case MatchCmdType::cycle_speed:
+		if (m_running) cycle_speed();
+		return true;
+	case MatchCmdType::cycle_stance: {
+		if (!opt_pid.has_value()) return true;
+		IdPoolRef er(c.a, c.b);
+		{
+			std::lock_guard<std::mutex> guard(w.m);
+			auto *u = w.entities.try_get(er);
+			if (!u || !u->is_alive() || u->playerid != *opt_pid) return true;
+		}
+		cycle_stance(er);
+		return true;
+	}
+	case MatchCmdType::toggle_ally:
+		if (opt_pid.has_value()) {
+			toggle_ally(*opt_pid, c.a);
+			w.send_scores();
+		}
+		return true;
+	case MatchCmdType::tribute:
+		if (opt_pid.has_value())
+			tribute(*opt_pid, c.a, c.b, int(c.c));
+		return true;
+	case MatchCmdType::cheat:
+		if (opt_pid.has_value()) {
+			std::string res = w.apply_cheat(*opt_pid, c.text);
+			NetPkg ack;
+			ack.set_chat_text(invalid_ref, res);
+			send(p, ack);
+		}
+		return true;
+	}
 	return true;
 }
 

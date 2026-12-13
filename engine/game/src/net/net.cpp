@@ -22,6 +22,7 @@ static int close(SOCKET sock)
 #include <arpa/inet.h> // inet_pton
 #include <netdb.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
 #endif
 
@@ -476,34 +477,51 @@ void TcpSocket::listen(int backlog) {
 
 void TcpSocket::connect(const char *address, uint16_t port) {
 	const auto sock = s.load(std::memory_order_relaxed);
-	sockaddr_in dst{ 0 };
-
-	const int af = AF_INET;
-	dst.sin_family = af;
-	dst.sin_addr.s_addr = inet_addr(address);
-	dst.sin_port = htons(port);
-
-	int r = inet_pton(af, address, &dst.sin_addr.s_addr);
-	if (r != 1) {
-		if (r == 0)
-			throw SocketError(
-				std::string("tcp: connect failed: invalid address \"") + address + "\"",
-				std::string("Invalid IPv4 host address \"") + address + "\"");
-
-		int err = errno;
-		throw std::runtime_error(std::string("connect failed: internal error: ") + strerror(err));
+	addrinfo hints{};
+	hints.ai_family = AF_INET;
+	hints.ai_socktype = SOCK_STREAM;
+	char pstr[16];
+	snprintf(pstr, sizeof pstr, "%u", unsigned(port));
+	addrinfo *res = nullptr;
+	int gai = getaddrinfo(address, pstr, &hints, &res);
+	if (gai != 0 || !res) {
+		if (res) freeaddrinfo(res);
+		throw SocketError(
+			std::string("tcp: connect failed: cannot resolve \"") + address + "\": " + gai_strerror(gai),
+			std::string("Không tìm thấy máy chủ \"") + address + "\"");
 	}
-	
-	r = ::connect(sock, (const sockaddr *)&dst, sizeof dst);
-
+	int flags = fcntl(sock, F_GETFL, 0);
+	bool restore_block = flags >= 0 && !(flags & O_NONBLOCK);
+	if (restore_block) fcntl(sock, F_SETFL, flags | O_NONBLOCK);
+	int r = ::connect(sock, res->ai_addr, res->ai_addrlen);
+	int err = errno;
+	freeaddrinfo(res);
+	if (r != 0 && err == EINPROGRESS) {
+		pollfd pfd{ sock, POLLOUT, 0 };
+		int pr = ::poll(&pfd, 1, 4500);
+		if (pr == 0) {
+			if (restore_block) fcntl(sock, F_SETFL, flags);
+			throw std::runtime_error("connect timed out (4.5s)");
+		}
+		if (pr < 0) {
+			err = errno;
+			if (restore_block) fcntl(sock, F_SETFL, flags);
+			throw std::runtime_error(std::string("connect failed: ") + strerror(err));
+		}
+		int so_err = 0;
+		socklen_t slen = sizeof so_err;
+		if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &so_err, &slen) < 0) so_err = errno;
+		if (so_err != 0) {
+			if (restore_block) fcntl(sock, F_SETFL, flags);
+			throw std::runtime_error(std::string("connect failed: ") + strerror(so_err));
+		}
+		r = 0;
+	}
+	if (restore_block) fcntl(sock, F_SETFL, flags);
 	if (r == 0)
 		return;
-
 	if (r != -1)
 		throw std::runtime_error(std::string("tcp: connect failed: unknown return code ") + std::to_string(r));
-
-	int err = errno;
-
 	if (err)
 		throw std::runtime_error(std::string("connect failed: ") + strerror(err));
 	else

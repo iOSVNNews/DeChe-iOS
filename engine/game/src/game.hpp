@@ -7,6 +7,8 @@
 #include <vector>
 #include <optional>
 #include <map>
+#include <deque>
+#include <array>
 
 #include <mutex>
 #include <set>
@@ -201,11 +203,43 @@ public:
 	PlayerSetting init;
 	Resources res;
 	uint32_t military;
+	int32_t economy = 0;
+	uint32_t kills = 0, losses = 0, razings = 0, religion = 0, tech = 0;
 	int64_t score;
 	unsigned age;
 	bool alive;
 
 	PlayerView(const PlayerSetting &ps) : init(ps), res(ps.res), military(0), score(0), age(1), alive(true) {}
+};
+
+struct ProductionStatus {
+	unsigned queued = 0, seconds = 0;
+	std::deque<EntityType> units;
+};
+
+struct NetQueueEntry {
+	IdPoolRef bld = invalid_ref;
+	uint16_t seconds = 0;
+	std::vector<EntityType> units;
+};
+
+struct NetHudState {
+	Development dev{};
+	std::array<uint8_t, 9> ages{1,1,1,1,1,1,1,1,1};
+	std::array<TechMask, 9> techs{};
+	uint8_t age_blds = 0, gamespeed = 4;
+	uint8_t map_mode = 0, random_map = 3, random_size = 1, map_size = 50, difficulty = 1, pace = 1;
+	uint16_t wonder_team = 0, wonder_sec = 0, objective_team = 0, objective_sec = 0;
+	std::vector<NetQueueEntry> queues;
+	std::map<IdPoolRef, UnitStance> stances;
+	std::map<IdPoolRef, uint16_t> cargos;
+	std::map<IdPoolRef, uint16_t> farms;
+	std::string mission_brief;
+
+	ProductionStatus production(IdPoolRef ref) const;
+	UnitStance stance(IdPoolRef ref) const;
+	unsigned cargo(IdPoolRef ref) const;
+	unsigned farm(IdPoolRef ref) const;
 };
 
 class GameView;
@@ -217,6 +251,8 @@ enum class GameMod {
 	entities = 1 << 1,
 	players = 1 << 2,
 	particles = 1 << 3,
+	hud = 1 << 4,
+	fog = 1 << 5,
 };
 
 /**
@@ -234,6 +270,8 @@ class Game final {
 	// no IdPool as we have no control over IdPoolRefs: the server does
 	std::set<Particle> particles;
 	std::set<IdPoolRef> particles_spawned;
+	NetHudState hud;
+	std::vector<uint8_t> fog;
 	unsigned modflags, ticks;
 	unsigned team_won;
 	friend GameView;
@@ -252,6 +290,8 @@ public:
 	void set_players(const std::vector<PlayerSetting>&);
 	void set_player_score(unsigned idx, const NetPlayerScore&);
 	void set_player_resources(unsigned idx, const Resources &res);
+	void set_hud(const NetHudState&);
+	void set_fog(std::vector<uint8_t>&&);
 
 	void player_died(unsigned);
 
@@ -283,6 +323,8 @@ public:
 	std::set<IdPoolRef> particles_spawned;
 	std::vector<PlayerView> players;
 	std::vector<unsigned> players_died;
+	NetHudState hud;
+	std::vector<uint8_t> fog;
 
 	GameView();
 

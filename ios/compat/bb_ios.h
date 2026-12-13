@@ -2,9 +2,21 @@
 #pragma once
 
 #include <string>
+#include <vector>
 #include <SDL2/SDL.h>
 
 namespace bb {
+
+struct LanRoom {
+	std::string host_name, ip;
+	uint16_t port = 0;
+	unsigned players = 0, max_players = 0, map_mode = 0;
+	uint64_t seen_ms = 0;
+};
+std::string local_ip();
+void advertise_lan(bool active, const std::string &host_name, uint16_t port,
+                   unsigned players, unsigned max_players, unsigned map_mode);
+std::vector<LanRoom> poll_lan_rooms();
 
 // Call first thing in main(): SDL hints, working directory, log file.
 void init();
@@ -61,7 +73,8 @@ enum Action {
 	house, barracks, wood, food, gold, stone, granary, storage, advance, equip,
 	box_workers, build_menu, gather_menu, overview, leave_menu, back, find_barracks, more_units, more_buildings, music_toggle,
 	market, farm, range, stable, temple, academy, siege, government, dock, tower, wall, extra_center, wonder, hunt, more_recruits, save_game, gate, more_techs,
-	diplomacy_menu, scores_menu, cycle_speed, cycle_stance, delete_ent,
+	diplomacy_menu, scores_menu, cycle_speed, cycle_stance, delete_ent, cheat_menu, chat_menu,
+	build_page_0 = 60,
 	recruit = 100, research_tech = 200, ally_toggle = 300, tribute = 320, play_taunt = 360, portrait = 400
 };
 int take_action();

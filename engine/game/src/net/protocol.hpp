@@ -22,6 +22,24 @@ enum class NetPkgType {
 	particle_mod,
 	gamespeed_control,
 	client_info,
+	hud_sync,
+	fog_sync,
+	match_cmd,
+};
+
+enum class MatchCmdType : uint8_t {
+	toggle_ally,
+	tribute,
+	cycle_stance,
+	cycle_speed,
+	cheat,
+	lobby_cfg,
+};
+
+struct NetMatchCmd final {
+	MatchCmdType cmd = MatchCmdType::cycle_speed;
+	uint32_t a = 0, b = 0, c = 0, d = 0;
+	std::string text;
 };
 
 enum NetStartGameType {
@@ -76,17 +94,19 @@ struct NetPlayerScore final {
 	int32_t economy;
 	uint32_t religion;
 	uint32_t technology;
+	uint32_t kills, losses, razings;
 	int64_t score;
 	uint16_t wonders;
 	uint16_t technologies;
 	uint16_t playerid;
+	uint16_t team;
 	uint8_t age;
 	bool alive;
 	bool most_technologies;
 	bool bronze_first;
 	bool iron_first;
 
-	static constexpr unsigned size = 4 * 4 + 8 + 3 * 2 + 1 + 1;
+	static constexpr unsigned size = 7 * 4 + 8 + 4 * 2 + 1 + 1;
 };
 
 class NetPlayerControl final {

@@ -78,6 +78,11 @@ enum class EntityType {
 	dead_tree2,
 	artifact,
 	ruins,
+	bigdaddy,
+	photon_man,
+	emc2,
+	pow,
+	medusa,
 	max,
 };
 
@@ -133,11 +138,16 @@ constexpr bool is_mounted(EntityType t) {
 constexpr bool is_ranged_unit(EntityType t) {
 	return t==EntityType::archer || t==EntityType::horse_archer || t==EntityType::chariot_archer ||
 	       t==EntityType::elephant_archer || t==EntityType::slinger || t==EntityType::ballista ||
-	       t==EntityType::warship || t==EntityType::tower;
+	       t==EntityType::warship || t==EntityType::tower ||
+	       (t>=EntityType::bigdaddy && t<=EntityType::medusa);
+}
+
+constexpr bool is_cheat_unit(EntityType t) {
+	return t>=EntityType::bigdaddy && t<=EntityType::medusa;
 }
 
 constexpr bool is_soldier(EntityType t) {
-	return (t>=EntityType::melee1 && t<=EntityType::chariot) || t==EntityType::warship || t==EntityType::fire_galley;
+	return (t>=EntityType::melee1 && t<=EntityType::chariot) || t==EntityType::warship || t==EntityType::fire_galley || is_cheat_unit(t);
 }
 
 constexpr EntityType producer_for(EntityType t) {

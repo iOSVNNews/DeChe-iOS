@@ -69,6 +69,27 @@ bool Server::incoming(ServerSocket &s, const Peer &p) {
 	pkg.set_player_resize(w.scn.players.size());
 	send(p, pkg);
 
+	pkg.set_scn_vars(w.scn);
+	send(p, pkg);
+	for (uint16_t i = 0; i < uint16_t(w.scn.players.size()); ++i) {
+		const PlayerSetting &ps = w.scn.players[i];
+		if (!ps.name.empty()) { pkg.set_player_name(i, ps.name); send(p, pkg); }
+		pkg.set_player_civ(i, uint16_t(ps.civ));
+		send(p, pkg);
+		pkg.set_player_team(i, uint16_t(ps.team));
+		send(p, pkg);
+	}
+	for (auto kv : w.scn.owners) {
+		pkg.set_claim_player(kv.first, kv.second);
+		send(p, pkg);
+	}
+	NetMatchCmd cfg;
+	cfg.cmd = MatchCmdType::lobby_cfg;
+	cfg.a = w.map_mode | (w.random_map << 8) | (w.random_size << 16);
+	cfg.b = w.map_index | (w.ai_level << 8) | ((w.logic_gamespeed.load() <= 3 ? 0u : w.logic_gamespeed.load() == 4 ? 1u : 2u) << 16);
+	pkg.set_match_cmd(cfg);
+	send(p, pkg);
+
 	// now send all other player refs we have to the joined peer
 	for (auto kv : peers) {
 		IdPoolRef r = kv.second.ref;

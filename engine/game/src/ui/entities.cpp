@@ -20,6 +20,10 @@ static io::DrsId unit_slp(const Entity &ent, EntityState state, const EntityImgI
 		return (io::DrsId)alv;
 	};
 	if (state != ST::dying && state != ST::decaying) {
+		if (ent.type == ET::photon_man) return pick(337, 223, 681, 439);
+		if (ent.type == ET::emc2) return pick(316, 208, 659, 420);
+		if (ent.type == ET::medusa) return pick(319, 210, 662, 423);
+		if (ent.type == ET::bigdaddy) return pick(771, 764, 794, 781);
 		if (ent.type == ET::melee1 && ent.has(U::axeman)) return pick(311, 205, 654, 415);
 		if (ent.type == ET::swordsman) {
 			if (ent.has(U::long_sword) || ent.has(U::legion)) return pick(333, 219, 677, 436);
@@ -63,7 +67,8 @@ void UICache::load_entities() {
 	auto *host = dynamic_cast<Server *>(e->server.get());
 	for (unsigned i = 1; i < MAX_PLAYERS && i < e->gv.players.size(); ++i) {
 		styles[i].architecture = pc::architecture(e->gv.players[i].init.civilization());
-		if (host) styles[i].era = std::min(3u, host->development(i).age - 1);
+		unsigned age = host ? host->development(i).age : e->gv.hud.ages[i];
+		styles[i].era = std::min(3u, std::max(1u, age) - 1);
 	}
 
 	// TODO collect dead entities first

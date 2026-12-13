@@ -20,8 +20,8 @@ void UICache::idle(Engine &e) {
 	ImGuiIO &io = ImGui::GetIO();
 
 	scale = std::max(1.0f, e.font_scaling ? io.DisplaySize.y / WINDOW_HEIGHT_MAX : 1.0f);
-	left = vp->WorkPos.x + vp->WorkSize.x / 2 - floor(e.cam_x);
-	top = vp->WorkPos.y + vp->WorkSize.y / 2 - floor(e.cam_y);
+	left = std::round(vp->WorkPos.x + vp->WorkSize.x * 0.5f - e.cam_x);
+	top = std::round(vp->WorkPos.y + vp->WorkSize.y * 0.5f - e.cam_y);
 
 	bkg = ImGui::GetBackgroundDrawList();
 	gui = &io;
@@ -46,8 +46,8 @@ void UICache::idle_game() {
 
 	float old_left = left, old_top = top;
 
-	left = vp->WorkPos.x + vp->WorkSize.x / 2 - floor(e->cam_x);
-	top = vp->WorkPos.y + vp->WorkSize.y / 2 - floor(e->cam_y);
+	left = std::round(vp->WorkPos.x + vp->WorkSize.x * 0.5f - e->cam_x);
+	top = std::round(vp->WorkPos.y + vp->WorkSize.y * 0.5f - e->cam_y);
 
 	// adjust selection area if the camera is moving
 	float dx = left - old_left, dy = top - old_top;

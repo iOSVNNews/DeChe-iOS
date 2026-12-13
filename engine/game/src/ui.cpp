@@ -913,11 +913,13 @@ void UICache::show_entities() {
 
 	// push deceased entities first to make sure they are always below any other entities
 	for (VisualEntity &v : entities_deceased) {
-		lst->AddImage(e->image_texture(v.imgref), ImVec2((int)v.x, (int)v.y), ImVec2(int(v.x + v.w), int(v.y + v.h)), ImVec2(v.s0, v.t0), ImVec2(v.s1, v.t1));
+		float x0 = std::round(v.x), y0 = std::round(v.y);
+		lst->AddImage(e->image_texture(v.imgref), ImVec2(x0, y0), ImVec2(x0 + v.w, y0 + v.h), ImVec2(v.s0, v.t0), ImVec2(v.s1, v.t1));
 	}
 
 	for (VisualEntity &v : entities) {
-		lst->AddImage(e->image_texture(v.imgref), ImVec2((int)v.x, (int)v.y), ImVec2(int(v.x + v.w), int(v.y + v.h)), ImVec2(v.s0, v.t0), ImVec2(v.s1, v.t1));
+		float x0 = std::round(v.x), y0 = std::round(v.y);
+		lst->AddImage(e->image_texture(v.imgref), ImVec2(x0, y0), ImVec2(x0 + v.w, y0 + v.h), ImVec2(v.s0, v.t0), ImVec2(v.s1, v.t1));
 	}
 }
 

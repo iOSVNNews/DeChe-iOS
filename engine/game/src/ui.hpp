@@ -254,7 +254,7 @@ class UICache final {
 	Game scn_game;
 	MemoryEditor mem;
 	SDL_Rect gmb_top, gmb_bottom; // game menu bars
-	bool select_started, multi_select, btn_left;
+	bool select_started, multi_select, btn_left, cam_centered = false;
 	int build_menu;
 	int place_type = -1; // building chosen in the build menu, waiting for a tap on the map
 	int mobile_panel = 0;
@@ -263,8 +263,11 @@ class UICache final {
 	unsigned train_page = 0;
 	unsigned tech_page = 0;
 	unsigned dip_page = 0;
-	std::string feedback;
-	unsigned feedback_until = 0;
+	std::string feedback, cheat_msg, chat_toast;
+	char cheat_buf[96]{};
+	char chat_buf[160]{};
+	size_t last_chat_seen = 0;
+	unsigned feedback_until = 0, chat_toast_until = 0;
 	std::vector<uint8_t> ui_fog;
 	unsigned ui_fog_tick = 0;
 	uint8_t fog_at(int x, int y) const;

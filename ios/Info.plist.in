@@ -58,6 +58,8 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Đế Chế cần quyền Mạng cục bộ để tạo phòng và kết nối chơi cùng bạn bè qua Wi-Fi / LAN.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

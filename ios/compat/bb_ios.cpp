@@ -18,6 +18,11 @@
 #include <vector>
 
 #include <dirent.h>
+#include <ifaddrs.h>
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -259,7 +264,7 @@ struct BuildDrag {
 BuildDrag g_build;
 bool build_icon(int action) {
 	return action == house || action == barracks || action == granary || action == storage ||
-		(action >= market && action <= wonder);
+		(action >= market && action <= wonder) || action == gate;
 }
 void move_build(float x, float y) {
 	// Lift the footprint above the fingertip. Preview and release share this point.
@@ -672,6 +677,127 @@ std::string drs_path(const std::string &game, const char *name, const char *alt)
 
 void open_url(const char *url) {
 	SDL_OpenURL(url);
+}
+
+std::string local_ip() {
+	std::string fallback = "127.0.0.1";
+	struct ifaddrs *ifap = nullptr;
+	if (getifaddrs(&ifap) != 0 || !ifap) return fallback;
+	std::string best;
+	for (struct ifaddrs *ifa = ifap; ifa; ifa = ifa->ifa_next) {
+		if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
+		auto *sa = reinterpret_cast<const sockaddr_in *>(ifa->ifa_addr);
+		char buf[INET_ADDRSTRLEN]{};
+		if (!inet_ntop(AF_INET, &sa->sin_addr, buf, sizeof buf)) continue;
+		std::string ip(buf);
+		if (ip == "127.0.0.1" || ip.rfind("169.254.", 0) == 0) continue;
+		std::string name = ifa->ifa_name ? ifa->ifa_name : "";
+		if (name == "en0" || name == "wlan0" || name == "eth0") { best = ip; break; }
+		if (best.empty()) best = ip;
+	}
+	freeifaddrs(ifap);
+	return best.empty() ? fallback : best;
+}
+
+namespace {
+constexpr uint16_t kLanBeaconPort = 32769;
+int g_lan_pub = -1;
+int g_lan_sub = -1;
+uint64_t g_last_adv = 0;
+std::vector<LanRoom> g_lan_rooms;
+} // namespace
+
+void advertise_lan(bool active, const std::string &host_name, uint16_t port,
+                   unsigned players, unsigned max_players, unsigned map_mode) {
+	if (!active) {
+		if (g_lan_pub >= 0) { close(g_lan_pub); g_lan_pub = -1; }
+		return;
+	}
+	uint64_t now = SDL_GetTicks64();
+	if (now - g_last_adv < 900) return;
+	g_last_adv = now;
+	if (g_lan_pub < 0) {
+		g_lan_pub = socket(AF_INET, SOCK_DGRAM, 0);
+		if (g_lan_pub < 0) return;
+		int yes = 1;
+		setsockopt(g_lan_pub, SOL_SOCKET, SO_BROADCAST, &yes, sizeof yes);
+		fcntl(g_lan_pub, F_SETFL, O_NONBLOCK);
+	}
+	std::string safe = host_name.empty() ? "Host" : host_name;
+	for (char &c : safe) if (c == '|' || c == '\n' || c == '\r') c = ' ';
+	if (safe.size() > 36) safe.resize(36);
+	char msg[160];
+	int len = snprintf(msg, sizeof msg, "DECHE_LAN_V1|%u|%u|%u|%u|%s",
+		unsigned(port), players, max_players, map_mode, safe.c_str());
+	if (len <= 0) return;
+	sockaddr_in dst{};
+	dst.sin_family = AF_INET;
+	dst.sin_port = htons(kLanBeaconPort);
+	dst.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+	sendto(g_lan_pub, msg, size_t(len), 0, reinterpret_cast<sockaddr *>(&dst), sizeof dst);
+}
+
+std::vector<LanRoom> poll_lan_rooms() {
+	if (g_lan_sub < 0) {
+		g_lan_sub = socket(AF_INET, SOCK_DGRAM, 0);
+		if (g_lan_sub >= 0) {
+			int yes = 1;
+			setsockopt(g_lan_sub, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+#ifdef SO_REUSEPORT
+			setsockopt(g_lan_sub, SOL_SOCKET, SO_REUSEPORT, &yes, sizeof yes);
+#endif
+			fcntl(g_lan_sub, F_SETFL, O_NONBLOCK);
+			sockaddr_in addr{};
+			addr.sin_family = AF_INET;
+			addr.sin_port = htons(kLanBeaconPort);
+			addr.sin_addr.s_addr = htonl(INADDR_ANY);
+			if (bind(g_lan_sub, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0) {
+				close(g_lan_sub);
+				g_lan_sub = -1;
+			}
+		}
+	}
+	uint64_t now = SDL_GetTicks64();
+	if (g_lan_sub >= 0) {
+		char buf[256];
+		sockaddr_in src{};
+		socklen_t slen = sizeof src;
+		for (int guard = 0; guard < 16; ++guard) {
+			ssize_t n = recvfrom(g_lan_sub, buf, sizeof buf - 1, 0, reinterpret_cast<sockaddr *>(&src), &slen);
+			if (n <= 0) break;
+			buf[n] = '\0';
+			char ip[INET_ADDRSTRLEN]{};
+			if (!inet_ntop(AF_INET, &src.sin_addr, ip, sizeof ip)) continue;
+			std::string pkt(buf);
+			if (pkt.rfind("DECHE_LAN_V1|", 0) != 0) continue;
+			std::vector<std::string> parts;
+			size_t pos = 0;
+			while (pos <= pkt.size()) {
+				size_t sep = pkt.find('|', pos);
+				if (sep == std::string::npos) { parts.push_back(pkt.substr(pos)); break; }
+				parts.push_back(pkt.substr(pos, sep - pos));
+				pos = sep + 1;
+			}
+			if (parts.size() < 6) continue;
+			LanRoom r;
+			r.port = uint16_t(atoi(parts[1].c_str()));
+			r.players = unsigned(atoi(parts[2].c_str()));
+			r.max_players = unsigned(atoi(parts[3].c_str()));
+			r.map_mode = unsigned(atoi(parts[4].c_str()));
+			r.host_name = parts[5];
+			r.ip = ip;
+			r.seen_ms = now;
+			if (!r.port) continue;
+			bool updated = false;
+			for (auto &cur : g_lan_rooms) {
+				if (cur.ip == r.ip && cur.port == r.port) { cur = r; updated = true; break; }
+			}
+			if (!updated) g_lan_rooms.push_back(r);
+		}
+	}
+	g_lan_rooms.erase(std::remove_if(g_lan_rooms.begin(), g_lan_rooms.end(),
+		[now](const LanRoom &r) { return now - r.seen_ms > 4000; }), g_lan_rooms.end());
+	return g_lan_rooms;
 }
 
 } // namespace bb

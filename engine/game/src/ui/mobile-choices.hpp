@@ -45,14 +45,25 @@ inline std::string price_label(Resources c) {
 template<class Entities>
 std::string build_requirement(EntityType type, const Development &dev, unsigned player, const Entities &all, const std::string &civ = {}) {
 	if (!civ.empty() && !civ_allows_unit(civ, type)) return "Văn minh khóa";
-	if (dev.age<unlock_age(type)) return "Cần đời "+std::to_string(unlock_age(type));
+	auto need = prerequisite(type);
+	std::string need_name;
+	bool need_missing = false;
+	if (need != EntityType::max) {
+		for (const auto &choice : building_choices)
+			if (choice.type == need) { need_name = choice.name; break; }
+		need_missing = true;
+		for (const auto &e : all)
+			if (e.playerid == player && e.type == need && e.state == EntityState::alive) { need_missing = false; break; }
+	}
+	unsigned age_req = unlock_age(type);
+	if (dev.age < age_req) {
+		std::string s = "Đời " + std::to_string(age_req);
+		if (need_missing && !need_name.empty()) s += " + " + need_name;
+		if (!dev.permits(type)) s += " + Kho lương";
+		return s;
+	}
 	if (!dev.permits(type)) return "Nâng ở Kho lương";
-	auto need=prerequisite(type);
-	if (need==EntityType::max) return {};
-	for (const auto &e : all)
-		if (e.playerid==player && e.type==need && e.state==EntityState::alive) return {};
-	for (const auto &choice : building_choices)
-		if (choice.type==need) return std::string("Cần ")+choice.name;
+	if (need_missing && !need_name.empty()) return "Cần " + need_name;
 	return {};
 }
 

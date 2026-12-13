@@ -185,6 +185,7 @@ void World::tick_strategy() {
 			if (e.type == EntityType::house && e.is_constructing()) house_pending = true;
 		}
 		Development &dev = player.development;
+		if (cheat_steroids && dev.seconds > 1) dev.seconds = 1;
 		if (dev.project!=Upgrade::count) {
 			auto *lab=entities.try_get(dev.lab);
 			if (!lab || !lab->is_alive() || lab->playerid!=pid) {
@@ -353,6 +354,179 @@ void World::tick_strategy() {
 			}
 		}
 	}
+}
+
+bool WorldView::is_steroids() const {
+	return w.cheat_steroids;
+}
+
+std::string World::apply_cheat(unsigned pid, const std::string &raw) {
+	std::lock_guard<std::mutex> lock(m);
+	if (pid < first_player_idx || pid >= players.size()) return "Lỗi người chơi";
+	unsigned humans = 0;
+	for (size_t i = first_player_idx; i < players.size(); ++i)
+		if (players[i].type == PlayerType::human) ++humans;
+	if (humans > 1 && !scn.cheating) return "Phòng Online này tắt Cheat";
+	auto trim_lower = [](std::string in) {
+		size_t a = 0, b = in.size();
+		while (a < b && (unsigned char)in[a] <= ' ') ++a;
+		while (b > a && (unsigned char)in[b - 1] <= ' ') --b;
+		in = in.substr(a, b - a);
+		for (char &ch : in) if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
+		return in;
+	};
+	std::string code = trim_lower(raw);
+	if (code.empty()) return "Hãy nhập hoặc chọn mã cheat";
+	Player &player = players[pid];
+	auto spawn_cheat_unit = [&](EntityType ut) -> bool {
+		float cx = this->t.w * 0.5f, cy = this->t.h * 0.5f;
+		for (const auto &kv : entities) {
+			const Entity &e = kv.second;
+			if (e.playerid == pid && e.is_alive()) {
+				cx = e.x; cy = e.y;
+				if (e.type == EntityType::town_center) break;
+			}
+		}
+		WorldView view(*this);
+		for (int r = 2; r <= 10; ++r) {
+			for (int dy = -r; dy <= r; ++dy) {
+				for (int dx = -r; dx <= r; ++dx) {
+					if (std::abs(dx) != r && std::abs(dy) != r) continue;
+					int tx = int(std::round(cx)) + dx, ty = int(std::round(cy)) + dy;
+					if (view.walkable(tx, ty, is_boat(ut), pid)) {
+						spawn_unit(ut, pid, float(tx), float(ty));
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	};
+	if (code == "pepperoni pizza") {
+		player.res += Resources(0, 1000, 0, 0);
+		resources_out.emplace(pid);
+		return "Cheat OK: +1000 Thực";
+	}
+	if (code == "woodstock") {
+		player.res += Resources(1000, 0, 0, 0);
+		resources_out.emplace(pid);
+		return "Cheat OK: +1000 Gỗ";
+	}
+	if (code == "coinage") {
+		player.res += Resources(0, 0, 1000, 0);
+		resources_out.emplace(pid);
+		return "Cheat OK: +1000 Vàng";
+	}
+	if (code == "quarry") {
+		player.res += Resources(0, 0, 0, 1000);
+		resources_out.emplace(pid);
+		return "Cheat OK: +1000 Đá";
+	}
+	if (code == "all res" || code == "ninjaclub" || code == "robin hood") {
+		player.res += Resources(10000, 10000, 10000, 10000);
+		resources_out.emplace(pid);
+		return "Cheat OK: +10.000 Gỗ/Thực/Vàng/Đá";
+	}
+	if (code == "reveal map") {
+		if (player_fog.size() != players.size())
+			player_fog.assign(players.size(), std::vector<uint8_t>(size_t(t.w) * t.h, scn.explored ? 2 : 0));
+		if (pid < player_fog.size())
+			for (auto &v : player_fog[pid]) if (v == 0) v = 1;
+		return "Cheat OK: Đã mở toàn bản đồ";
+	}
+	if (code == "no fog") {
+		if (pid < 32) nofog_mask ^= (1u << pid);
+		if (player_fog.size() != players.size())
+			player_fog.assign(players.size(), std::vector<uint8_t>(size_t(t.w) * t.h, scn.explored ? 2 : 0));
+		if (pid < player_fog.size() && (nofog_mask & (1u << pid)))
+			for (auto &v : player_fog[pid]) if (v <= 1) v = 2;
+		return (nofog_mask & (1u << pid)) ? "Cheat OK: Đã bật No Fog (xóa sương mù)" : "Cheat OK: Đã tắt No Fog";
+	}
+	if (code == "steroids") {
+		cheat_steroids = !cheat_steroids;
+		return cheat_steroids ? "Cheat OK: Bật Steroids (xây/luyện/nâng 1 nhịp)" : "Cheat OK: Đã tắt Steroids";
+	}
+	if (code == "hoyohoyo") {
+		unsigned count = 0;
+		for (auto &kv : entities) {
+			Entity &e = kv.second;
+			if (e.playerid == pid && e.is_alive() && e.type == EntityType::priest) {
+				e.stats.maxhp = e.stats.hp = 600;
+				dirty_entities.emplace(e.ref);
+				++count;
+			}
+		}
+		return count ? "Cheat OK: Phù thủy +600 Máu!" : "Chưa có Phù thủy để tăng lực";
+	}
+	if (code == "dark rain") {
+		unsigned count = 0;
+		for (auto &kv : entities) {
+			Entity &e = kv.second;
+			if (e.playerid == pid && e.is_alive() && (e.type == EntityType::archer || e.type == EntityType::chariot_archer)) {
+				e.stats.maxhp += 300;
+				e.stats.hp = e.stats.maxhp;
+				e.stats.attack += 5;
+				dirty_entities.emplace(e.ref);
+				++count;
+			}
+		}
+		return count ? "Cheat OK: Cung thủ biến thành siêu xạ thủ!" : "Chưa có Cung thủ để nâng cấp";
+	}
+	if (code == "full tech" || code == "all tech" || code == "age4") {
+		player.development.age = 4;
+		if (code != "age4") {
+			for (unsigned i = 0; i < unsigned(Upgrade::count); ++i)
+				player.development.completed.set(Upgrade(i));
+			for (auto &kv : entities) {
+				Entity &e = kv.second;
+				if (e.playerid == pid && e.is_alive()) {
+					e.apply_upgrades(player.development.completed);
+					dirty_entities.emplace(e.ref);
+				}
+			}
+			return "Cheat OK: Đời IV + mở toàn bộ công nghệ thần!";
+		}
+		return "Cheat OK: Đã lên Đời IV!";
+	}
+	if (code == "bigdaddy" || code == "big daddy")
+		return spawn_cheat_unit(EntityType::bigdaddy) ? "Cheat OK: Đã gọi Big Daddy!" : "Không đủ chỗ trống gần nhà";
+	if (code == "photon man")
+		return spawn_cheat_unit(EntityType::photon_man) ? "Cheat OK: Đã gọi Photon Man!" : "Không đủ chỗ trống gần nhà";
+	if (code == "e=mc2 trooper" || code == "emc2")
+		return spawn_cheat_unit(EntityType::emc2) ? "Cheat OK: Đã gọi E=MC2 Trooper!" : "Không đủ chỗ trống gần nhà";
+	if (code == "pow")
+		return spawn_cheat_unit(EntityType::pow) ? "Cheat OK: Đã gọi Baby POW!" : "Không đủ chỗ trống gần nhà";
+	if (code == "medusa")
+		return spawn_cheat_unit(EntityType::medusa) ? "Cheat OK: Đã gọi Medusa!" : "Không đủ chỗ trống gần nhà";
+	if (code == "diediedie") {
+		unsigned my_team = player.init.team;
+		for (auto &kv : entities) {
+			Entity &e = kv.second;
+			if (!e.is_alive() || e.playerid < first_player_idx || e.playerid == pid) continue;
+			if (my_team && my_team == players[e.playerid].init.team) continue;
+			e.die();
+			died_entities.emplace(e.ref);
+			dirty_entities.emplace(e.ref);
+		}
+		return "Cheat OK: Tiêu diệt toàn bộ đối thủ!";
+	}
+	if (code == "home run") {
+		unsigned tm = player.init.team ? player.init.team : pid;
+		stop(tm);
+		return "Cheat OK: Chiến thắng tức thì!";
+	}
+	if (code == "resign" || code == "hari kari") {
+		for (auto &kv : entities) {
+			Entity &e = kv.second;
+			if (e.is_alive() && e.playerid == pid) {
+				e.die();
+				died_entities.emplace(e.ref);
+				dirty_entities.emplace(e.ref);
+			}
+		}
+		return "Cheat OK: Đã tự đầu hàng!";
+	}
+	return "Không hiểu mã cheat (thử: pepperoni pizza, bigdaddy, full tech...)";
 }
 
 } // namespace aoe

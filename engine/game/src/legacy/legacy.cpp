@@ -162,8 +162,14 @@ bool Image::load(const SDL_Palette *pal, const Slp &slp, unsigned index, unsigne
 				switch (bc & 0xf0) {
 				case 0x40:
 				case 0x60:
-					// TODO figure out what the special color is, for now, just use the next byte as color
-					pixels[y * p + x++] = cmd.at(++cmdpos);
+					// Genie SLP 0x4e/0x6e: 1-px shadow/shield outline (no operand byte)
+					pixels[y * p + x++] = 0;
+					continue;
+				case 0x50:
+				case 0x70:
+					// Genie SLP 0x5e/0x7e: run of shadow/shield outline pixels
+					for (count = cmd.at(++cmdpos); count; --count)
+						pixels[y * p + x++] = 0;
 					continue;
 				default: // oops
 					break;

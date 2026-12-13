@@ -61,6 +61,11 @@ const std::vector<EntityImgInfo> entity_img_info {
 	{EntityType::transport_boat, 1, 5, 4, 1, 1, 0, 1, 1, (DrsId)262, (DrsId)262, (DrsId)647, (DrsId)647, (DrsId)647, (DrsId)647},
 	{EntityType::fire_galley, 9, 5, 4, 1, 20, 15, 9, 9, (DrsId)262, (DrsId)262, (DrsId)763, (DrsId)779, (DrsId)779, (DrsId)792},
 	{EntityType::trade_boat, 1, 5, 4, 1, 1, 0, 1, 1, (DrsId)262, (DrsId)262, (DrsId)639, (DrsId)639, (DrsId)639, (DrsId)639},
+	{EntityType::bigdaddy, 13, 15, 14, 10, 14, 13, 10, 10, (DrsId)322, (DrsId)381, (DrsId)213, (DrsId)665, (DrsId)665, (DrsId)426},
+	{EntityType::photon_man, 5, 10, 9, 6, 10, 9, 10, 10, (DrsId)308, (DrsId)367, (DrsId)203, (DrsId)652, (DrsId)652, (DrsId)413},
+	{EntityType::emc2, 1, 4, 3, 3, 25, 18, 4, 4, (DrsId)313, (DrsId)372, (DrsId)207, (DrsId)656, (DrsId)656, (DrsId)417},
+	{EntityType::pow, 9, 18, 17, 6, 9, 8, 10, 10, (DrsId)343, (DrsId)403, (DrsId)227, (DrsId)651, (DrsId)651, (DrsId)445},
+	{EntityType::medusa, 13, 13, 12, 6, 13, 12, 10, 10, (DrsId)320, (DrsId)379, (DrsId)211, (DrsId)663, (DrsId)663, (DrsId)424},
 };
 
 static EntityInfo from_pc(EntityType type, const pc::Rule &rule, const char *name) {
@@ -140,6 +145,11 @@ const std::vector<EntityInfo> entity_info {
 	{EntityType::dead_tree2, 5, 40, 0, 0, (unsigned)UnitIcon::wood, "Tree", Resources(0, 0, 0, 0)},
 	{EntityType::artifact, 4, 1, 0, 0, (unsigned)UnitIcon::artefact1, "Di vật", Resources(0, 0, 0, 0), 0, 0.9f},
 	{EntityType::ruins, 4, 1, 0, 0, (unsigned)UnitIcon::artefact2, "Phế tích", Resources(0, 0, 0, 0)},
+	{EntityType::bigdaddy, 5, 500, 300, 300, 10, "Big Daddy (Cheat)", Resources(), 0, 4.0f, 6, 1000},
+	{EntityType::photon_man, 5, 60, 20, 20, 6, "Photon Man (Cheat)", Resources(), 0, 1.8f, 10, 300},
+	{EntityType::emc2, 5, 100, 300, 300, 9, "E=MC2 Trooper (Cheat)", Resources(), 0, 1.8f, 15, 1000},
+	{EntityType::pow, 5, 500, 50, 50, 31, "Baby POW (Cheat)", Resources(), 0, 2.5f, 12, 600},
+	{EntityType::medusa, 5, 125, 20, 20, 11, "Medusa (Cheat)", Resources(), 0, 2.5f, 5, 1000},
 };
 
 }

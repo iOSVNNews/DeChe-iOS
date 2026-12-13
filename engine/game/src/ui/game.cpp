@@ -25,9 +25,13 @@ void UICache::draw_tile(uint8_t id, uint8_t h, int x, int y, const ImVec2 &size,
 	float y1 = y0 + img.bnds.h;
 
 	if (x1 >= 0 && x0 < size.x && y1 >= 0 && y0 < size.y) {
-		if (terrain!=TileType::grass_desert && terrain!=TileType::deepwater_water)
+		if (col != IM_COL32(0, 0, 0, 255) && terrain!=TileType::grass_desert && terrain!=TileType::deepwater_water)
 			display_area.emplace_back(x, y, SDL_Rect{ (int)x0, (int)y0, (int)img.bnds.w + 1, (int)img.bnds.h + 1 });
 
+		if (col == IM_COL32(0, 0, 0, 255)) {
+			x0 -= 0.75f; y0 -= 0.75f;
+			x1 += 0.75f; y1 += 0.75f;
+		}
 		bkg->AddImage(e->tex1, ImVec2(x0, y0), ImVec2(x1, y1), ImVec2(img.s0, img.t0), ImVec2(img.s1, img.t1), col);
 	}
 }
@@ -55,12 +59,15 @@ void UICache::show_terrain() {
 		const int begin = std::max({0,minSum-y,minDiff+y});
 		const int end = std::min({(int)gv.t.w-1,maxSum-y,maxDiff+y});
 		for (int x=begin; x<=end; ++x) {
+			uint8_t vis = fog_at(x, y);
+			if (vis == 0) continue;
 			unsigned h=gv.t.h_at(x,y);
 			if (!h) continue;
 			auto base=Terrain::tile_base(gv.t.tile_at(x,y));
 			if (base != TileType::grass) base=TileType::desert;
+			ImU32 base_col = vis == 1 ? IM_COL32(128, 128, 134, 255) : IM_COL32_WHITE;
 			for (unsigned z=0; z<h; ++z)
-				draw_tile(Terrain::tile_id(base,0),z,x,y,io.DisplaySize,IM_COL32_WHITE);
+				draw_tile(Terrain::tile_id(base,0),z,x,y,io.DisplaySize,base_col);
 		}
 	}
 	display_area.clear();
@@ -74,8 +81,8 @@ void UICache::show_terrain() {
 			uint16_t id = gv.t.tile_at(x, y);
 			uint8_t h = gv.t.h_at(x, y);
 			if (!id || vis == 0) {
-				// draw unexplored / black tile
-				draw_tile(id ? id : Terrain::tile_id(TileType::grass, 0), h, x, y, io.DisplaySize, IM_COL32(8, 8, 10, 255));
+				// Pure black flat diamond (never textured terrain) so unexplored fog has no grid lines
+				draw_tile(Terrain::tile_id(TileType::grass, 0), h, x, y, io.DisplaySize, IM_COL32(0, 0, 0, 255));
 				continue;
 			}
 			if (vis == 1) col = IM_COL32(128, 128, 134, 255);
@@ -117,13 +124,30 @@ uint8_t UICache::fog_at(int x, int y) const {
 
 void UICache::show_world() {
 	ZoneScoped;
+#ifdef BB_IOS
+	if (!cam_centered && !e->gv.entities.empty()) {
+		unsigned me = player_index();
+		const Entity *focus = nullptr;
+		for (const Entity &ent : e->gv.entities) {
+			if (!ent.is_alive() || ent.playerid != me) continue;
+			if (ent.type == EntityType::town_center) { focus = &ent; break; }
+			if (!focus) focus = &ent;
+		}
+		if (focus) {
+			ImVec2 pos = e->tilepos(focus->x, focus->y);
+			e->cam_x = pos.x;
+			e->cam_y = pos.y;
+			cam_centered = true;
+		}
+	}
+#endif
 	unsigned now = SDL_GetTicks();
 	if (now - ui_fog_tick >= 180) {
 		ui_fog_tick = now;
 		if (auto *host = dynamic_cast<Server *>(e->server.get()))
 			host->fog_snapshot(player_index(), ui_fog);
 		else
-			ui_fog.clear();
+			ui_fog = e->gv.fog;
 	}
 	show_terrain();
 	show_entities();

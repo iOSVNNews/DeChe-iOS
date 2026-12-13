@@ -64,7 +64,7 @@ public:
 	void set_player_team(uint16_t, uint16_t);
 	void set_player_name(uint16_t, const std::string&);
 	void set_player_died(uint16_t); // server to client
-	void set_player_score(uint16_t, const PlayerAchievements&); // server to client
+	void set_player_score(uint16_t, const PlayerAchievements&, uint16_t team=0); // server to client
 	NetPlayerControl get_player_control();
 
 	void set_incoming(IdPoolRef);
@@ -99,7 +99,17 @@ public:
 	void entity_task(IdPoolRef, IdPoolRef, EntityTaskType type=EntityTaskType::infer);
 	void entity_train(IdPoolRef, EntityType);
 	void entity_build(IdPoolRef, EntityType, unsigned x, unsigned y);
+	void entity_tech(IdPoolRef lab, EntityTaskType type, unsigned val=0);
 	NetEntityMod get_entity_mod();
+
+	void set_hud_sync(const NetHudState&);
+	NetHudState get_hud_sync();
+
+	void set_fog_sync(const std::vector<uint8_t>&);
+	void get_fog_sync(std::vector<uint8_t>&);
+
+	void set_match_cmd(const NetMatchCmd&);
+	NetMatchCmd get_match_cmd();
 
 	void particle_spawn(const Particle &p);
 	Particle get_particle();

@@ -232,6 +232,29 @@ void Client::mainloop() {
 				case NetPkgType::resmod:
 					resource_ctl(pkg);
 					break;
+				case NetPkgType::hud_sync:
+					g.set_hud(pkg.get_hud_sync());
+					break;
+				case NetPkgType::fog_sync: {
+					std::vector<uint8_t> f;
+					pkg.get_fog_sync(f);
+					g.set_fog(std::move(f));
+					break;
+				}
+				case NetPkgType::match_cmd: {
+					auto mc = pkg.get_match_cmd();
+					if (mc.cmd == MatchCmdType::lobby_cfg) {
+						std::lock_guard<std::mutex> glk(m);
+						g.hud.map_mode = uint8_t(mc.a & 0xff);
+						g.hud.random_map = uint8_t((mc.a >> 8) & 0xff);
+						g.hud.random_size = uint8_t((mc.a >> 16) & 0xff);
+						g.hud.map_size = uint8_t(mc.b & 0xff);
+						g.hud.difficulty = uint8_t((mc.b >> 8) & 0xff);
+						g.hud.pace = uint8_t((mc.b >> 16) & 0xff);
+						modflags |= (unsigned)ClientModFlags::scn;
+					}
+					break;
+				}
 				default:
 					LOGF("%s: unknown type %u\n", __func__, (unsigned)pkg.type());
 					break;
@@ -476,6 +499,30 @@ void Client::entity_move(IdPoolRef ref, float x, float y) {
 void Client::entity_infer(IdPoolRef r1, IdPoolRef r2) {
 	NetPkg pkg;
 	pkg.entity_task(r1, r2);
+	send(pkg);
+}
+
+void Client::entity_advance(IdPoolRef lab) {
+	NetPkg pkg;
+	pkg.entity_tech(lab, EntityTaskType::advance);
+	send(pkg);
+}
+
+void Client::entity_equip(IdPoolRef lab) {
+	NetPkg pkg;
+	pkg.entity_tech(lab, EntityTaskType::equip);
+	send(pkg);
+}
+
+void Client::entity_upgrade(IdPoolRef lab, Upgrade u) {
+	NetPkg pkg;
+	pkg.entity_tech(lab, EntityTaskType::upgrade, unsigned(u));
+	send(pkg);
+}
+
+void Client::send_match_cmd(const NetMatchCmd &c) {
+	NetPkg pkg;
+	pkg.set_match_cmd(c);
 	send(pkg);
 }
 

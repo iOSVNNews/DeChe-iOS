@@ -411,8 +411,11 @@ void Engine::display(gfx::GLprogram &prog, GLuint vao) {
 
 	ui.idle(*this);
 #ifdef BB_IOS
+	if (menu_state != MenuState::multiplayer_host || bb_quick_stage != 0)
+		bb::advertise_lan(false, "", 0, 0, 0, 0);
 	if (mobile_home_active()) {
 		show_mobile_home();
+		display_ui_tasks();
 		if (!popups.empty()) {
 			ui::Popup &popup = popups.front();
 			if (!popup.show()) { ImGui::CloseCurrentPopup(); popups.pop(); }
@@ -568,21 +571,22 @@ void Engine::start_client_now(const char *host, uint16_t port, UI_TaskInfo &info
 
 void Engine::start_client(const char *host, uint16_t port) {
 	ZoneScoped;
+	std::string host_copy(host ? host : "");
 
-	std::thread t([this](const char *func, const char *host, uint16_t port) {
+	std::thread t([this, host_copy](const char *func, uint16_t port) {
 		ZoneScoped;
 
 		try {
 			UI_TaskInfo info(ui_async("Starting client", "Creating network area", 2));
 
-			start_client_now(host, port, info);
+			start_client_now(host_copy.c_str(), port, info);
 			trigger_client_connected();
 		} catch (SocketError &e) {
 			push_error(func, e);
 		} catch (std::exception &e) {
 			push_error(func, std::string("cannot connect to server: ") + e.what());
 		}
-	}, __func__, host, port);
+	}, __func__, port);
 	t.detach();
 }
 
@@ -975,6 +979,7 @@ void Engine::quit_game(MenuState next) {
 		stop_server_now();
 		bb_quick_stage = 0;
 #ifdef BB_IOS
+		bb::advertise_lan(false, "", 0, 0, 0, 0);
 		bb::reset_game_controls();
 #endif
 

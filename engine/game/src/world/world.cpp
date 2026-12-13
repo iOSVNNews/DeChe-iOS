@@ -97,6 +97,8 @@ void World::load_scn(const ScenarioSettings &scn) {
 	this->scn.square = scn.square;
 	this->scn.wrap = scn.wrap;
 	this->scn.type = scn.type;
+	cheat_steroids = false;
+	nofog_mask = 0;
 
 	t.resize(this->scn.width, this->scn.height, this->scn.seed, this->scn.players.size(), this->scn.wrap, this->scn.type);
 }
@@ -318,11 +320,13 @@ void World::separate_units() {
 					float d = std::sqrt(d2);
 					float ux = d > 0.001f ? rx / d : ((i & 1) ? 0.7f : -0.7f);
 					float uy = d > 0.001f ? ry / d : ((i & 2) ? 0.7f : -0.7f);
-					float push = 0.06f;
+					float push = 0.03f;
 					auto nudge = [&](Entity &u, float sx, float sy) {
-						if (u.state == EntityState::attack) return;
+						if (u.is_garrisoned() || u.state == EntityState::attack) return;
+						// Never knock moving/working villagers off routes or resource spots.
+						if (is_worker(u.type) && u.state != EntityState::alive) return;
 						float tx = u.x + sx, ty = u.y + sy;
-						if (wv.walkable(int(std::round(tx)), int(std::round(ty)), false, u.playerid)) {
+						if (wv.walkable(int(std::round(tx)), int(std::round(ty)), is_boat(u.type), u.playerid)) {
 							u.x = tx;
 							u.y = ty;
 							dirty_entities.emplace(u.ref);
@@ -432,10 +436,12 @@ void World::tick_entities() {
 					if (was_alive) {
 						dirty |= t->hit(wv, ent);
 						dirty_entities.emplace(t->ref);
-						if (combat && (ent.type==EntityType::catapult || ent.type==EntityType::war_elephant) && !is_resource(t->type)) {
-							if (ent.type==EntityType::catapult) spawn_particle(ParticleType::explode1, t->x, t->y);
-							float rad = ent.type==EntityType::catapult ? 1.6f : 1.2f;
-							unsigned splash = std::max(1u, ent.stats.attack / (ent.type==EntityType::catapult ? 2u : 3u));
+						if (combat && (ent.type==EntityType::catapult || ent.type==EntityType::war_elephant ||
+						               ent.type==EntityType::bigdaddy || ent.type==EntityType::emc2) && !is_resource(t->type)) {
+							if (ent.type!=EntityType::war_elephant) spawn_particle(ParticleType::explode1, t->x, t->y);
+							float rad = (ent.type==EntityType::bigdaddy || ent.type==EntityType::emc2) ? 2.0f :
+								ent.type==EntityType::catapult ? 1.6f : 1.2f;
+							unsigned splash = std::max(1u, ent.stats.attack / (ent.type==EntityType::war_elephant ? 3u : 2u));
 							for (auto &skv : entities) {
 								Entity &other = skv.second;
 								if (other.ref==t->ref || !other.is_alive() || other.is_garrisoned() || other.playerid==Player::gaia ||
@@ -611,6 +617,8 @@ void World::update_fog() {
 			case EntityType::fishing_boat: case EntityType::transport_boat: case EntityType::trade_boat: r = 6; break;
 			case EntityType::archer: case EntityType::cavalry: case EntityType::camel: case EntityType::slinger:
 			case EntityType::swordsman: case EntityType::elephant_archer: r = 5; break;
+			case EntityType::bigdaddy: case EntityType::photon_man: case EntityType::emc2:
+			case EntityType::pow: case EntityType::medusa: r = 9; break;
 			default: r = 4; break;
 			}
 		}
@@ -639,6 +647,10 @@ void World::update_fog() {
 				fb[i] = mval;
 			}
 		}
+	}
+	for (unsigned pid = first_player_idx; pid < players.size() && pid < 32; ++pid) {
+		if ((nofog_mask & (1u << pid)) == 0) continue;
+		for (auto &v : player_fog[pid]) if (v == 1) v = 2;
 	}
 }
 
@@ -717,6 +729,67 @@ void World::push_events() {
 
 	push_scores();
 	push_resources();
+	if ((++hud_sync_ticks % 6) == 0) push_hud_sync();
+	if ((hud_sync_ticks % 12) == 0) push_fog_sync();
+}
+
+void World::push_hud_sync() {
+	Server *ss = dynamic_cast<Server *>(this->s);
+	if (!ss) return;
+	for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
+		if (players[pid].type != PlayerType::human) continue;
+		NetHudState h;
+		h.dev = players[pid].development;
+		for (unsigned j = 0; j < players.size() && j < 9; ++j) {
+			h.ages[j] = uint8_t(players[j].development.age);
+			h.techs[j] = players[j].development.completed;
+		}
+		h.age_blds = uint8_t(std::min<unsigned>(255, age_buildings(pid, h.dev.age)));
+		h.gamespeed = uint8_t(logic_gamespeed.load());
+		h.map_mode = uint8_t(map_mode);
+		h.random_map = uint8_t(random_map);
+		h.map_size = uint8_t(map_index);
+		h.difficulty = uint8_t(ai_level);
+		h.wonder_team = uint16_t(wonder_team);
+		h.wonder_sec = uint16_t(wonder_ticks);
+		h.objective_team = uint16_t(objective_team);
+		h.objective_sec = uint16_t(objective_ticks);
+		h.mission_brief = campaign_briefing;
+		for (const auto &qk : train_queues) {
+			const Entity *b = entities.try_get(qk.first);
+			if (!b || !b->is_alive() || b->playerid != pid || qk.second.units.empty()) continue;
+			NetQueueEntry qe;
+			qe.bld = qk.first;
+			unsigned need = cheat_steroids ? 1u : entity_info.at((unsigned)qk.second.units.front()).time * DEFAULT_TICKS_PER_SECOND;
+			qe.seconds = uint16_t((need - std::min(need, qk.second.ticks) + DEFAULT_TICKS_PER_SECOND - 1) / DEFAULT_TICKS_PER_SECOND);
+			for (auto u : qk.second.units) qe.units.push_back(u);
+			h.queues.push_back(std::move(qe));
+		}
+		for (const auto &kv : entities) {
+			const Entity &e = kv.second;
+			if (!e.is_alive()) continue;
+			if (e.playerid == pid && !e.is_building() && e.stance != UnitStance::aggressive)
+				h.stances[e.ref] = e.stance;
+			if (e.playerid == pid && e.type == EntityType::transport_boat && !e.passengers.empty())
+				h.cargos[e.ref] = uint16_t(e.passengers.size());
+			if (e.playerid == pid && e.type == EntityType::farm)
+				h.farms[e.ref] = uint16_t(e.food_left);
+		}
+		NetPkg pkg;
+		pkg.set_hud_sync(h);
+		send_player(pid, pkg);
+	}
+}
+
+void World::push_fog_sync() {
+	Server *ss = dynamic_cast<Server *>(this->s);
+	if (!ss || scn.explored) return;
+	for (unsigned pid = first_player_idx; pid < players.size() && pid < player_fog.size(); ++pid) {
+		if (players[pid].type != PlayerType::human) continue;
+		NetPkg pkg;
+		pkg.set_fog_sync(player_fog[pid]);
+		send_player(pid, pkg);
+	}
 }
 
 void World::push_entities() {
@@ -777,7 +850,7 @@ void World::push_scores() {
 			if (i >= player_achievements.size())
 				player_achievements.emplace_back(pa);
 
-			pkg.set_player_score(i, pa);
+			pkg.set_player_score(i, pa, players[i].init.team);
 			s->broadcast(pkg);
 		}
 	}
@@ -800,7 +873,7 @@ void World::send_scores() {
 	NetPkg pkg;
 
 	for (unsigned i = first_player_idx; i < players.size(); ++i) {
-		pkg.set_player_score(i, players[i].get_score());
+		pkg.set_player_score(i, players[i].get_score(), players[i].init.team);
 		s->broadcast(pkg);
 	}
 }
@@ -1112,21 +1185,22 @@ void World::sanitize_player_settings(Server &ss) {
 
 		p.res = scn.res;
 
+		unsigned owners = 0;
+		std::string alias;
+		for (auto kv : scn.owners) {
+			if (kv.second == i) {
+				++owners;
+				if (!lk.owns_lock())
+					lk.lock();
+				alias = ss.get_ci(kv.first).username;
+			}
+		}
+		if (i >= first_player_idx)
+			p.type = owners > 0 ? PlayerType::human : PlayerType::cpu;
+
 		// if player has no name, try find an owner that has one
 		if (p.name.empty()) {
-			unsigned owners = 0;
-			std::string alias;
-
-			for (auto kv : scn.owners) {
-				if (kv.second == i) {
-					++owners;
-					if (!lk.owns_lock())
-						lk.lock();
-					alias = ss.get_ci(kv.first).username;
-				}
-			}
-
-			if (owners == 1) {
+			if (owners >= 1) {
 				p.name = alias;
 			} else {
 				p.name = "Oerkneus de Eerste";
@@ -1354,7 +1428,7 @@ void World::tick_training() {
 		}
 
 		EntityType type = q.units.front();
-		unsigned need = entity_info.at((unsigned)type).time * DEFAULT_TICKS_PER_SECOND;
+		unsigned need = cheat_steroids ? 1u : entity_info.at((unsigned)type).time * DEFAULT_TICKS_PER_SECOND;
 
 		if (q.ticks < need) ++q.ticks;
 		if (q.ticks >= need) {

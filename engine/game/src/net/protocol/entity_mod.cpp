@@ -100,6 +100,14 @@ void NetPkg::entity_build(IdPoolRef src, EntityType type, unsigned x, unsigned y
 		src.first, src.second, type, x, y);
 }
 
+void NetPkg::entity_tech(IdPoolRef lab, EntityTaskType type, unsigned val) {
+	ZoneScoped;
+	refcheck(lab);
+	PkgWriter out(*this, NetPkgType::entity_mod);
+	clear();
+	writef("2H2IH", NetEntityControlType::task, type, lab.first, lab.second, val);
+}
+
 NetEntityMod NetPkg::get_entity_mod() {
 	ZoneScoped;
 	unsigned pos = read(NetPkgType::entity_mod, "H");
@@ -184,6 +192,14 @@ NetEntityMod NetPkg::get_entity_mod() {
 				EntityType bld = (EntityType)u16(3);
 
 				return NetEntityMod(EntityTask(src, bld, u32(4), u32(5)));
+			}
+			case EntityTaskType::advance:
+			case EntityTaskType::equip:
+			case EntityTaskType::upgrade: {
+				pos += read("2IH", args, pos);
+				EntityTask t(type, IdPoolRef(u32(1), u32(2)), invalid_ref);
+				t.info_value = u16(3);
+				return NetEntityMod(t);
 			}
 			default:
 				break;

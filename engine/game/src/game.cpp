@@ -28,6 +28,8 @@ void Game::resize(const ScenarioSettings &scn) {
 	particles_spawned.clear();
 
 	t.resize(scn.width, scn.height, scn.seed, scn.players.size(), scn.wrap, scn.type);
+	hud = NetHudState{};
+	fog.clear();
 	modflags |= (unsigned)-1;
 }
 
@@ -124,6 +126,48 @@ void Game::set_players(const std::vector<PlayerSetting> &lst) {
 	modflags |= (unsigned)GameMod::players;
 }
 
+ProductionStatus NetHudState::production(IdPoolRef ref) const {
+	for (const auto &q : queues) {
+		if (q.bld != ref) continue;
+		ProductionStatus out;
+		out.queued = (unsigned)q.units.size();
+		out.seconds = q.seconds;
+		out.units.assign(q.units.begin(), q.units.end());
+		return out;
+	}
+	return {};
+}
+
+UnitStance NetHudState::stance(IdPoolRef ref) const {
+	auto it = stances.find(ref);
+	return it != stances.end() ? it->second : UnitStance::aggressive;
+}
+
+unsigned NetHudState::cargo(IdPoolRef ref) const {
+	auto it = cargos.find(ref);
+	return it != cargos.end() ? it->second : 0u;
+}
+
+unsigned NetHudState::farm(IdPoolRef ref) const {
+	auto it = farms.find(ref);
+	return it != farms.end() ? it->second : 0u;
+}
+
+void Game::set_hud(const NetHudState &h) {
+	std::lock_guard<std::mutex> lk(m);
+	hud = h;
+	for (const Entity &e : entities) {
+		if (e.playerid < 9) const_cast<Entity&>(e).upgrades = hud.techs[e.playerid];
+	}
+	modflags |= (unsigned)GameMod::hud | (unsigned)GameMod::entities;
+}
+
+void Game::set_fog(std::vector<uint8_t> &&f) {
+	std::lock_guard<std::mutex> lk(m);
+	fog = std::move(f);
+	modflags |= (unsigned)GameMod::fog;
+}
+
 void Game::set_player_score(unsigned idx, const NetPlayerScore &ps) {
 	std::lock_guard<std::mutex> lk(m);
 
@@ -132,6 +176,14 @@ void Game::set_player_score(unsigned idx, const NetPlayerScore &ps) {
 
 		p.score = ps.score;
 		p.military = ps.military;
+		p.economy = ps.economy;
+		p.religion = ps.religion;
+		p.tech = ps.technology;
+		p.kills = ps.kills;
+		p.losses = ps.losses;
+		p.razings = ps.razings;
+		if (ps.age) p.age = ps.age;
+		if (ps.team) p.init.team = ps.team;
 		p.alive = ps.alive;
 	}
 
@@ -157,14 +209,16 @@ void Game::player_died(unsigned pos) {
 void Game::entity_add(const EntityView &ev) {
 	std::lock_guard<std::mutex> lk(m);
 
-	entities.emplace(ev);
+	auto p = entities.emplace(ev);
+	if (ev.playerid < 9) const_cast<Entity&>(*p.first).upgrades = hud.techs[ev.playerid];
 	modflags |= (unsigned)GameMod::entities;
 }
 
 void Game::entity_spawn(const EntityView &ev) {
 	std::lock_guard<std::mutex> lk(m);
 
-	entities.emplace(ev);
+	auto p = entities.emplace(ev);
+	if (ev.playerid < 9) const_cast<Entity&>(*p.first).upgrades = hud.techs[ev.playerid];
 	entities_spawned.emplace(ev.ref);
 	modflags |= (unsigned)GameMod::entities;
 }
@@ -212,6 +266,7 @@ void Game::entity_update(const EntityView &ev) {
 	// if the entity's state changed, its subimage is zero, which is usually wrong. force recomputing fixes that
 	Entity &entity = const_cast<Entity&>(*p.first);
 	entity.subimage = frame;
+	if (v.playerid < 9) entity.upgrades = hud.techs[v.playerid];
 	entity.imgtick(0);
 
 	modflags |= (unsigned)GameMod::entities;
@@ -287,6 +342,12 @@ bool GameView::try_read(Game &g, bool reset) {
 		if (reset)
 			g.particles_spawned.clear();
 	}
+
+	if (g.modflags & (unsigned)GameMod::hud)
+		hud = g.hud;
+
+	if (g.modflags & (unsigned)GameMod::fog)
+		fog = g.fog;
 
 	if (reset)
 		g.modflags = 0;

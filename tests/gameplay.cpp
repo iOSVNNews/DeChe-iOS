@@ -572,7 +572,98 @@ public:
 		}
 		require(house, "AI must build housing");
 		require(raided || ai.gameover, "AI must train soldiers and attack");
-		std::cout << "PASS: resources, host training, construction, population, combat, allies, AI raids and victory\n";
+
+		// 1. Villager collision & movement test
+		{
+			World crowd;
+			TestServer cSrv;
+			setup(crowd, cSrv);
+			for (int k = 0; k < 4; ++k) crowd.add_unit(EntityType::villager, 1, 10.0f + k * 0.1f, 10.0f);
+			for (auto &kv : crowd.entities)
+				if (kv.second.playerid == 1 && is_worker(kv.second.type)) kv.second.task_move(18, 10);
+			for (unsigned i = 0; i < 360; ++i) crowd.tick();
+			for (const auto &kv : crowd.entities) {
+				if (kv.second.playerid != 1 || !is_worker(kv.second.type)) continue;
+				require(kv.second.x > 16.0f, "Villagers must not stall on collision");
+			}
+		}
+
+		// 2. Cheats & cheat units test
+		{
+			World ch;
+			TestServer chSrv;
+			setup(ch, chSrv);
+			ch.scn.cheating = true;
+			ch.add_unit(EntityType::villager, 1, 10, 10);
+			ch.add_unit(EntityType::villager, 2, 20, 20);
+			ch.apply_cheat(1, "pepperoni pizza");
+			ch.apply_cheat(1, "woodstock");
+			ch.apply_cheat(1, "coinage");
+			ch.apply_cheat(1, "quarry");
+			require(ch.players[1].res.food == 1000 && ch.players[1].res.wood == 1000 &&
+			        ch.players[1].res.gold == 1000 && ch.players[1].res.stone == 1000, "Resource cheats");
+			ch.apply_cheat(1, "full tech");
+			require(ch.development(1).age == 4 && ch.development(1).learned(Upgrade::legion) &&
+			        ch.development(1).learned(Upgrade::helepolis), "Full tech cheat");
+			for (const char *cu : {"bigdaddy", "photon man", "e=mc2 trooper", "pow", "medusa"})
+				ch.apply_cheat(1, cu);
+			ch.tick();
+			unsigned cheats_alive = 0;
+			for (const auto &kv : ch.entities)
+				if (kv.second.playerid == 1 && is_cheat_unit(kv.second.type) && kv.second.is_alive()) ++cheats_alive;
+			require(cheats_alive == 5, "All 5 cheat units must spawn alive");
+			ch.apply_cheat(1, "home run");
+			require(ch.gameover && chSrv.winner == 1, "Home run cheat victory");
+		}
+
+		// 3. Full Online TCP 2-Client lobby + gameplay + hud/fog sync test
+		{
+			Server srv;
+			std::thread st([&]() { srv.mainloop(39768, 1, true); });
+			srv.wait_active(true);
+			Client c1("Host"), c2("Guest");
+			c1.start("127.0.0.1", 39768);
+			c2.start("127.0.0.1", 39768);
+			for (int w = 0; w < 100 && (!c1.connected() || !c2.connected()); ++w)
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			require(c1.connected() && c2.connected(), "Both TCP clients connect");
+			std::this_thread::sleep_for(std::chrono::milliseconds(60));
+			ScenarioSettings ss;
+			ss.width = ss.height = 48;
+			ss.cheating = true;
+			ss.res = Resources(200, 200, 100, 100);
+			c1.send_scn_vars(ss);
+			c1.send_players_resize(3);
+			std::this_thread::sleep_for(std::chrono::milliseconds(60));
+			c1.claim_player(1);
+			c2.claim_player(2);
+			c1.send_ready(true);
+			c2.send_ready(true);
+			std::this_thread::sleep_for(std::chrono::milliseconds(60));
+			c1.send_start_game();
+			for (int w = 0; w < 200 && (!c1.is_running() || !c2.is_running()); ++w)
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			require(c1.is_running() && c2.is_running(), "Multiplayer match starts for both peers");
+			std::this_thread::sleep_for(std::chrono::milliseconds(600));
+			GameView gv2;
+			gv2.try_read(c2.g);
+			require(!gv2.entities.empty(), "Remote client receives entities");
+			require(!gv2.fog.empty(), "Remote client receives fog_sync");
+			require(gv2.hud.ages[1] == 1, "Remote client receives hud_sync");
+			NetMatchCmd cheat;
+			cheat.cmd = MatchCmdType::cheat;
+			cheat.text = "pepperoni pizza";
+			c2.send_match_cmd(cheat);
+			std::this_thread::sleep_for(std::chrono::milliseconds(250));
+			auto pv2 = c2.g.try_pv(2);
+			require(pv2.has_value() && pv2->res.food >= 1200, "Remote client cheat syncs resources");
+			c2.stop();
+			c1.stop();
+			srv.close();
+			if (st.joinable()) st.join();
+		}
+
+		std::cout << "PASS: resources, host training, construction, population, combat, allies, AI, collision, cheats & TCP multiplayer sync\n";
 	}
 };
 } // namespace aoe

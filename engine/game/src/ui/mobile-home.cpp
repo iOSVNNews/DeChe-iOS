@@ -100,6 +100,29 @@ void Engine::show_mobile_home() {
 		bb_load_game();
 	}
 	if (menu_button("##settings", "CÀI ĐẶT", 2, false, true)) ImGui::OpenPopup("Cài đặt##home");
+	{
+		float y3 = y + 3 * (bh + gap), h3 = 52 * u;
+		ImVec2 a(x, y3), b(x + bw, y3 + h3);
+		ImGui::SetCursorScreenPos(a);
+		bool online_ok = assets_good && !busy;
+		ImGui::BeginDisabled(!online_ok);
+		bool clicked = ImGui::InvisibleButton("##online", ImVec2(bw, h3));
+		bool hover = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+		ImGui::EndDisabled();
+		dl->AddRectFilled(ImVec2(a.x, a.y + 4 * u), ImVec2(b.x, b.y + 4 * u), IM_COL32(0, 0, 0, 115), 7 * u);
+		dl->AddRectFilled(a, b, held ? IM_COL32(104, 62, 24, 250) : hover ? IM_COL32(81, 49, 25, 245) : IM_COL32(28, 36, 48, 232), 7 * u);
+		dl->AddRect(a, b, IM_COL32(126, 186, 224, 235), 7 * u, 0, 1.4f * u);
+		const char *olbl = "CHƠI ONLINE / LAN";
+		float fs = 20 * u;
+		ImVec2 ts = font->CalcTextSizeA(fs, 1e6f, 0, olbl);
+		ImVec2 at(a.x + (bw - ts.x) / 2, a.y + (h3 - ts.y) / 2);
+		dl->AddText(font, fs, ImVec2(at.x + u, at.y + u), IM_COL32(0, 0, 0, 220), olbl);
+		dl->AddText(font, fs, at, online_ok ? IM_COL32(226, 244, 255, 255) : IM_COL32(150, 160, 170, 255), olbl);
+		if (clicked) {
+			sfx.play_sfx(SfxId::ui_click);
+			next_menu_state = MenuState::multiplayer_menu;
+		}
+	}
 
 	std::string error;
 	{ std::lock_guard<std::mutex> lk(m_async); error = bb_data_error; }
@@ -107,7 +130,307 @@ void Engine::show_mobile_home() {
 	if (!error.empty()) status = "Không nạp được dữ liệu · Mở Cài đặt để thử lại";
 	if (status) {
 		ImVec2 ts = font->CalcTextSizeA(15 * u, 1e6f, 0, status);
-		text(status, 15, ImVec2(origin.x + (W - ts.x) / 2, y + 3 * (bh + gap) + 7 * u), IM_COL32(255, 224, 175, 255));
+		text(status, 15, ImVec2(origin.x + (W - ts.x) / 2, y - 24 * u), IM_COL32(255, 224, 175, 255));
+	}
+
+	// Mobile Online / LAN Hub & Lobby Overlays
+	if (menu_state == MenuState::multiplayer_menu || (menu_state == MenuState::multiplayer_host && bb_quick_stage == 0)) {
+		float px = origin.x + 28 * u, py = origin.y + 16 * u, pw = W - 56 * u, ph = H - 32 * u;
+		dl->AddRectFilled(origin, end, IM_COL32(10, 8, 6, 175));
+		ImGui::SetNextWindowPos(ImVec2(px, py));
+		ImGui::SetNextWindowSize(ImVec2(pw, ph));
+		ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.09f, 0.07f, 0.055f, 0.96f));
+		ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.86f, 0.72f, 0.47f, 0.90f));
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.17f, 0.11f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.42f, 0.27f, 0.13f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.67f, 0.43f, 0.19f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.16f, 0.12f, 0.09f, 1.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.8f * u);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8 * u);
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6 * u);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18 * u, 14 * u));
+		ImGui::PushFont(font);
+		if (ImGui::Begin("##mobile-mp-panel", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
+			static char name_buf[40]{};
+			if (!name_buf[0]) {
+				std::string init_name = username.empty() ? "Player" : username;
+				snprintf(name_buf, sizeof name_buf, "%s", init_name.c_str());
+			}
+			static std::string mp_notice;
+			std::string my_ip = bb::local_ip();
+			if (menu_state == MenuState::multiplayer_menu) {
+				ImGui::TextColored(ImVec4(0.88f, 0.75f, 0.48f, 1.0f),
+					"CHƠI ONLINE / WI-FI LAN   ·   IP MÁY BẠN: %s   ·   PORT: %u", my_ip.c_str(), unsigned(connection_port));
+				ImGui::Separator();
+				ImGui::Spacing();
+				float col_w = (ImGui::GetContentRegionAvail().x - 16 * u) * 0.5f;
+				if (ImGui::BeginChild("##mp-left", ImVec2(col_w, -56 * u), true)) {
+					ImGui::TextUnformatted("Hồ sơ & Tạo phòng");
+					ImGui::SetNextItemWidth(-1);
+					if (ImGui::InputText("##mp_name", name_buf, sizeof name_buf)) {
+						std::string clean(name_buf);
+						clean.erase(std::remove(clean.begin(), clean.end(), ':'), clean.end());
+						username = clean;
+					}
+					ImGui::TextColored(ImVec4(0.78f, 0.72f, 0.62f, 1.0f), "Tên người chơi (không chứa dấu ':')");
+					ImGui::Spacing();
+					ImGui::SetNextItemWidth(160 * u);
+					ImGui::InputScalar("Cổng (Port)", ImGuiDataType_U16, &connection_port);
+					if (!connection_port) connection_port = 32768;
+					ImGui::Spacing();
+					bool can_host = !isspace(username) && ui_tasks.size() == 0;
+					ImGui::BeginDisabled(!can_host);
+					ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.62f, 0.39f, 0.14f, 1.0f));
+					if (ImGui::Button("TẠO PHÒNG MỚI (HOST)", ImVec2(-1, 52 * u))) {
+						sfx.play_sfx(SfxId::ui_click);
+						mp_notice.clear();
+						start_server(connection_port);
+					}
+					ImGui::PopStyleColor();
+					ImGui::EndDisabled();
+					ImGui::Spacing();
+					ImGui::TextWrapped("Mẹo: Nếu chơi qua Wi-Fi/Hotspot chung, máy kia sẽ tự thấy phòng bên phải. Nếu chơi từ xa qua Internet/ZeroTier/Radmin, nhập IP hoặc tên miền rồi bấm Kết nối.");
+					ImGui::Spacing();
+					ImGui::TextUnformatted("Kết nối thủ công (IP / Tên miền / ZeroTier)");
+					ImGui::SetNextItemWidth(-1);
+					ImGui::InputTextWithHint("##join_host", "VD: 192.168.1.10 hoặc play.domain.com", connection_host, sizeof connection_host);
+					ImGui::BeginDisabled(!can_host);
+					if (ImGui::Button("KẾT NỐI TRỰC TIẾP", ImVec2(-1, 46 * u))) {
+						if (!connection_host[0]) multiplayer_set_localhost();
+						sfx.play_sfx(SfxId::ui_click);
+						mp_notice.clear();
+						start_client(connection_host, connection_port);
+					}
+					ImGui::EndDisabled();
+				}
+				ImGui::EndChild();
+				ImGui::SameLine();
+				if (ImGui::BeginChild("##mp-right", ImVec2(0, -56 * u), true)) {
+					ImGui::TextColored(ImVec4(0.62f, 0.85f, 1.0f, 1.0f), "Phòng đang mở trên Wi-Fi / LAN (UDP 32769)");
+					ImGui::Separator();
+					auto rooms = bb::poll_lan_rooms();
+					if (rooms.empty()) {
+						ImGui::Spacing();
+						ImGui::TextColored(ImVec4(0.75f, 0.72f, 0.65f, 1.0f), "Đang quét phòng cùng mạng Wi-Fi...");
+					}
+					for (size_t ri = 0; ri < rooms.size(); ++ri) {
+						const auto &r = rooms[ri];
+						ImGui::PushID(int(ri));
+						const char *mname = r.map_mode == 1 ? "Random" : r.map_mode == 2 ? "Chiến dịch" : "Địa hình";
+						char rlbl[160];
+						snprintf(rlbl, sizeof rlbl, "%s · %s:%u · %u/%u người · %s",
+							r.host_name.c_str(), r.ip.c_str(), unsigned(r.port), r.players, r.max_players, mname);
+						ImGui::TextWrapped("%s", rlbl);
+						if (ImGui::Button("VÀO PHÒNG NÀY", ImVec2(-1, 40 * u))) {
+							sfx.play_sfx(SfxId::ui_click);
+							snprintf(connection_host, sizeof connection_host, "%s", r.ip.c_str());
+							connection_port = r.port;
+							start_client(connection_host, connection_port);
+						}
+						ImGui::Separator();
+						ImGui::PopID();
+					}
+				}
+				ImGui::EndChild();
+				if (ImGui::Button("Quay lại màn hình chính", ImVec2(240 * u, 44 * u))) {
+					sfx.play_sfx(SfxId::ui_click);
+					next_menu_state = MenuState::start;
+				}
+			} else {
+				// Multiplayer Lobby (multiplayer_host)
+				ScenarioSettings &scn = cv.scn;
+				bool is_host = server.get() != nullptr;
+				auto *srv = dynamic_cast<Server *>(server.get());
+				auto *rc = dynamic_cast<Client *>(client.get());
+				if (is_host)
+					bb::advertise_lan(true, username, connection_port,
+						unsigned(std::max<size_t>(1, scn.players.size()) - 1), MAX_PLAYERS - 1, unsigned(cfg.map_mode));
+				ImGui::TextColored(ImVec4(0.88f, 0.75f, 0.48f, 1.0f),
+					is_host ? "PHÒNG CHỜ ONLINE / LAN (CHỦ PHÒNG)   ·   IP: %s:%u   ·   Đã kết nối: %zu"
+					        : "PHÒNG CHỜ ONLINE / LAN (ĐÃ VÀO PHÒNG: %s:%u)",
+					my_ip.c_str(), unsigned(connection_port), rc ? rc->peers_snapshot().size() : 1);
+				ImGui::Separator();
+				float left_w = ImGui::GetContentRegionAvail().x * 0.58f;
+				if (ImGui::BeginChild("##lobby-players", ImVec2(left_w, -56 * u), true)) {
+					unsigned slot_count = unsigned(std::max<size_t>(1, scn.players.size()) - 1);
+					ImGui::Text("Số ô người chơi / AI: %u", slot_count);
+					if (is_host && !multiplayer_ready) {
+						ImGui::SameLine();
+						if (ImGui::Button("-##p", ImVec2(34 * u, 28 * u)) && slot_count > 1) {
+							client->send_players_resize(slot_count);
+							scn.players.resize(slot_count);
+						}
+						ImGui::SameLine();
+						if (ImGui::Button("+##p", ImVec2(34 * u, 28 * u)) && slot_count < MAX_PLAYERS - 1) {
+							client->send_players_resize(slot_count + 2);
+							scn.players.resize(slot_count + 2);
+						}
+					}
+					ImGui::Separator();
+					unsigned my_slot = 0;
+					if (auto oit = scn.owners.find(cv.me); oit != scn.owners.end()) my_slot = oit->second;
+					static int civ_pick_slot = -1;
+					const auto &cnames = old_lang.civ_names;
+					for (unsigned i = 1; i < scn.players.size(); ++i) {
+						ImGui::PushID(int(i));
+						PlayerSetting &ps = scn.players[i];
+						std::string owner_name;
+						for (const auto &okv : scn.owners) {
+							if (okv.second != i) continue;
+							if (okv.first == cv.me) { owner_name = "Bạn"; break; }
+							if (rc) {
+								auto pm = rc->peers_snapshot();
+								auto pit = pm.find(okv.first);
+								if (pit != pm.end()) owner_name = pit->second.username;
+							}
+							if (owner_name.empty()) owner_name = "Người chơi";
+						}
+						if (i == my_slot) {
+							if (ImGui::Button("Bỏ ô", ImVec2(66 * u, 32 * u))) client->claim_player(0);
+						} else if (owner_name.empty()) {
+							if (ImGui::Button("Nhận ô", ImVec2(66 * u, 32 * u))) client->claim_player(i);
+						} else {
+							ImGui::BeginDisabled(true);
+							ImGui::Button("Đã nhận", ImVec2(66 * u, 32 * u));
+							ImGui::EndDisabled();
+						}
+						ImGui::SameLine();
+						ImGui::Text("#%u %-12s", i, owner_name.empty() ? "(AI máy)" : owner_name.c_str());
+						ImGui::SameLine();
+						std::string cname = !cnames.empty() ? cnames[unsigned(ps.civ) % cnames.size()] : "Random";
+						ImGui::BeginDisabled(multiplayer_ready || (!is_host && i != my_slot));
+						if (ImGui::Button((cname + "##civ").c_str(), ImVec2(126 * u, 32 * u))) {
+							civ_pick_slot = int(i);
+							ImGui::OpenPopup("Chọn văn minh##mp");
+						}
+						ImGui::EndDisabled();
+						ImGui::SameLine();
+						unsigned tm = std::max(1u, ps.team);
+						ImGui::BeginDisabled(multiplayer_ready || (!is_host && i != my_slot));
+						if (ImGui::Button("-##t", ImVec2(28 * u, 32 * u)) && tm > 1) client->send_set_player_team(i, tm - 1);
+						ImGui::SameLine();
+						ImGui::Text("Đội %u", tm);
+						ImGui::SameLine();
+						if (ImGui::Button("+##t", ImVec2(28 * u, 32 * u)) && tm < MAX_PLAYERS - 1) client->send_set_player_team(i, tm + 1);
+						ImGui::EndDisabled();
+						ImGui::PopID();
+					}
+					if (ImGui::BeginPopupModal("Chọn văn minh##mp", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+						for (unsigned ci = 0; ci < cnames.size(); ++ci) {
+							if (ci % 4) ImGui::SameLine();
+							if (ImGui::Button(cnames[ci].c_str(), ImVec2(140 * u, 42 * u))) {
+								if (civ_pick_slot > 0 && civ_pick_slot < int(scn.players.size()))
+									client->send_set_player_civ(unsigned(civ_pick_slot), ci);
+								ImGui::CloseCurrentPopup();
+							}
+						}
+						if (ImGui::Button("Đóng", ImVec2(-1, 40 * u))) ImGui::CloseCurrentPopup();
+						ImGui::EndPopup();
+					}
+				}
+				ImGui::EndChild();
+				ImGui::SameLine();
+				if (ImGui::BeginChild("##lobby-cfg", ImVec2(0, -56 * u), true)) {
+					if (is_host && !locked_settings()) {
+						const char *mmodes[] = {"Địa hình", "Random Map", "Chiến dịch"};
+						int mm = cfg.map_mode % 3;
+						bool changed_cfg = false, changed_vars = false;
+						for (int k = 0; k < 3; ++k) {
+							if (k) ImGui::SameLine();
+							ImGui::PushStyleColor(ImGuiCol_Button, mm == k ? ImVec4(0.61f, 0.36f, 0.13f, 1.0f) : ImVec4(0.20f, 0.14f, 0.10f, 1.0f));
+							if (ImGui::Button(mmodes[k], ImVec2((ImGui::GetContentRegionAvail().x - 16 * u) / 3, 30 * u))) {
+								cfg.map_mode = k; changed_cfg = true;
+							}
+							ImGui::PopStyleColor();
+						}
+						if (cfg.map_mode == 1) {
+							const auto &rm = pc_random_maps[unsigned(cfg.random_map) % pc_random_map_count];
+							if (ImGui::Button((std::string("Bản đồ: ") + rm.title).c_str(), ImVec2(-1, 32 * u))) {
+								cfg.random_map = (cfg.random_map + 1) % pc_random_map_count;
+								changed_cfg = true;
+							}
+						} else {
+							const auto &mp = pc_maps[unsigned(cfg.map_size) % pc_map_count];
+							if (ImGui::Button((std::string("Bản đồ: ") + mp.title).c_str(), ImVec2(-1, 32 * u))) {
+								cfg.map_size = (cfg.map_size + 1) % pc_map_count;
+								changed_cfg = true;
+							}
+						}
+						changed_vars |= ImGui::Checkbox("Mở sẵn bản đồ", &scn.explored);
+						ImGui::SameLine();
+						changed_vars |= ImGui::Checkbox("Cho phép Cheat", &scn.cheating);
+						if (ImGui::Button(scn.res.food >= 2000 ? "Tài nguyên: Death Match" : "Tài nguyên: Tiêu chuẩn", ImVec2(-1, 30 * u))) {
+							scn.res = scn.res.food >= 2000 ? Resources(200, 200, 0, 0) : Resources(20000, 20000, 10000, 5000);
+							changed_vars = true;
+						}
+						if (changed_cfg) {
+							scn.width = scn.height = uint32_t(cfg.map_tiles());
+							cfg.save("config.ini");
+							if (srv) srv->configure_match(game_dir, cfg.difficulty, cfg.map_size, cfg.pace, cfg.map_mode, cfg.random_map, "");
+							NetMatchCmd mc;
+							mc.cmd = MatchCmdType::lobby_cfg;
+							mc.a = unsigned(cfg.map_mode) | (unsigned(cfg.random_map) << 8) | (unsigned(cfg.random_size) << 16);
+							mc.b = unsigned(cfg.map_size) | (unsigned(cfg.difficulty) << 8) | (unsigned(cfg.pace) << 16);
+							client->send_match_cmd(mc);
+							changed_vars = true;
+						}
+						if (changed_vars) client->send_scn_vars(scn);
+					} else {
+						const char *mname = gv.hud.map_mode == 1 ? "Random Map" : gv.hud.map_mode == 2 ? "Chiến dịch" : "Địa hình PC";
+						ImGui::Text("Kiểu bản đồ: %s (%ux%u)", mname, scn.width, scn.height);
+						ImGui::Text("Cheat: %s  ·  Mở bản đồ: %s", scn.cheating ? "Bật" : "Tắt", scn.explored ? "Bật" : "Tắt");
+						ImGui::Text("Tài nguyên đầu: %d/%d/%d/%d", scn.res.wood, scn.res.food, scn.res.gold, scn.res.stone);
+					}
+					ImGui::Separator();
+					ImGui::TextColored(ImVec4(0.88f, 0.75f, 0.48f, 1.0f), "Trò chuyện phòng chờ");
+					if (ImGui::BeginChild("##lobby-chat", ImVec2(-1, -40 * u), true)) {
+						for (const std::string &line : chat) ImGui::TextWrapped("%s", line.c_str());
+						if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 20.0f) ImGui::SetScrollHereY(1.0f);
+					}
+					ImGui::EndChild();
+					static char lchat[160]{};
+					ImGui::SetNextItemWidth(-78 * u);
+					bool enter = ImGui::InputTextWithHint("##lchat", "Nhắn tin...", lchat, sizeof lchat, ImGuiInputTextFlags_EnterReturnsTrue);
+					ImGui::SameLine();
+					if ((ImGui::Button("Gửi", ImVec2(-1, 30 * u)) || enter) && lchat[0] && client) {
+						client->send_chat_text(lchat);
+						lchat[0] = '\0';
+					}
+				}
+				ImGui::EndChild();
+				if (ImGui::Button("Rời phòng", ImVec2(140 * u, 44 * u))) {
+					sfx.play_sfx(SfxId::ui_click);
+					quit_game(MenuState::multiplayer_menu);
+				}
+				ImGui::SameLine();
+				ImGui::PushStyleColor(ImGuiCol_Button, multiplayer_ready ? ImVec4(0.18f, 0.52f, 0.24f, 1.0f) : ImVec4(0.28f, 0.22f, 0.16f, 1.0f));
+				if (ImGui::Button(multiplayer_ready ? "ĐÃ SẴN SÀNG" : "Bấm Sẵn sàng", ImVec2(180 * u, 44 * u)) && client) {
+					multiplayer_ready = !multiplayer_ready;
+					client->send_ready(multiplayer_ready);
+				}
+				ImGui::PopStyleColor();
+				if (is_host) {
+					ImGui::SameLine();
+					ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.41f, 0.14f, 1.0f));
+					if (ImGui::Button("BẮT ĐẦU TRẬN", ImVec2(210 * u, 44 * u)) && client) {
+						if (!multiplayer_ready) {
+							multiplayer_ready = true;
+							client->send_ready(true);
+						}
+						client->send_start_game();
+					}
+					ImGui::PopStyleColor();
+				}
+				if (!mp_notice.empty()) {
+					ImGui::SameLine();
+					ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.5f, 1.0f), "%s", mp_notice.c_str());
+				}
+			}
+		}
+		ImGui::End();
+		ImGui::PopFont();
+		ImGui::PopStyleVar(4);
+		ImGui::PopStyleColor(6);
 	}
 	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.10f, 0.075f, 0.055f, 0.99f));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24 * u, 12 * u));
