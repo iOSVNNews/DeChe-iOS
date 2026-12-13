@@ -73,6 +73,18 @@ public:
 		auto last = world.fetch_terrain(edge,edge,w,h);
 		require(w==1 && h==1 && last.tiles.at(0)==world.t.tile_at(edge,edge), "Last PC tile");
 	}
+	static void check_campaign(const std::string &root) {
+		TestServer cmpServer;
+		World cmp;
+		cmp.s = &cmpServer; cmp.game_root = root; cmp.map_index = 0; cmp.map_mode = 2;
+		cmp.scn.width = cmp.scn.height = pc_maps[0].size;
+		for (unsigned i = 1; i <= 4; ++i) cmp.scn.players.emplace_back("Player", 0, i, Resources());
+		cmp.create_terrain();
+		require(cmp.campaign_loaded, "Campaign scenario loads terrain and metadata");
+		cmp.create_players();
+		cmp.create_entities();
+		require(cmp.entities.size() > 10, "Campaign scenario places mission units and buildings");
+	}
 	static void run() {
 		old_lang.civ_names = {"Shang","Palmyran","Roman"};
 		PlayerSetting variant;
@@ -584,16 +596,7 @@ int main(int argc, char **argv) {
 			for (int i=0; i<aoe::pc_map_count; ++i) {
 				for (unsigned count : {2u, 8u}) aoe::GameplayTest::check_map(out.string(),i,count);
 			}
-			{
-				aoe::World cmp; aoe::TestServer cmpServer;
-				cmp.s = &cmpServer; cmp.game_root = out.string(); cmp.map_index = 0; cmp.map_mode = 2;
-				for (unsigned i = 1; i <= 4; ++i) cmp.scn.players.emplace_back("Player", 0, i, aoe::Resources());
-				cmp.create_terrain();
-				aoe::require(cmp.campaign_loaded, "Campaign scenario loads terrain and metadata");
-				cmp.create_players();
-				cmp.create_entities();
-				aoe::require(cmp.entities.size() > 10, "Campaign scenario places mission units and buildings");
-			}
+			aoe::GameplayTest::check_campaign(out.string());
 			std::cout << "PASS: " << aoe::pc_map_count << " PC maps with 2 and 8 players" << std::endl;
 			aoe::io::DRS graphics((out / "data/graphics.drs").string());
 			auto villager = graphics.open_slp(aoe::io::DrsId::gif_villager_stand);
