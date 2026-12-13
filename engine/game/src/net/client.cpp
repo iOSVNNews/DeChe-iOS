@@ -118,6 +118,14 @@ void LocalClient::send_set_player_team(unsigned idx, unsigned team) {
 	// TODO use this
 }
 
+void LocalClient::send_set_player_color(unsigned idx, unsigned color) {
+	lock lk(m);
+	if (idx < first_player_idx || idx >= sp_player_count || idx >= sp_players.size())
+		return;
+	// World::load_sp_players copies these settings when the local match starts.
+	sp_players[idx].color = color > 8 ? 0u : color;
+}
+
 void LocalClient::send_scn_vars(const ScenarioSettings &scn) {
 	// TODO use this
 }

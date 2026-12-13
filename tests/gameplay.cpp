@@ -113,6 +113,16 @@ public:
 		}
 	}
 	static void run() {
+		{
+			LocalClient local;
+			const auto initial = sp_players[1].color;
+			local.send_set_player_color(1, 5);
+			local.w.load_sp_players();
+			require(local.w.scn.players.at(1).color == 5, "Local match uses selected player color");
+			local.send_set_player_color(1, 9);
+			require(sp_players[1].color == 0, "Invalid local color resets to automatic");
+			sp_players[1].color = initial;
+		}
 		old_lang.civ_names = {"Shang","Palmyran","Roman"};
 		PlayerSetting variant;
 		require(variant.cost(EntityType::villager).food == 35, "Shang villager cost");
@@ -688,6 +698,7 @@ public:
 			TestServer hSrv;
 			hw.s = &hSrv;
 			hw.scn.width = hw.scn.height = 48;
+			hw.scn.cheating = true;
 			hw.scn.players.emplace_back("Player1", 0, 1, Resources(500, 500, 0, 0));
 			hw.scn.players.emplace_back("CPU", 1, 2, Resources(500, 500, 0, 0));
 			hw.scn.players[1].type = PlayerType::human;
@@ -716,8 +727,9 @@ public:
 			sv.x = 10.f; sv.y = 10.f;
 			hw.add_resource(EntityType::lion, 30.f, 30.f, 0);
 			hw.add_resource(EntityType::crocodile, 32.f, 30.f, 0);
-			hw.players[1].tick_autotask(WorldView(hw));
-			require(sv.target_ref != far_dead.ref, "Hunter prefers nearby prey over distant carcass");
+			WorldView hunting(hw);
+			hw.players[1].tick(hunting);
+			require(sv.target_ref != invalid_ref && sv.target_ref != far_dead.ref, "Hunter prefers nearby prey over distant carcass");
 
 			// Steroids cheat builds house to full 75/75 HP
 			hw.apply_cheat(1, "steroids");

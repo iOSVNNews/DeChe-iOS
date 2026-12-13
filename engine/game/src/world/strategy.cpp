@@ -433,7 +433,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 					int tx = int(std::round(cx)) + dx, ty = int(std::round(cy)) + dy;
 					if (view.walkable(tx, ty, want_boat, pid)) {
 						spawn_unit(ut, pid, float(tx), float(ty));
-						return entities.empty() ? nullptr : view.try_get_alive(float(tx), float(ty), ut);
+						return view.try_get_alive(float(tx), float(ty), ut);
 					}
 				}
 			}
