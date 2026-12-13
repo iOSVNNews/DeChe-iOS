@@ -4,6 +4,7 @@
 #include "../world/pc_random_maps.hpp"
 #include "bb_ios.h"
 #include "bb_save_files.hpp"
+#include "bb_diagnostics.hpp"
 #include <optional>
 #include <algorithm>
 #include <cstdint>
@@ -1178,6 +1179,17 @@ void Engine::show_mobile_home() {
 				ImGui::Spacing();
 				panel.paragraph(tr("Dự án độc lập, không được Microsoft tài trợ hay xác nhận."));
 				panel.paragraph("github.com/iOSVNNews/DeChe-iOS", mint);
+				ImGui::Separator();
+				const auto log_id = ImGui::GetID("export-result");
+				if (ImGui::IsWindowAppearing()) state->SetInt(log_id, 0);
+				if (panel.button("##export-log", tr("Xuất log"), ImGui::GetContentRegionAvail().x, 46*u, selected, mint))
+					state->SetInt(log_id, bb::diag::export_log() ? 1 : -1);
+				const int result = state->GetInt(log_id);
+				if (result > 0)
+					panel.paragraph(tr("Đã lưu: Tệp > Trên iPhone/iPad > Đế Chế Rebuild > DeChe-diagnostics.txt"), mint, 17);
+				else if (result < 0)
+					panel.paragraph(tr("Không lưu được log. Hãy kiểm tra dung lượng trống rồi thử lại."), amber, 17);
+				panel.paragraph(tr("Chỉ ghi thời gian, nền tảng, bản dựng, chế độ, ô lưu và mã sự kiện. Không tự gửi log."), muted, 17);
 			} else {
 				panel.paragraph(tr("Bản iOS"), amber, 21);
 				panel.paragraph("© 2026 iOSVN  ·  GPL-3.0-or-later", ivory);

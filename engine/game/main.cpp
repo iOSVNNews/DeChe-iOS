@@ -1,6 +1,7 @@
 #include "src/engine.hpp"
 #ifdef BB_IOS
 #include "bb_ios.h"
+#include "bb_diagnostics.hpp"
 #endif
 
 #include <cstdio>
@@ -35,8 +36,14 @@ int main(int argc, char **argv)
 		std::unique_ptr<aoe::Engine> eng(new aoe::Engine());
 		return eng->mainloop();
 	} catch (const std::runtime_error &e) {
+#ifdef BB_IOS
+		bb::diag::record(bb::diag::app_error);
+#endif
 		show_error("Fatal Runtime Error", e.what());
 	} catch (const std::exception &e) {
+#ifdef BB_IOS
+		bb::diag::record(bb::diag::app_error);
+#endif
 		show_error("Fatal Internal Error", e.what());
 	} catch (int v) {
 		// a la python: interpret as exit code

@@ -1,5 +1,9 @@
 #include "../localization.hpp"
 #include "../server.hpp"
+#ifdef BB_IOS
+#include "bb_diagnostics.hpp"
+#include <stdexcept>
+#endif
 
 #include "../legacy/legacy.hpp"
 
@@ -161,11 +165,18 @@ void Server::start_game(const Peer &p) {
 	}
 
 	if (simulation_thread.joinable()) simulation_thread.join();
+#ifdef BB_IOS
+	bb::diag::record(bb::diag::players_ready);
+#endif
 	m_match_failed = false;
 	m_running = true;
 	simulation_thread = std::thread([this]() {
 		try { w.eventloop(*this, nullptr); }
 		catch (const std::exception &err) {
+#ifdef BB_IOS
+			bb::diag::record(dynamic_cast<const std::out_of_range *>(&err)
+				? bb::diag::simulation_range_error : bb::diag::simulation_error);
+#endif
 			fprintf(stderr, "simulation stopped: %s\n", err.what());
 			m_match_failed = true;
 		}

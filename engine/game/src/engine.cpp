@@ -33,6 +33,7 @@
 #include "ui/imgui_user.hpp"
 #ifdef BB_IOS
 #include "bb_ios.h"
+#include "bb_diagnostics.hpp"
 #include <unistd.h>
 #endif
 
@@ -240,6 +241,9 @@ void Engine::verify_game_data(const std::string &path) {
 			assets.reset(new Assets(*this, path));
 			trigger_async_flags(EngineAsyncTask::new_game_data);
 		} catch (std::ios_base::failure &e) {
+#ifdef BB_IOS
+			bb::diag::record(bb::diag::data_failed);
+#endif
 			const char *what = "missing or invalid data";
 			if (!path.empty() && path[0] == '/') {
 #if _WIN32
@@ -255,6 +259,9 @@ void Engine::verify_game_data(const std::string &path) {
 			}
 			fprintf(stderr, "%s: %s (%s)\n", func, e.what(), what);
 		} catch (std::exception &e) {
+#ifdef BB_IOS
+			bb::diag::record(bb::diag::data_failed);
+#endif
 			std::lock_guard<std::mutex> lk(m_async);
 			bb_data_error = std::string(tr("Không đọc được dữ liệu game: ")) + e.what();
 			fprintf(stderr, "%s: %s\n", func, e.what());
@@ -318,7 +325,9 @@ void Engine::bb_quick_tick() {
 	if (menu_state != MenuState::multiplayer_host) return;
 	if (bb_loading_save) {
 		auto *host = dynamic_cast<Server *>(server.get());
-		if ((bb_quick_stage == 4 && host && host->match_failed()) || SDL_GetTicks() - bb_load_started > 15000u) {
+		const bool failed = bb_quick_stage == 4 && host && host->match_failed();
+		if (failed || SDL_GetTicks() - bb_load_started > 15000u) {
+			if (!failed) bb::diag::record(bb::diag::load_timeout);
 			quit_game(MenuState::start);
 			return;
 		}
@@ -605,10 +614,16 @@ void Engine::start_client_now(const char *host, uint16_t port, UI_TaskInfo &info
 	puts("Connecting to host");
 	info.next("Connecting to host");
 	c->start(host, port);
+#ifdef BB_IOS
+	bb::diag::record(bb::diag::session_ready);
+#endif
 }
 
 void Engine::start_client(const char *host, uint16_t port) {
 	ZoneScoped;
+#ifdef BB_IOS
+	bb::diag::begin(true, 0);
+#endif
 	std::string host_copy(host ? host : "");
 
 	std::thread t([this, host_copy](const char *func, uint16_t port) {
@@ -620,8 +635,14 @@ void Engine::start_client(const char *host, uint16_t port) {
 			start_client_now(host_copy.c_str(), port, info);
 			trigger_client_connected();
 		} catch (SocketError &e) {
+#ifdef BB_IOS
+			bb::diag::record(bb::diag::session_failed);
+#endif
 			push_error(func, e);
 		} catch (std::exception &e) {
+#ifdef BB_IOS
+			bb::diag::record(bb::diag::session_failed);
+#endif
 			push_error(func, std::string("cannot connect to server: ") + e.what());
 		}
 	}, __func__, port);
@@ -653,6 +674,9 @@ void Engine::stop_server() {
 void Engine::start_server(uint16_t port, MatchMode mode, int save_slot) {
 	ZoneScoped;
 
+#ifdef BB_IOS
+	bb::diag::begin(mode == MatchMode::Online, save_slot);
+#endif
 	std::thread t1([this, mode, save_slot](const char *func, uint16_t port) {
 		ZoneScoped;
 
@@ -705,7 +729,12 @@ void Engine::start_server(uint16_t port, MatchMode mode, int save_slot) {
 
 			server_thread = std::thread([this](uint16_t port) {
 				try { static_cast<Server *>(server.get())->mainloop(port, 1); }
-				catch (const std::exception &e) { fprintf(stderr, "server stopped: %s\n", e.what()); }
+				catch (const std::exception &e) {
+#ifdef BB_IOS
+					bb::diag::record(bb::diag::server_stopped);
+#endif
+					fprintf(stderr, "server stopped: %s\n", e.what());
+				}
 			}, port);
 
 			server->wait_active(true);
@@ -713,6 +742,9 @@ void Engine::start_server(uint16_t port, MatchMode mode, int save_slot) {
 
 			guard.good = true;
 		} catch (std::exception &e) {
+#ifdef BB_IOS
+			bb::diag::record(bb::diag::session_failed);
+#endif
 			fprintf(stderr, "%s: cannot start server: %s\n", func, e.what());
 			if (mode == MatchMode::Offline) trigger_multiplayer_stop();
 		}
@@ -980,12 +1012,17 @@ void Engine::idle_async() {
 	// Handlers can join the reader, whose last callback also needs m_async.
 	if (pending & (unsigned)EngineAsyncTask::server_started) goto_multiplayer_menu();
 	if (pending & (unsigned)EngineAsyncTask::client_connected) goto_multiplayer_menu();
-	if (pending & (unsigned)EngineAsyncTask::game_stopped) quit_game(MenuState::start);
-	else if (pending & (unsigned)EngineAsyncTask::multiplayer_started) start_multiplayer_game();
+	if (pending & (unsigned)EngineAsyncTask::game_stopped) {
+#ifdef BB_IOS
+		bb::diag::record(bb::diag::connection_stopped);
+#endif
+		quit_game(MenuState::start);
+	} else if (pending & (unsigned)EngineAsyncTask::multiplayer_started) start_multiplayer_game();
 	if (pending & (unsigned)EngineAsyncTask::set_username) username = pending_username;
 	if (pending & (unsigned)EngineAsyncTask::new_game_data) {
 		set_game_data();
 #ifdef BB_IOS
+		bb::diag::record(bb::diag::data_ready);
 		cfg.autostart = true;
 #endif
 		if (cfg.autostart) next_menu_state = MenuState::start;
@@ -1009,6 +1046,7 @@ void Engine::start_multiplayer_game() {
 
 	cam_reset();
 #ifdef BB_IOS
+	bb::diag::record(bb::diag::game_entered);
 	gv = GameView();
 	ui.bb_action(bb::clear);
 	bb::reset_game_controls();
@@ -1022,6 +1060,9 @@ void Engine::add_chat_text(const std::string &s) {
 
 void Engine::quit_game(MenuState next) {
 	if (bb_loading_save) {
+#ifdef BB_IOS
+		bb::diag::record(bb::diag::load_aborted);
+#endif
 		bb_loading_save = false;
 		bb_load_failed = true;
 	}

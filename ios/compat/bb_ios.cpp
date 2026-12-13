@@ -1,4 +1,5 @@
 #include "bb_ios.h"
+#include "bb_diagnostics.hpp"
 #include "../../engine/game/src/engine/font.hpp"
 
 #include <imgui.h>
@@ -122,6 +123,11 @@ void init() {
 #endif
 	mkdir(g_docs.c_str(), 0755);
 	mkdir((g_docs + "/Fonts").c_str(), 0755);
+#ifdef BB_IOS_WINDOW
+	diag::open(std::string(home ? home : ".") + "/Library", g_docs);
+#else
+	diag::open(g_docs, g_docs);
+#endif
 	chdir(g_docs.c_str());
 
 	std::string log = g_docs + "/log.txt";

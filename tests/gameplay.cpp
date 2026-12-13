@@ -4,11 +4,13 @@
 #include "../engine/game/src/world/techtree.hpp"
 #include "bb_ios.h"
 #include "bb_save_files.hpp"
+#include "bb_diagnostics.hpp"
 
 #define MINIZ_HEADER_FILE_ONLY
 #include <miniz.c>
 
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -692,6 +694,64 @@ public:
 				out.write(data.data(), data.size());
 				require(bool(out), "Prepare test file");
 			};
+			// Exercise the actual Continue reader. The bounded journal is separate
+			// from raw stdout, and survives a fresh launch after a failed read.
+			{
+				namespace diag = bb::diag;
+				const char *report = "DeChe-diagnostics.txt";
+				const std::string private_text = "PrivatePlayer private-chat 192.0.2.23 " + tmp;
+				write("log.txt", private_text);
+				write(".deche-history-v1", private_text);
+				write("private-slot.deche", private_text);
+				diag::open(tmp, tmp);
+				diag::begin(false, 12);
+				TestServer server;
+				World broken;
+				broken.s = &server;
+				broken.load_path = tmp + "/private-slot.deche";
+				bool failed = false;
+				try { broken.startup(nullptr); } catch (const std::runtime_error &) { failed = true; }
+				require(failed && !fs::exists(report), "A failed Continue does not auto-export");
+				diag::open(tmp, tmp);
+				diag::begin(false, 3);
+				World resumed;
+				resumed.s = &server;
+				resumed.load_path = (fixture_dir/"v92.deche").string();
+				resumed.startup(nullptr);
+				diag::record(diag::first_camera);
+				diag::record(diag::first_camera);
+				diag::begin(true, 0);
+				diag::record(diag::save_failed, 9);
+				require(diag::export_log(), "Export after a restart");
+				const auto log = contents(report);
+				size_t pos = 0;
+				for (auto token : {"platform=", "Z build=", "mode=offline slot=12 event=load_requested",
+				                   "event=read_start", "event=read_failed", "event=app_start",
+				                   "mode=offline slot=3 event=load_requested", "event=read_ok",
+				                   "event=first_hud", "event=first_camera", "mode=online slot=9 event=save_failed"}) {
+					pos = log.find(token, pos);
+					require(pos != std::string::npos, "Ordered offline/online milestones survive restart");
+					pos += std::strlen(token);
+				}
+				require(log.find("first_camera") == log.rfind("first_camera") && contents("log.txt") == private_text,
+				        "Deduplicate camera activity and do not touch stdout");
+				for (std::string hidden : {tmp, std::string("PrivatePlayer"), std::string("private-chat"),
+				                           std::string("192.0.2.23"), std::string(".deche"), std::string("DCH1"),
+				                           std::string("Neutral serializer fixture")})
+					require(log.find(hidden) == std::string::npos, "Only fixed fields are exported");
+				for (size_t i = 0; i < diag::capacity + 10; ++i) diag::record(diag::save_ok, 1);
+				require(contents(report) == log, "Export is a snapshot, not a live file");
+				diag::open(tmp, tmp);
+				require(diag::export_log(), "Export bounded recent history after restart");
+				const auto recent_log = contents(report);
+				require(std::count(recent_log.begin(), recent_log.end(), '\n') == diag::capacity + 1 &&
+				        recent_log.find("read_failed") == std::string::npos &&
+				        fs::file_size(".deche-history-v1") <= diag::capacity * 16,
+				        "Only the newest bounded records are retained");
+				diag::open(tmp, tmp + "/missing");
+				require(!diag::export_log() && contents(report) == recent_log, "Export failure is recoverable");
+				diag::open({}, {});
+			}
 			const auto old = contents(fixture_dir/"v80.deche"), recent = contents(fixture_dir/"v92.deche");
 			write("old.deche", old);
 			write("recent.DECHE", recent);

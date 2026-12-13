@@ -5,6 +5,7 @@
 #include "../engine.hpp"
 #ifdef BB_IOS
 #include "bb_ios.h"
+#include "bb_diagnostics.hpp"
 #include "mobile-choices.hpp"
 #include "../world/techtree.hpp"
 #endif
@@ -300,7 +301,10 @@ bool UICache::bb_action(int action) {
 			confirm_slot=slot;
 			return notify(tr("Chạm lại ô đã chọn để ghi đè"));
 		}
-		if (!host->save_game(file)) return notify(tr("Không lưu được trận đấu"));
+		bb::diag::record(bb::diag::save_start, slot);
+		const bool saved = host->save_game(file);
+		bb::diag::record(saved ? bb::diag::save_ok : bb::diag::save_failed, slot);
+		if (!saved) return notify(tr("Không lưu được trận đấu"));
 		confirm_slot=0;
 		mobile_panel=0;
 		return notify((tr("Đã lưu vào Ô #")+std::to_string(slot)).c_str(), true);

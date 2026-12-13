@@ -1,5 +1,8 @@
 #include "../localization.hpp"
 #include "../server.hpp"
+#ifdef BB_IOS
+#include "bb_diagnostics.hpp"
+#endif
 #include "pc_random_maps.hpp"
 #include "techtree.hpp"
 
@@ -989,6 +992,9 @@ void World::cam_move(WorldEvent &ev) {
 	EventCameraMove move(std::get<EventCameraMove>(ev.data));
 	auto view = views.find(move.ref);
 	if (view != views.end()) view->second = move.cam;
+#ifdef BB_IOS
+	bb::diag::record(view != views.end() ? bb::diag::first_camera : bb::diag::camera_missing);
+#endif
 }
 
 unsigned World::set_gamespeed(int v) {
@@ -2044,7 +2050,13 @@ void World::startup(UI_TaskInfo *info) {
 	ZoneScoped;
 	NetPkg pkg;
 
+#ifdef BB_IOS
+	if (!load_path.empty()) bb::diag::record(bb::diag::read_start);
+#endif
 	bool loaded = !load_path.empty() && load_game(load_path);
+#ifdef BB_IOS
+	if (!load_path.empty()) bb::diag::record(loaded ? bb::diag::read_ok : bb::diag::read_failed);
+#endif
 	if (!load_path.empty() && !loaded) {
 		pkg.set_chat_text(invalid_ref, match_mode == MatchMode::Online ? tr("Không đọc được trận online. Hãy chọn ô khác hoặc tạo phòng mới.") : tr("Không đọc được trận đã lưu."));
 		s->broadcast(pkg);
@@ -2128,6 +2140,9 @@ void World::startup(UI_TaskInfo *info) {
 	send_scores();
 	push_hud_sync();
 	push_fog_sync();
+#ifdef BB_IOS
+	bb::diag::record(bb::diag::first_hud);
+#endif
 
 	if (info) info->dispose();
 }

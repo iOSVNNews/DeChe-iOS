@@ -28,7 +28,7 @@ set(SOURCES
 	${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp
 	${IMGUI}/imgui_widgets.cpp ${IMGUI}/imgui_demo.cpp
 	${IMGUI}/backends/imgui_impl_sdl2.cpp ${IMGUI}/backends/imgui_impl_opengl3.cpp
-	${COMPAT}/bb_save_files.cpp
+	${COMPAT}/bb_save_files.cpp ${COMPAT}/bb_diagnostics.cpp
 	${COMPAT}/bb_epoll.cpp ${COMPAT}/bb_ios.cpp ${COMPAT}/bb_data.cpp ${COMPAT}/bb_smoke.cpp
 )
 if(BB_GAMEPLAY_TESTS)
@@ -38,6 +38,10 @@ if(BB_GAMEPLAY_TESTS)
 endif()
 
 set(DEFINES BB_IOS BB_GLES BB_POLL_EPOLL IMGUI_IMPL_OPENGL_ES3)
+if(BB_BUILD_NUMBER MATCHES "^[1-9][0-9]*$")
+	set_source_files_properties(${COMPAT}/bb_diagnostics.cpp PROPERTIES
+		COMPILE_DEFINITIONS "BB_DIAG_BUILD=${BB_BUILD_NUMBER}")
+endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	enable_language(OBJCXX)

@@ -33,6 +33,8 @@ Nếu đang dùng bản cũ, **sao lưu file trận trước khi cập nhật**.
 
 ## Nếu gặp lỗi
 
+Để bắt lỗi, hãy thử lại thao tác gặp sự cố. Nếu game thoát, mở lại rồi chọn **Cài đặt → Giới thiệu → Xuất log**. Mở **Tệp → Trên iPhone/iPad → Đế Chế Rebuild → DeChe-diagnostics.txt**. Mỗi lần xuất sẽ thay bản báo cáo trước. Game giữ tối đa 128 mốc gần nhất, kể cả trước khi mở lại, với giờ UTC, nền tảng, bản dựng, chế độ, số ô và mã sự kiện. Không ghi tên, chat, địa chỉ hay nội dung trận vào báo cáo. Không có dữ liệu nào được tự gửi. Chỉ đính kèm tệp này nếu bạn muốn, không dùng `log.txt` thô.
+
 Mở một [GitHub issue](https://github.com/iOSVNNews/DeChe-iOS/issues) và ghi phiên bản game, đời máy, bản iOS, các bước làm lỗi xuất hiện và bạn đang chơi offline hay online. Với lỗi lưu/tải, ghi thêm bản đồ, số người và bản lưu được tạo từ phiên bản nào. Ảnh hoặc video ngắn rất hữu ích.
 
 Game đã có 64 địa hình từ bản PC, nhưng điều kiện thắng của một số màn chiến dịch và các luật công nghệ chưa giống bản gốc hoàn toàn.
