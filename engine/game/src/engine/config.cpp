@@ -65,12 +65,20 @@ ipStatus Config::load(const std::string &path) {
 	if (ini.try_clamp("match", "map_mode", choice, 0, 2) == ipStatus::ok) map_mode = (int)choice;
 	if (ini.try_clamp("match", "random_map", choice, 0, 9) == ipStatus::ok) random_map = (int)choice;
 	if (ini.try_clamp("match", "random_size", choice, 0, 3) == ipStatus::ok) random_size = (int)choice;
-	if (ini.try_clamp("match", "team_mode", choice, 0, 2) == ipStatus::ok) team_mode = (int)choice;
+	if (ini.try_clamp("match", "team_mode", choice, 0, 5) == ipStatus::ok) team_mode = (int)choice;
+	if (ini.try_clamp("match", "color", choice, 0, 8) == ipStatus::ok) player_color = (int)choice;
+	for (int i = 0; i < 8; ++i) {
+		char key[8];
+		snprintf(key, sizeof key, "team%d", i);
+		if (ini.try_clamp("match", key, choice, 1, 8) == ipStatus::ok) custom_teams[i] = (int)choice;
+	}
 	if (ini.try_clamp("match", "opponents", choice, 1, 7) == ipStatus::ok) opponents = (int)choice;
 	if (ini.try_clamp("match", "difficulty", choice, 0, 2) == ipStatus::ok) difficulty = (int)choice;
 	if (ini.try_clamp("match", "civ", choice, 0, 15) == ipStatus::ok) civilization = (int)choice;
 	rich_start = ini.get_or_default("match", "rich_start", false);
 	reveal_map = ini.get_or_default("match", "reveal_map", false);
+	fog_of_war = ini.get_or_default("match", "fog_of_war", true);
+	full_light = ini.get_or_default("match", "full_light", false);
 	death_match = ini.get_or_default("match", "death_match", false);
 
 
@@ -110,9 +118,17 @@ void Config::save(const std::string &path) {
 	ini.add_cache("match", "random_map", (double)random_map);
 	ini.add_cache("match", "random_size", (double)random_size);
 	ini.add_cache("match", "team_mode", (double)team_mode);
+	ini.add_cache("match", "color", (double)player_color);
+	for (int i = 0; i < 8; ++i) {
+		char key[8];
+		snprintf(key, sizeof key, "team%d", i);
+		ini.add_cache("match", key, (double)custom_teams[i]);
+	}
 	ini.add_cache("match", "opponents", (double)opponents);
 	ini.add_cache("match", "rich_start", rich_start);
 	ini.add_cache("match", "reveal_map", reveal_map);
+	ini.add_cache("match", "fog_of_war", fog_of_war);
+	ini.add_cache("match", "full_light", full_light);
 	ini.add_cache("match", "death_match", death_match);
 	ini.add_cache("match", "difficulty", (double)difficulty);
 

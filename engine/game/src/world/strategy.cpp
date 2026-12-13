@@ -144,6 +144,45 @@ void World::update_objectives() {
 	} else {
 		objective_team = objective_ticks = 0;
 	}
+	if (map_mode == 2 && campaign_loaded && players.size() > first_player_idx) {
+		std::string brief = campaign_briefing;
+		if (map_index < pc_map_count) {
+			brief += " ";
+			brief += pc_maps[map_index].title;
+		}
+		for (char &ch : brief) if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
+		unsigned p1_workers = 0, obj_total = 0, obj_p1 = 0;
+		bool p1_wonder = false;
+		for (const auto &kv : entities) {
+			const Entity &e = kv.second;
+			if (!e.is_alive()) continue;
+			if (e.playerid == first_player_idx && is_worker(e.type)) ++p1_workers;
+			if (e.playerid == first_player_idx && e.type == EntityType::wonder && !e.is_constructing()) p1_wonder = true;
+			if (is_objective(e.type)) {
+				++obj_total;
+				if (e.playerid == first_player_idx) ++obj_p1;
+			}
+		}
+		unsigned p1_team = players[first_player_idx].init.team ? players[first_player_idx].init.team : first_player_idx;
+		auto win_if = [&](bool cond) { if (cond) stop(p1_team); };
+		if (brief.find("7 villagers") != std::string::npos || brief.find("hunting") != std::string::npos) {
+			win_if(p1_workers >= 7);
+		} else if (brief.find("500 food") != std::string::npos || brief.find("foraging") != std::string::npos) {
+			win_if(players[first_player_idx].res.food >= 500);
+		} else if (brief.find("tool age") != std::string::npos || brief.find("dawn of a new age") != std::string::npos ||
+		           brief.find("homelands") != std::string::npos) {
+			win_if(players[first_player_idx].development.age >= 2);
+		} else if (brief.find("bronze age") != std::string::npos) {
+			win_if(players[first_player_idx].development.age >= 3);
+		} else if (brief.find("iron age") != std::string::npos) {
+			win_if(players[first_player_idx].development.age >= 4);
+		} else if (brief.find("wonder") != std::string::npos) {
+			win_if(p1_wonder);
+		} else if (brief.find("discoveries") != std::string::npos || brief.find("artifact") != std::string::npos ||
+		           brief.find("ruins") != std::string::npos) {
+			win_if(obj_total > 0 && obj_p1 == obj_total);
+		}
+	}
 }
 
 void World::tick_strategy() {
@@ -213,6 +252,7 @@ void World::tick_strategy() {
 				}
 			} else ++dev.age;
 			dev.equipping = false;
+			push_hud_sync();
 		}
 		bool cpu = player.type == PlayerType::cpu;
 		if (cpu && center && !workers.empty()) {
@@ -378,7 +418,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 	std::string code = trim_lower(raw);
 	if (code.empty()) return "Hãy nhập hoặc chọn mã cheat";
 	Player &player = players[pid];
-	auto spawn_cheat_unit = [&](EntityType ut) -> bool {
+	auto spawn_cheat_unit = [&](EntityType ut) -> Entity* {
 		float cx = this->t.w * 0.5f, cy = this->t.h * 0.5f;
 		for (const auto &kv : entities) {
 			const Entity &e = kv.second;
@@ -388,19 +428,30 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 			}
 		}
 		WorldView view(*this);
+		bool want_boat = is_boat(ut);
 		for (int r = 2; r <= 10; ++r) {
 			for (int dy = -r; dy <= r; ++dy) {
 				for (int dx = -r; dx <= r; ++dx) {
 					if (std::abs(dx) != r && std::abs(dy) != r) continue;
 					int tx = int(std::round(cx)) + dx, ty = int(std::round(cy)) + dy;
-					if (view.walkable(tx, ty, is_boat(ut), pid)) {
+					if (view.walkable(tx, ty, want_boat, pid)) {
 						spawn_unit(ut, pid, float(tx), float(ty));
-						return true;
+						return entities.empty() ? nullptr : view.try_get_alive(float(tx), float(ty), ut);
 					}
 				}
 			}
 		}
-		return false;
+		if (want_boat) {
+			for (int ty = 2; ty < int(this->t.h) - 2; ++ty) {
+				for (int tx = 2; tx < int(this->t.w) - 2; ++tx) {
+					if (view.walkable(tx, ty, true, pid)) {
+						spawn_unit(ut, pid, float(tx), float(ty));
+						return view.try_get_alive(float(tx), float(ty), ut);
+					}
+				}
+			}
+		}
+		return nullptr;
 	};
 	if (code == "pepperoni pizza") {
 		player.res += Resources(0, 1000, 0, 0);
@@ -452,11 +503,12 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 			Entity &e = kv.second;
 			if (e.playerid == pid && e.is_alive() && e.type == EntityType::priest) {
 				e.stats.maxhp = e.stats.hp = 600;
+				e.bonus_speed = std::max(e.bonus_speed, 1.6f);
 				dirty_entities.emplace(e.ref);
 				++count;
 			}
 		}
-		return count ? "Cheat OK: Phù thủy +600 Máu!" : "Chưa có Phù thủy để tăng lực";
+		return count ? "Cheat OK: Phù thủy 600HP + chạy siêu nhanh!" : "Chưa có Phù thủy để tăng lực";
 	}
 	if (code == "dark rain") {
 		unsigned count = 0;
@@ -484,12 +536,16 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 					dirty_entities.emplace(e.ref);
 				}
 			}
+			push_hud_sync();
 			return "Cheat OK: Đời IV + mở toàn bộ công nghệ thần!";
 		}
+		push_hud_sync();
 		return "Cheat OK: Đã lên Đời IV!";
 	}
 	if (code == "bigdaddy" || code == "big daddy")
 		return spawn_cheat_unit(EntityType::bigdaddy) ? "Cheat OK: Đã gọi Big Daddy!" : "Không đủ chỗ trống gần nhà";
+	if (code == "big momma" || code == "bigmomma")
+		return spawn_cheat_unit(EntityType::big_momma) ? "Cheat OK: Đã gọi Big Momma!" : "Không đủ chỗ trống gần nhà";
 	if (code == "photon man")
 		return spawn_cheat_unit(EntityType::photon_man) ? "Cheat OK: Đã gọi Photon Man!" : "Không đủ chỗ trống gần nhà";
 	if (code == "e=mc2 trooper" || code == "emc2")
@@ -498,6 +554,174 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 		return spawn_cheat_unit(EntityType::pow) ? "Cheat OK: Đã gọi Baby POW!" : "Không đủ chỗ trống gần nhà";
 	if (code == "medusa")
 		return spawn_cheat_unit(EntityType::medusa) ? "Cheat OK: Đã gọi Medusa!" : "Không đủ chỗ trống gần nhà";
+	if (code == "stormbilly")
+		return spawn_cheat_unit(EntityType::stormbilly) ? "Cheat OK: Đã gọi Robot Stormbilly!" : "Không đủ chỗ trống gần nhà";
+	if (code == "convert this!" || code == "convert this") {
+		if (Entity *pr = spawn_cheat_unit(EntityType::priest)) {
+			pr->stats.maxhp = pr->stats.hp = 200;
+			pr->bonus_speed = 0.8f;
+			pr->bonus_range = 4;
+			dirty_entities.emplace(pr->ref);
+			return "Cheat OK: Đã gọi Saint Francis (Phù thủy sét)!";
+		}
+		return "Không đủ chỗ trống gần nhà";
+	}
+	if (code == "king arthur") {
+		unsigned n = 0;
+		for (auto &kv : entities) {
+			Entity &e = kv.second;
+			if (e.is_alive() && e.type == EntityType::bird1 && n < 4) {
+				players[e.playerid].lost_entity(e.ref, false);
+				e.playerid = pid;
+				e.type = EntityType::horse_archer;
+				e.civ_tag = player.init.civilization();
+				e.stats.maxhp = e.stats.hp = 400;
+				e.stats.attack = e.stats.attack_bld = 45;
+				e.bonus_speed = 1.4f;
+				players[pid].new_entity(e);
+				dirty_entities.emplace(e.ref);
+				++n;
+			}
+		}
+		if (!n) {
+			for (int k = 0; k < 2; ++k) {
+				if (Entity *u = spawn_cheat_unit(EntityType::horse_archer)) {
+					u->stats.maxhp = u->stats.hp = 400;
+					u->stats.attack = u->stats.attack_bld = 45;
+					u->bonus_speed = 1.4f;
+					dirty_entities.emplace(u->ref);
+					++n;
+				}
+			}
+		}
+		return n ? "Cheat OK: King Arthur (Kỵ sĩ Rồng)!" : "Không gọi được King Arthur";
+	}
+	if (code == "flying dutchman" || code == "flyingdutchman") {
+		unsigned n = 0;
+		for (auto &kv : entities) {
+			Entity &e = kv.second;
+			if (e.playerid == pid && e.is_alive() && (e.type == EntityType::warship || e.type == EntityType::fire_galley)) {
+				e.stats.maxhp += 500;
+				e.stats.hp = e.stats.maxhp;
+				e.stats.attack += 80;
+				e.stats.attack_bld += 80;
+				e.bonus_speed = std::max(e.bonus_speed, 1.5f);
+				dirty_entities.emplace(e.ref);
+				++n;
+			}
+		}
+		if (!n) {
+			if (Entity *s = spawn_cheat_unit(EntityType::warship)) {
+				s->stats.maxhp += 500;
+				s->stats.hp = s->stats.maxhp;
+				s->stats.attack += 80;
+				s->stats.attack_bld += 80;
+				s->bonus_speed = 1.5f;
+				dirty_entities.emplace(s->ref);
+				++n;
+			}
+		}
+		return n ? "Cheat OK: Chiến thuyền ma Flying Dutchman!" : "Chưa có vùng nước cho Flying Dutchman";
+	}
+	if (code == "icbm") {
+		unsigned n = 0;
+		for (auto &kv : entities) {
+			Entity &e = kv.second;
+			if (e.playerid == pid && e.is_alive() && e.type == EntityType::ballista) {
+				e.bonus_range = 100;
+				e.stats.attack += 50;
+				dirty_entities.emplace(e.ref);
+				++n;
+			}
+		}
+		return n ? "Cheat OK: Pháo bẹt ICBM tầm bắn +100!" : "Chưa có Pháo bẹt (Ballista) để nâng ICBM";
+	}
+	if (code == "jack be nimble" || code == "big bertha") {
+		unsigned n = 0;
+		for (auto &kv : entities) {
+			Entity &e = kv.second;
+			if (e.playerid == pid && e.is_alive() && e.type == EntityType::catapult) {
+				e.stats.maxhp += 200;
+				e.stats.hp = e.stats.maxhp;
+				e.stats.attack += 150;
+				e.stats.attack_bld += 150;
+				dirty_entities.emplace(e.ref);
+				++n;
+			}
+		}
+		return n ? "Cheat OK: Siêu Cẩu Đá +150 sát thương!" : "Chưa có Cẩu đá để cường hóa";
+	}
+	if (code == "upsidflintmobile") {
+		unsigned n = 0;
+		for (auto &kv : entities) {
+			Entity &e = kv.second;
+			if (e.playerid == pid && e.is_alive() && (e.type == EntityType::chariot || e.type == EntityType::chariot_archer)) {
+				e.bonus_speed = std::max(e.bonus_speed, 2.0f);
+				dirty_entities.emplace(e.ref);
+				++n;
+			}
+		}
+		return n ? "Cheat OK: Ngựa R / Cung R chạy siêu tốc!" : "Chưa có Ngựa R / Cung R";
+	}
+	if (code == "black rider") {
+		unsigned n = 0;
+		for (auto &kv : entities) {
+			Entity &e = kv.second;
+			if (e.playerid == pid && e.is_alive() && e.type == EntityType::horse_archer) {
+				e.stats.maxhp += 200;
+				e.stats.hp = e.stats.maxhp;
+				e.stats.attack += 30;
+				dirty_entities.emplace(e.ref);
+				++n;
+			}
+		}
+		return n ? "Cheat OK: Kỵ xạ thủ Black Rider!" : "Chưa có Cung ngựa (Horse Archer)";
+	}
+	if (code == "grantlinkspence") {
+		unsigned n = 0;
+		for (auto &kv : entities) {
+			Entity &e = kv.second;
+			if (e.is_alive() && is_live_animal(e.type)) {
+				e.stats.maxhp += 200;
+				e.stats.hp = e.stats.maxhp;
+				e.stats.attack += 150;
+				dirty_entities.emplace(e.ref);
+				++n;
+			}
+		}
+		return n ? "Cheat OK: Quái thú Grantlinkspence!" : "Không tìm thấy thú hoang";
+	}
+	if (code == "gaia") {
+		unsigned n = 0;
+		for (auto &kv : entities) {
+			Entity &e = kv.second;
+			if (e.is_alive() && is_live_animal(e.type) && e.playerid == Player::gaia) {
+				players[e.playerid].lost_entity(e.ref, false);
+				e.playerid = pid;
+				players[pid].new_entity(e);
+				dirty_entities.emplace(e.ref);
+				++n;
+			}
+		}
+		return n ? "Cheat OK: Thu phục toàn bộ thú hoang!" : "Không còn thú hoang Gaia";
+	}
+	if (code.rfind("kill", 0) == 0 && code.size() >= 5) {
+		char last = code.back();
+		if (last >= '1' && last <= '8') {
+			unsigned target_pid = unsigned(last - '0');
+			if (target_pid < players.size() && target_pid != pid) {
+				for (auto &kv : entities) {
+					Entity &e = kv.second;
+					if (e.is_alive() && e.playerid == target_pid) {
+						e.die();
+						died_entities.emplace(e.ref);
+						dirty_entities.emplace(e.ref);
+					}
+				}
+				return std::string("Cheat OK: Tiêu diệt Người chơi #") + last;
+			}
+		}
+	}
 	if (code == "diediedie") {
 		unsigned my_team = player.init.team;
 		for (auto &kv : entities) {

@@ -86,8 +86,41 @@ const char *kReadme =
 } // namespace
 
 const std::string &documents() { return g_docs; }
-std::string save_game_path() { return (g_docs.empty() ? "." : g_docs) + "/savegame.deche"; }
-bool has_save_game() { return is_file(save_game_path()); }
+std::string save_game_path(int slot, bool for_read) {
+	std::string dir = g_docs.empty() ? "." : g_docs;
+	if (for_read && slot <= 0) {
+		for (int s = 1; s <= max_save_slots; ++s) {
+			std::string p = dir + "/savegame_" + std::to_string(s) + ".deche";
+			if (is_file(p)) return p;
+		}
+		std::string legacy = dir + "/savegame.deche";
+		if (is_file(legacy)) return legacy;
+		return dir + "/savegame_1.deche";
+	}
+	int s = (slot >= 1 && slot <= max_save_slots) ? slot : 1;
+	std::string p = dir + "/savegame_" + std::to_string(s) + ".deche";
+	if (for_read && s == 1 && !is_file(p)) {
+		std::string legacy = dir + "/savegame.deche";
+		if (is_file(legacy)) return legacy;
+	}
+	return p;
+}
+bool has_save_game(int slot) {
+	if (slot <= 0) {
+		for (int s = 1; s <= max_save_slots; ++s)
+			if (is_file(save_game_path(s, true))) return true;
+		std::string dir = g_docs.empty() ? "." : g_docs;
+		return is_file(dir + "/savegame.deche");
+	}
+	return is_file(save_game_path(slot, true));
+}
+bool delete_save_game(int slot) {
+	if (slot < 1 || slot > max_save_slots) return false;
+	std::string dir = g_docs.empty() ? "." : g_docs;
+	bool ok = std::remove((dir + "/savegame_" + std::to_string(slot) + ".deche").c_str()) == 0;
+	if (slot == 1) ok |= std::remove((dir + "/savegame.deche").c_str()) == 0;
+	return ok;
+}
 
 void init() {
 	const char *home = getenv("HOME");

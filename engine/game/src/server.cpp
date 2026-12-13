@@ -78,6 +78,10 @@ bool Server::incoming(ServerSocket &s, const Peer &p) {
 		send(p, pkg);
 		pkg.set_player_team(i, uint16_t(ps.team));
 		send(p, pkg);
+		if (ps.color) {
+			pkg.set_player_color(i, uint16_t(ps.color));
+			send(p, pkg);
+		}
 	}
 	for (auto kv : w.scn.owners) {
 		pkg.set_claim_player(kv.first, kv.second);

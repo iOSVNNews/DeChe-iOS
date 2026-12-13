@@ -268,6 +268,8 @@ void Engine::verify_game_data(const std::string &path) {
 void Engine::bb_quick_game() {
 	if (bb_quick_stage)
 		return;
+	sp_player_ui_count = cfg.opponents + 1;
+	sp_player_count = sp_player_ui_count + 1;
 	bb_loading_save = false;
 	if (username.find_first_not_of(" \t") == std::string::npos)
 		username = "Player";
@@ -277,9 +279,17 @@ void Engine::bb_quick_game() {
 	bb_quick_frames = 0;
 }
 
-void Engine::bb_load_game() {
-	if (bb_quick_stage || !bb::has_save_game())
+void Engine::bb_load_game(int slot) {
+	if (bb_quick_stage || !bb::has_save_game(slot))
 		return;
+	if (slot >= 1 && slot <= bb::max_save_slots) {
+		bb_save_slot = slot;
+	} else {
+		bb_save_slot = 1;
+		for (int s = 1; s <= bb::max_save_slots; ++s) {
+			if (bb::has_save_game(s)) { bb_save_slot = s; break; }
+		}
+	}
 	bb_loading_save = true;
 	if (username.find_first_not_of(" \t") == std::string::npos)
 		username = "Player";
@@ -316,15 +326,32 @@ void Engine::bb_quick_tick() {
 		ScenarioSettings match;
 		match.width = match.height = cfg.map_tiles();
 		match.seed = SDL_GetTicks() | 1u;
+		match.fixed_start = false;
 		match.explored = cfg.reveal_map;
+		match.fog_of_war = cfg.fog_of_war;
+		match.full_light = cfg.full_light;
 		if (cfg.death_match) match.res = Resources(20000, 20000, 10000, 5000);
 		else if (cfg.rich_start) match.res = Resources(800, 800, 300, 300);
 		c->send_scn_vars(match);
+		unsigned p1_color = (cfg.player_color >= 1 && cfg.player_color <= 8) ? unsigned(cfg.player_color) : 1u;
+		unsigned next_color = 1u;
 		for (unsigned i=1; i<n; ++i) {
 			if (!old_lang.civ_names.empty())
 				c->send_set_player_civ(i,(cfg.civilization+i-1)%old_lang.civ_names.size());
-			unsigned team = cfg.team_mode == 1 ? (1u + ((i - 1u) & 1u)) :
-				cfg.team_mode == 2 ? (1u + ((i + (match.seed & 1u)) % std::min(3u, std::max(2u, n - 1u)))) : i;
+			unsigned col = (i == 1) ? p1_color : next_color;
+			if (i > 1) {
+				if (col == p1_color) col = ++next_color > 8 ? 1u : next_color;
+				++next_color;
+				if (next_color == p1_color) ++next_color;
+				if (next_color > 8) next_color = 1;
+			}
+			c->send_set_player_color(i, col);
+			unsigned team = i;
+			if (cfg.team_mode == 1) team = 1u + ((i - 1u) & 1u);
+			else if (cfg.team_mode == 2) team = 1u + ((i - 1u) % 3u);
+			else if (cfg.team_mode == 3) team = 1u + ((i - 1u) % 4u);
+			else if (cfg.team_mode == 4) team = 1u + ((i + (match.seed & 1u)) % std::min(3u, std::max(2u, n - 1u)));
+			else if (cfg.team_mode == 5) team = unsigned(std::clamp(cfg.custom_teams[(i - 1u) % 8u], 1, 8));
 			c->send_set_player_team(i, team);
 		}
 		c->claim_player(1);
@@ -655,7 +682,7 @@ void Engine::start_server(uint16_t port) {
 #ifdef BB_IOS
 				host->configure_match(game_dir, cfg.difficulty, cfg.map_size, cfg.pace,
 					(unsigned)cfg.map_mode, (unsigned)cfg.random_map,
-					bb_loading_save ? bb::save_game_path() : "");
+					bb_loading_save ? bb::save_game_path(bb_save_slot, true) : "");
 #endif
 			}
 

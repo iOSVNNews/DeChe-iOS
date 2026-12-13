@@ -116,7 +116,7 @@ void UICache::show_terrain() {
 }
 
 uint8_t UICache::fog_at(int x, int y) const {
-	if (e->cv.scn.explored || ui_fog.empty()) return 2;
+	if (e->cv.scn.full_light || (e->cv.scn.explored && !e->cv.scn.fog_of_war) || ui_fog.empty()) return 2;
 	if (x < 0 || y < 0 || x >= int(e->gv.t.w) || y >= int(e->gv.t.h)) return 0;
 	size_t idx = size_t(y) * e->gv.t.w + size_t(x);
 	return idx < ui_fog.size() ? ui_fog[idx] : 2;

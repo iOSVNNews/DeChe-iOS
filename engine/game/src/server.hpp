@@ -85,7 +85,11 @@ public:
 	Entity *find_trade_partner(const Entity &ship, IdPoolRef avoid = invalid_ref);
 };
 
-/** Units waiting to be trained at one building. */
+struct SaveSlotSummary final {
+	bool exists = false;
+	unsigned map_mode = 0, map_index = 0, random_map = 0, width = 0, height = 0, player_count = 0;
+	int civ = 0;
+};
 struct TrainQueue final {
 	std::deque<EntityType> units;
 	unsigned ticks = 0;
@@ -119,6 +123,7 @@ class World final {
 	uint32_t nofog_mask = 0;
 	Terrain::CampaignData campaign_data;
 	bool campaign_loaded = false;
+	bool campaign_has_enemies = false;
 	std::string game_root, load_path, campaign_briefing;
 	unsigned ai_level = 1, map_index = 0, map_mode = 0, random_map = 3;
 	void separate_units();
@@ -144,6 +149,7 @@ public:
 	std::string apply_cheat(unsigned pid, const std::string &raw);
 	bool save_game(const std::string &path);
 	bool load_game(const std::string &path);
+	static SaveSlotSummary peek_save(const std::string &path);
 	void update_fog();
 
 	void load_scn(const ScenarioSettings &scn);
@@ -158,7 +164,10 @@ public:
 		events_in.emplace_back(src, type, data...);
 	}
 
-	int non_gaia_players() const noexcept { return this->players.size() - first_player_idx; }
+	int non_gaia_players() const noexcept {
+		size_t count = !players.empty() ? players.size() : scn.players.size();
+		return count > first_player_idx ? int(count - first_player_idx) : 0;
+	}
 
 	void create_terrain();
 	void create_players();
@@ -283,6 +292,7 @@ public:
 		bool alive;
 		std::string name, civ;
 		uint32_t kills, losses, razings, economy, religion, tech;
+		unsigned color = 0;
 	};
 	struct CountdownStatus {
 		unsigned wonder_team = 0, wonder_sec = 0, objective_team = 0, objective_sec = 0;
@@ -330,7 +340,7 @@ public:
 			auto sc = p.get_score();
 			out.push_back({i, p.init.team, sc.score, p.alive, p.init.name, p.init.civilization(),
 				sc.kills, sc.losses, sc.razings, uint32_t(std::max<int64_t>(0, sc.economy_score)),
-				sc.religion_score, sc.technology_score});
+				sc.religion_score, sc.technology_score, p.init.color});
 		}
 		return out;
 	}
@@ -373,7 +383,9 @@ public:
 	bool save_game(const std::string &path) { return w.save_game(path); }
 	void fog_snapshot(unsigned player, std::vector<uint8_t> &out) {
 		std::lock_guard<std::mutex> guard(w.m);
-		if (w.scn.explored || player >= w.player_fog.size()) { out.clear(); return; }
+		bool fully_lit = w.scn.full_light || (w.scn.explored && !w.scn.fog_of_war) ||
+			(player < 32 && (w.nofog_mask & (1u << player)));
+		if (fully_lit || player >= w.player_fog.size()) { out.clear(); return; }
 		out = w.player_fog[player];
 	}
 	double match_speed() const { return w.logic_gamespeed.load() * World::gamespeed_step; }
@@ -385,10 +397,17 @@ public:
 	IdPoolRef hunt_site(float x, float y) {
 		std::lock_guard<std::mutex> guard(w.m);
 		WorldView view(w);
-		for (auto t : {EntityType::dead_gazelle, EntityType::dead_elephant, EntityType::gazelle, EntityType::elephant}) {
-			if (auto *site = view.try_get_alive(x, y, t)) return site->ref;
+		Entity *best = nullptr;
+		float best_score = 1e9f;
+		for (auto t : {EntityType::dead_gazelle, EntityType::dead_elephant, EntityType::dead_lion, EntityType::dead_crocodile,
+		               EntityType::gazelle, EntityType::elephant, EntityType::lion, EntityType::crocodile}) {
+			if (auto *site = view.try_get_alive(x, y, t)) {
+				float dist = std::hypot(site->x - x, site->y - y);
+				float score = dist - (is_carcass(t) ? 2.5f : 0.f);
+				if (score < best_score) { best_score = score; best = site; }
+			}
 		}
-		return invalid_ref;
+		return best ? best->ref : invalid_ref;
 	}
 	unsigned cargo_count(IdPoolRef ref) {
 		std::lock_guard<std::mutex> guard(w.m);
@@ -511,6 +530,7 @@ public:
 	virtual void send_set_player_name(unsigned idx, const std::string&) =0;
 	virtual void send_set_player_civ(unsigned idx, unsigned civ) =0;
 	virtual void send_set_player_team(unsigned idx, unsigned team) =0;
+	virtual void send_set_player_color(unsigned idx, unsigned color) {}
 
 	virtual void send_scn_vars(const ScenarioSettings &scn) =0;
 	virtual void send_username(const std::string&) =0;
@@ -550,6 +570,7 @@ public:
 	void send_set_player_name(unsigned idx, const std::string&) override;
 	void send_set_player_civ(unsigned idx, unsigned civ) override;
 	void send_set_player_team(unsigned idx, unsigned team) override;
+	void send_set_player_color(unsigned idx, unsigned color) override;
 
 	void send_scn_vars(const ScenarioSettings &scn) override;
 	void send_username(const std::string&) override;
@@ -633,6 +654,7 @@ public:
 	void send_set_player_name(unsigned idx, const std::string&) override;
 	void send_set_player_civ(unsigned idx, unsigned civ) override;
 	void send_set_player_team(unsigned idx, unsigned team) override;
+	void send_set_player_color(unsigned idx, unsigned color) override;
 
 	void send_scn_vars(const ScenarioSettings &scn) override;
 	void send_username(const std::string&) override;

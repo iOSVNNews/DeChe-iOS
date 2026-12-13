@@ -72,7 +72,7 @@ bool World::save_game(const std::string &path) {
 	if (!out) return false;
 
 	const char magic[4] = {'D', 'C', 'H', '1'};
-	const uint32_t version = 3;
+	const uint32_t version = 4;
 	out.write(magic, 4);
 	write_pod(out, version);
 
@@ -105,6 +105,9 @@ bool World::save_game(const std::string &path) {
 	write_pod(out, scn.cheating);
 	write_pod(out, scn.square);
 	write_pod(out, scn.wrap);
+	write_pod(out, scn.fog_of_war);
+	write_pod(out, scn.full_light);
+	write_pod(out, campaign_has_enemies);
 	uint32_t scn_pcount = (uint32_t)scn.players.size();
 	write_pod(out, scn_pcount);
 	for (const auto &ps : scn.players) write_ps(out, ps);
@@ -197,6 +200,8 @@ bool World::save_game(const std::string &path) {
 		write_pod(out, e.stats.maxhp);
 		write_pod(out, e.stats.attack);
 		write_pod(out, e.stats.attack_bld);
+		write_pod(out, e.bonus_range);
+		write_pod(out, e.bonus_speed);
 	}
 
 	uint32_t qcount = (uint32_t)train_queues.size();
@@ -220,6 +225,49 @@ bool World::save_game(const std::string &path) {
 	return std::rename(tmp.c_str(), path.c_str()) == 0;
 }
 
+SaveSlotSummary World::peek_save(const std::string &path) {
+	SaveSlotSummary out;
+	std::ifstream in(path, std::ios::binary);
+	if (!in) return out;
+	char magic[4]{};
+	uint32_t version = 0, ai = 0, spd = 0;
+	uint64_t st = 0;
+	bool go = false;
+	uint32_t wt = 0, ws = 0, ot = 0, os = 0;
+	std::string brief;
+	unsigned width = 0, height = 0, pop = 0, seed = 0, vil = 0;
+	int age = 1;
+	uint8_t tt = 0;
+	Resources res;
+	bool fs = false, exp = false, all_t = false, cht = false, sq = false, wr = false, fow = true, fl = false, che = false;
+	uint32_t scn_pcount = 0;
+	if (!in.read(magic, 4) || std::memcmp(magic, "DCH1", 4) != 0) return out;
+	if (!read_pod(in, version) || (version != 3 && version != 4)) return out;
+	if (!read_pod(in, out.map_index) || !read_pod(in, out.map_mode) || !read_pod(in, out.random_map) ||
+	    !read_pod(in, ai) || !read_pod(in, spd) || !read_pod(in, st) || !read_pod(in, go) ||
+	    !read_pod(in, wt) || !read_pod(in, ws) || !read_pod(in, ot) || !read_pod(in, os) || !read_str(in, brief))
+		return out;
+	if (!read_pod(in, width) || !read_pod(in, height) || !read_pod(in, pop) ||
+	    !read_pod(in, age) || !read_pod(in, seed) || !read_pod(in, vil) ||
+	    !read_pod(in, tt) || !read_res(in, res) || !read_pod(in, fs) ||
+	    !read_pod(in, exp) || !read_pod(in, all_t) || !read_pod(in, cht) ||
+	    !read_pod(in, sq) || !read_pod(in, wr))
+		return out;
+	if (version >= 4 && (!read_pod(in, fow) || !read_pod(in, fl) || !read_pod(in, che)))
+		return out;
+	if (!read_pod(in, scn_pcount) || scn_pcount > MAX_PLAYERS) return out;
+	out.width = width;
+	out.height = height;
+	out.player_count = scn_pcount > 1 ? scn_pcount - 1 : 0;
+	for (unsigned i = 0; i < scn_pcount; ++i) {
+		PlayerSetting ps;
+		if (!read_ps(in, ps)) return out;
+		if (i == 1) out.civ = ps.civ;
+	}
+	out.exists = true;
+	return out;
+}
+
 bool World::load_game(const std::string &path) {
 	std::ifstream in(path, std::ios::binary);
 	if (!in) return false;
@@ -227,7 +275,7 @@ bool World::load_game(const std::string &path) {
 	char magic[4]{};
 	uint32_t version = 0;
 	if (!in.read(magic, 4) || std::memcmp(magic, "DCH1", 4) != 0) return false;
-	if (!read_pod(in, version) || version != 3) return false;
+	if (!read_pod(in, version) || (version != 3 && version != 4)) return false;
 
 	uint32_t speed = 4;
 	if (!read_pod(in, map_index) || !read_pod(in, map_mode) || !read_pod(in, random_map) ||
@@ -244,7 +292,16 @@ bool World::load_game(const std::string &path) {
 	    !read_pod(in, scn.age) || !read_pod(in, scn.seed) || !read_pod(in, scn.villagers) ||
 	    !read_pod(in, tt) || !read_res(in, scn.res) || !read_pod(in, scn.fixed_start) ||
 	    !read_pod(in, scn.explored) || !read_pod(in, scn.all_technologies) || !read_pod(in, scn.cheating) ||
-	    !read_pod(in, scn.square) || !read_pod(in, scn.wrap) || !read_pod(in, scn_pcount) || scn_pcount > MAX_PLAYERS)
+	    !read_pod(in, scn.square) || !read_pod(in, scn.wrap))
+		return false;
+	scn.fog_of_war = true;
+	scn.full_light = false;
+	campaign_has_enemies = false;
+	if (version >= 4) {
+		if (!read_pod(in, scn.fog_of_war) || !read_pod(in, scn.full_light) || !read_pod(in, campaign_has_enemies))
+			return false;
+	}
+	if (!read_pod(in, scn_pcount) || scn_pcount > MAX_PLAYERS)
 		return false;
 	scn.type = (TerrainType)tt;
 	scn.players.resize(scn_pcount);
@@ -338,6 +395,9 @@ bool World::load_game(const std::string &path) {
 		    !read_pod(in, e.stats.hp) || !read_pod(in, e.stats.maxhp) ||
 		    !read_pod(in, e.stats.attack) || !read_pod(in, e.stats.attack_bld))
 			return false;
+		if (version >= 4) {
+			if (!read_pod(in, e.bonus_range) || !read_pod(in, e.bonus_speed)) return false;
+		}
 		if (e.type == EntityType::gate && e.is_alive() && !e.is_constructing())
 			set_gate(int(std::round(e.x)), int(std::round(e.y)), e.playerid);
 		players.at(e.playerid).new_entity(e);

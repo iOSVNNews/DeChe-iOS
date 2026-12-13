@@ -153,7 +153,7 @@ void Entity::apply_upgrades(const TechMask &learned) {
 }
 
 unsigned Entity::melee_armor() const noexcept {
-	if (is_cheat_unit(type)) return (type == EntityType::photon_man || type == EntityType::medusa) ? 2u : 10u;
+	if (is_cheat_unit(type)) return (type == EntityType::photon_man || type == EntityType::medusa) ? 2u : type == EntityType::stormbilly ? 5u : 10u;
 	unsigned arm = 0;
 	if (type == EntityType::hoplite) arm += has(Upgrade::centurion) ? 8 : has(Upgrade::phalanx) ? 7 : 5;
 	else if (type == EntityType::cavalry && has(Upgrade::cataphract)) arm += 3;
@@ -169,7 +169,7 @@ unsigned Entity::melee_armor() const noexcept {
 }
 
 unsigned Entity::pierce_armor() const noexcept {
-	if (is_cheat_unit(type)) return (type == EntityType::photon_man || type == EntityType::medusa) ? 2u : 10u;
+	if (is_cheat_unit(type)) return (type == EntityType::photon_man || type == EntityType::medusa) ? 2u : type == EntityType::stormbilly ? 5u : 10u;
 	unsigned arm = 0;
 	if (type == EntityType::slinger) arm += 2;
 	if (type == EntityType::war_elephant && has(Upgrade::armored_elephant)) arm += 2;
@@ -217,11 +217,12 @@ unsigned Entity::attack_range(const Entity *target) const {
 		if (civ_tag=="Egyptian") range+=3;
 		if (has(Upgrade::afterlife)) range+=3;
 	}
+	range += bonus_range;
 	return range;
 }
 
 bool Entity::move(WorldView &wv, const Entity *target) noexcept {
-	float speed=entity_info.at((unsigned)type).speed;
+	float speed=entity_info.at((unsigned)type).speed + bonus_speed;
 	if (is_worker(type) && has(Upgrade::wheel)) speed+=.7f;
 	if (is_worker(type) && has(Upgrade::jihad)) speed+=.3f;
 	if (is_worker(type) && (civ_tag=="Assyrian" || civ_tag=="Yamato" || civ_tag=="Palmyran")) speed*=1.2f;
@@ -274,8 +275,7 @@ bool Entity::attack(WorldView &wv) noexcept {
 	}
 
 	// stop attacking if dead or same player (except building/farming/boarding/healing/trading)
-	bool trade_visit = type == EntityType::trade_boat && t->type == EntityType::dock && t->is_alive() && !t->is_constructing() &&
-		wv.is_allied(playerid, t->playerid);
+	bool trade_visit = can_trade(*t);
 	if (!t->is_alive() || t->is_garrisoned() || (t->playerid == playerid && !can_build(*t) && !can_farm(*t) && !can_board(*t) && !can_heal(*t) && !trade_visit)) {
 		target_ref = invalid_ref;
 		return set_state(EntityState::alive);
@@ -292,6 +292,7 @@ bool Entity::attack(WorldView &wv) noexcept {
 				target_ref = next->ref;
 				target_x = next->x;
 				target_y = next->y;
+				route.clear();
 				return try_state(EntityState::attack_follow);
 			}
 			target_ref = invalid_ref;
@@ -393,14 +394,21 @@ void Entity::set_type(EntityType type, bool resethp) {
 
 	if (resethp) {
 		this->stats = next;
+		this->upgrades = {};
+		this->type = type;
 	} else {
 		unsigned hp = this->stats.hp;
+		TechMask saved = this->upgrades;
 
+		this->type = type;
 		this->stats = next;
+		if (is_worker(type) && civ_tag == "Sumerian")
+			this->stats.maxhp += 15;
+		this->upgrades = {};
+		if (saved.bits)
+			apply_upgrades(saved);
 		this->stats.hp = std::clamp(hp, 0u, this->stats.maxhp);
 	}
-
-	this->type = type;
 }
 
 unsigned Entity::get_atk(const EntityStats &stats) noexcept {
@@ -416,10 +424,14 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 		unsigned ticks=std::max(1u,info.time*DEFAULT_TICKS_PER_SECOND);
 		if (aggressor.has(Upgrade::architecture)) ticks=ticks*2/3;
 		unsigned prev_ticks = build_ticks;
-		if (wv.is_steroids()) build_ticks = ticks;
-		else build_ticks = std::min(ticks, build_ticks + 3u);
-		stats.hp=std::min(stats.maxhp,stats.hp + unsigned(uint64_t(build_ticks)*stats.maxhp/ticks -
-			uint64_t(prev_ticks)*stats.maxhp/ticks));
+		if (wv.is_steroids()) {
+			build_ticks = ticks;
+			stats.hp = stats.maxhp;
+		} else {
+			build_ticks = std::min(ticks, build_ticks + 3u);
+			stats.hp = std::min(stats.maxhp, stats.hp + unsigned(uint64_t(build_ticks) * stats.maxhp / ticks -
+				uint64_t(prev_ticks) * stats.maxhp / ticks));
+		}
 		if (build_ticks >= ticks) {
 			state = EntityState::alive;
 			subimage = 0;
@@ -450,12 +462,23 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 	if (is_live_animal(type)) {
 		unsigned atk = get_atk(aggressor.stats);
 		if (stats.hp <= atk) {
-			set_type(type == EntityType::gazelle ? EntityType::dead_gazelle : EntityType::dead_elephant, true);
+			EntityType dead_t =
+				type == EntityType::gazelle ? EntityType::dead_gazelle :
+				type == EntityType::lion ? EntityType::dead_lion :
+				type == EntityType::crocodile ? EntityType::dead_crocodile :
+				EntityType::dead_elephant;
+			set_type(dead_t, true);
+			int rx = int(std::round(x)), ry = int(std::round(y));
+			if (wv.walkable(rx, ry)) {
+				x = float(rx);
+				y = float(ry);
+			}
 			target_ref = invalid_ref;
 			return set_state(EntityState::alive);
 		}
 		stats.hp -= atk;
-		if (type == EntityType::elephant && target_ref == invalid_ref) {
+		bool retaliates = type == EntityType::elephant || type == EntityType::lion || type == EntityType::crocodile;
+		if (retaliates && target_ref == invalid_ref) {
 			task_attack(aggressor);
 		} else if (type == EntityType::gazelle && state == EntityState::alive) {
 			float dx = x - aggressor.x, dy = y - aggressor.y;
@@ -602,13 +625,13 @@ bool Entity::task_attack(Entity &e) noexcept {
 	if (e.ref == ref)
 		return false;
 
-	if (!is_alive() || is_garrisoned() || is_building() || (is_resource(type) && type != EntityType::elephant) ||
-	    !e.is_alive() || e.is_garrisoned() || (playerid == e.playerid && !can_build(e) && !can_farm(e) && !can_board(e) && !can_heal(e)))
+	if (!is_alive() || is_garrisoned() || is_building() || (is_resource(type) && !is_live_animal(type)) ||
+	    !e.is_alive() || e.is_garrisoned() || (playerid == e.playerid && !can_build(e) && !can_farm(e) && !can_board(e) && !can_heal(e) && !can_trade(e)))
 		return false;
 
 	if ((e.type==EntityType::fish) != (type==EntityType::fishing_boat)) return false;
 	if (type==EntityType::trade_boat) {
-		if (e.type != EntityType::dock || !e.is_alive() || e.is_constructing()) return false;
+		if (!can_trade(e)) return false;
 	} else if (type==EntityType::priest) {
 		bool can_monotheism = has(Upgrade::monotheism) && e.is_building() && e.type != EntityType::town_center && e.type != EntityType::wonder;
 		if ((e.is_building() && !can_monotheism) || is_boat(e.type) || is_resource(e.type) || is_objective(e.type)) return false;
@@ -637,6 +660,10 @@ bool Entity::task_attack(Entity &e) noexcept {
 			case EntityType::dead_gazelle:
 			case EntityType::elephant:
 			case EntityType::dead_elephant:
+			case EntityType::lion:
+			case EntityType::dead_lion:
+			case EntityType::crocodile:
+			case EntityType::dead_crocodile:
 				newtype=EntityType::hunter;
 				break;
 			case EntityType::gold:
@@ -683,9 +710,11 @@ const EntityBldInfo &Entity::bld_info() const {
 }
 
 const EntityImgInfo &Entity::img_info() const {
-	if (is_cheat_unit(type))
-		return entity_img_info.at(entity_img_info.size() - 5u + (unsigned(type) - unsigned(EntityType::bigdaddy)));
-	return entity_img_info.at((unsigned)type - (unsigned)entity_img_info[0].type);
+	for (const EntityImgInfo &info : entity_img_info) {
+		if (info.type == type)
+			return info;
+	}
+	return entity_img_info.at(0);
 }
 
 std::optional<SfxId> Entity::sfxtick() noexcept {
@@ -731,7 +760,8 @@ bool Entity::in_range(const Entity &e) const noexcept {
 		int size = e.is_building() ? int(entity_info.at((unsigned)e.type).size) : 1;
 		float left=e.x-size/2, top=e.y-size/2;
 		float dx=std::max({left-x,x-left-size+1,0.f}), dy=std::max({top-y,y-top-size+1,0.f});
-		return std::hypot(dx,dy)<=std::max(reach,1.01f);
+		float min_reach = can_trade(e) ? 1.85f : is_resource(e.type) ? 1.65f : 1.01f;
+		return std::hypot(dx,dy)<=std::max(reach, min_reach);
 	}
 	return std::hypot(e.x-x,e.y-y)<=std::max(reach,0.78f);
 }

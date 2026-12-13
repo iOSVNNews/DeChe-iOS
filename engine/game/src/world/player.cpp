@@ -88,10 +88,18 @@ void Player::tick_autotask(WorldView &wv) {
 			case EntityType::builder: case EntityType::farmer: continue;
 			case EntityType::hunter: {
 				Entity *next_target = nullptr;
-				for (auto hunt_type : {EntityType::dead_gazelle, EntityType::dead_elephant, EntityType::gazelle, EntityType::elephant}) {
-					next_target = wv.try_get_alive(e->x, e->y, hunt_type);
-					if (next_target && std::hypot(next_target->x - e->x, next_target->y - e->y) <= 18.f) break;
-					next_target = nullptr;
+				float best_score = 1e9f;
+				for (auto hunt_type : {EntityType::dead_gazelle, EntityType::dead_elephant, EntityType::dead_lion, EntityType::dead_crocodile,
+				                       EntityType::gazelle, EntityType::elephant, EntityType::lion, EntityType::crocodile}) {
+					Entity *cand = wv.try_get_alive(e->x, e->y, hunt_type);
+					if (!cand) continue;
+					float dist = std::hypot(cand->x - e->x, cand->y - e->y);
+					if (dist > 28.f || !wv.reachable(e->x, e->y, *cand)) continue;
+					float score = dist - (is_carcass(hunt_type) ? 2.5f : 0.f);
+					if (score < best_score) {
+						best_score = score;
+						next_target = cand;
+					}
 				}
 				if (next_target) e->task_attack(*next_target);
 				continue;

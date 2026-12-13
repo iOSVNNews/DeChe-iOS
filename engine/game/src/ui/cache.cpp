@@ -275,11 +275,6 @@ bool UICache::bb_action(int action) {
 		e->sfx.set_enable_music(!e->sfx.is_enabled_music());
 		return true;
 	}
-	if (action == bb::save_game) {
-		auto *host = dynamic_cast<Server *>(e->server.get());
-		if (!host) return notify("Chỉ lưu được trận trên máy");
-		return host->save_game(bb::save_game_path()) ? notify("Đã lưu trận đấu", true) : notify("Không lưu được trận đấu");
-	}
 	if (action==bb::more_buildings) {
 		place_type=-1;
 		feedback.clear();
@@ -460,7 +455,9 @@ bool UICache::bb_action(int action) {
 		}
 		if ((action >= bb::build_menu && action <= bb::leave_menu) ||
 		    action == bb::diplomacy_menu || action == bb::scores_menu ||
-		    action == bb::cheat_menu || action == bb::chat_menu) {
+		    action == bb::cheat_menu || action == bb::chat_menu || action == bb::save_game) {
+			if (action == bb::save_game && !dynamic_cast<Server *>(e->server.get()))
+				return notify("Chỉ lưu được trận trên máy");
 			mobile_panel = mobile_panel == action ? 0 : action;
 			return true;
 		}

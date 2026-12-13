@@ -15,6 +15,7 @@ bool Server::process_playermod(const Peer &p, NetPlayerControl &ctl, std::deque<
 		case NetPlayerControlType::set_player_name:
 		case NetPlayerControlType::set_civ:
 		case NetPlayerControlType::set_team:
+		case NetPlayerControlType::set_color:
 			return true;
 		default:
 			break;
@@ -81,6 +82,17 @@ bool Server::process_playermod(const Peer &p, NetPlayerControl &ctl, std::deque<
 			pkg.set_player_team(idx, team);
 			broadcast(pkg);
 
+			return true;
+		}
+		case NetPlayerControlType::set_color: {
+			auto p = std::get<std::pair<uint16_t, uint16_t>>(ctl.data);
+			unsigned idx = p.first;
+			if (idx >= w.scn.players.size())
+				return true;
+			unsigned color = p.second > 8 ? 0u : unsigned(p.second);
+			w.scn.players[idx].color = color;
+			pkg.set_player_color(idx, uint16_t(color));
+			broadcast(pkg);
 			return true;
 		}
 		case NetPlayerControlType::set_player_name: {

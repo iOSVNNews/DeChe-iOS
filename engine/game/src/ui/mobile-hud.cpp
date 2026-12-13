@@ -124,6 +124,13 @@ void UICache::show_mobile_hud() {
 		}
 		const ImU32 colors[] = {0, IM_COL32(99,193,255,255), IM_COL32(255,95,72,255), IM_COL32(255,231,71,255),
 			IM_COL32(196,136,255,255), IM_COL32(255,159,66,255), IM_COL32(68,234,178,255), IM_COL32(255,156,202,255), IM_COL32(245,245,245,255)};
+		auto pal_color = [&](unsigned pid) -> unsigned {
+			if (pid < e->gv.players.size()) {
+				unsigned c = e->gv.players[pid].init.color;
+				if (c >= 1 && c <= 8) return c;
+			}
+			return pid;
+		};
 		for (const Entity &ent : e->gv.entities) {
 			if (!ent.is_alive() || ent.is_garrisoned() || !ent.playerid || is_resource(ent.type)) continue;
 			if (ent.playerid != player_index() && fog_at(int(ent.x), int(ent.y)) < (is_building(ent.type) ? 1 : 2)) continue;
@@ -132,7 +139,7 @@ void UICache::show_mobile_hud() {
 				dl->AddCircleFilled(pt,10*u,IM_COL32(30,22,16,255),16);
 				dl->AddCircle(pt,10*u,ivory,16,1.4f*u);
 			}
-			dl->AddCircleFilled(pt, (expanded && ent.type==EntityType::town_center ? 7 : ent.type == EntityType::town_center ? 4 : 2)*u, colors[ent.playerid%9], 8);
+			dl->AddCircleFilled(pt, (expanded && ent.type==EntityType::town_center ? 7 : ent.type == EntityType::town_center ? 4 : 2)*u, colors[pal_color(ent.playerid)%9], 8);
 		}
 		auto point = [&](float x, float y) {
 			float sum = (x-left)/(e->tw/2), diff = (y-top)/(e->th/2);
@@ -151,12 +158,13 @@ void UICache::show_mobile_hud() {
 				std::to_string(e->gv.players.size()-1)+" người chơi",18,gold);
 			for (unsigned i=1; i<e->gv.players.size() && i<MAX_PLAYERS; ++i) {
 				const auto &player = e->gv.players[i];
+				unsigned ci = pal_color(i) % 9;
 				float y=my+(83+41*(i-1))*u;
 				dl->AddRectFilled(ImVec2(x,y),ImVec2(x+w,y+36*u),IM_COL32(60,45,30,255),4*u);
-				dl->AddCircleFilled(ImVec2(x+17*u,y+18*u),7*u,colors[i],16);
-				label(x+35*u,y+7*u,player.init.civilization().c_str(),19,ivory);
+				dl->AddCircleFilled(ImVec2(x+17*u,y+18*u),7*u,colors[ci],16);
+				label(x+35*u,y+7*u,(player.init.civilization()+" · Đ#"+std::to_string(player.init.team ? player.init.team : i)).c_str(),18,ivory);
 				const std::string role = i==player_index() ? "Bạn" : "AI "+std::to_string(i-1);
-				centered(x+w-66*u,y,62*u,36*u,role,17,colors[i]);
+				centered(x+w-66*u,y,62*u,36*u,role,17,colors[ci]);
 			}
 			centered(x,my+417*u,w,28*u,"Chạm bản đồ để chuyển góc nhìn",16,gold);
 			button(bb::back,x,my+452*u,w,50*u,"Trở lại trận");
@@ -220,9 +228,12 @@ void UICache::show_mobile_hud() {
 	using ET = EntityType;
 	const auto &models = pc::buildings[pc::architecture(p.init.civilization())][std::min(3u,dev.age-1)];
 	auto portrait = [&](ET type, float x, float y, float w, float h, unsigned owner) {
+		unsigned pal = owner;
+		if (owner < e->gv.players.size() && e->gv.players[owner].init.color >= 1 && e->gv.players[owner].init.color <= 8)
+			pal = e->gv.players[owner].init.color;
 		const auto &sheet = e->assets->anim_at(is_building(type) ? aoe::io::DrsId::gif_building_icons : aoe::io::DrsId::gif_unit_icons);
 		unsigned bidx = type == ET::gate ? unsigned(ET::wall) : unsigned(type);
-		const auto &img = e->assets->at(sheet.try_at(owner, is_building(type) ? models[bidx].icon : entity_info.at((unsigned)type).icon));
+		const auto &img = e->assets->at(sheet.try_at(pal, is_building(type) ? models[bidx].icon : entity_info.at((unsigned)type).icon));
 		float scale = std::min(w/img.bnds.w,h/img.bnds.h);
 		float px=x+(w-img.bnds.w*scale)/2, py=y+(h-img.bnds.h*scale)/2;
 		image(img,px,py,scale);
@@ -345,7 +356,7 @@ void UICache::show_mobile_hud() {
 			for (unsigned i = first_player_idx; i < e->gv.players.size(); ++i) {
 				const auto &pv = e->gv.players[i];
 				out.push_back({i, pv.init.team, pv.score, pv.alive, pv.init.name, pv.init.civilization(),
-					pv.kills, pv.losses, pv.razings, uint32_t(std::max<int32_t>(0, pv.economy)), pv.religion, pv.tech});
+					pv.kills, pv.losses, pv.razings, uint32_t(std::max<int32_t>(0, pv.economy)), pv.religion, pv.tech, pv.init.color});
 			}
 			return out;
 		};
@@ -367,7 +378,8 @@ void UICache::show_mobile_hud() {
 				float ry = py + 36*u + row_idx * 47*u;
 				if (ry + 43*u > py + ph) break;
 				dl->AddRectFilled(ImVec2(px+10*u,ry), ImVec2(px+pw-10*u,ry+42*u), IM_COL32(44,33,24,235), 5*u);
-				dl->AddCircleFilled(ImVec2(px+24*u,ry+21*u), 6*u, colors[r.pid % 9], 12);
+				unsigned ci = (r.color >= 1 && r.color <= 8 ? r.color : r.pid) % 9;
+				dl->AddCircleFilled(ImVec2(px+24*u,ry+21*u), 6*u, colors[ci], 12);
 				unsigned rteam = r.team ? r.team : r.pid;
 				bool allied = rteam == my_team;
 				std::string lbl = r.civ + (r.alive ? (" · Đ#" + std::to_string(rteam)) : " · Đã bại");
@@ -401,7 +413,7 @@ void UICache::show_mobile_hud() {
 			else for (unsigned i = first_player_idx; i < e->gv.players.size(); ++i) {
 				const auto &pv = e->gv.players[i];
 				rows.push_back({i, pv.init.team, pv.score, pv.alive, pv.init.name, pv.init.civilization(),
-					pv.kills, pv.losses, pv.razings, uint32_t(std::max<int32_t>(0, pv.economy)), pv.religion, pv.tech});
+					pv.kills, pv.losses, pv.razings, uint32_t(std::max<int32_t>(0, pv.economy)), pv.religion, pv.tech, pv.init.color});
 			}
 			const ImU32 colors[] = {0, IM_COL32(99,193,255,255), IM_COL32(255,95,72,255), IM_COL32(255,231,71,255),
 				IM_COL32(196,136,255,255), IM_COL32(255,159,66,255), IM_COL32(68,234,178,255), IM_COL32(255,156,202,255), IM_COL32(245,245,245,255)};
@@ -411,7 +423,8 @@ void UICache::show_mobile_hud() {
 				if (ry + 38*u > py + ph) break;
 				dl->AddRectFilled(ImVec2(px+10*u,ry), ImVec2(px+pw-10*u,ry+37*u),
 					r.pid == player_index() ? IM_COL32(78,56,34,240) : IM_COL32(42,32,23,230), 4*u);
-				dl->AddCircleFilled(ImVec2(px+pw*cols_x[0]+8*u, ry+18*u), 6*u, colors[r.pid%9], 12);
+				unsigned ci = (r.color >= 1 && r.color <= 8 ? r.color : r.pid) % 9;
+				dl->AddCircleFilled(ImVec2(px+pw*cols_x[0]+8*u, ry+18*u), 6*u, colors[ci], 12);
 				std::string nm = r.civ + (r.pid == player_index() ? " (Bạn)" : r.alive ? "" : " (Bại)");
 				label(px+pw*cols_x[0]+20*u, ry+9*u, nm.c_str(), 17, r.alive ? ivory : IM_COL32(150,140,125,255));
 				label(px+pw*cols_x[1], ry+9*u, std::to_string(r.team ? r.team : r.pid).c_str(), 17, gold);
@@ -480,8 +493,50 @@ void UICache::show_mobile_hud() {
 		ImGui::PopStyleColor(5);
 		break;
 	}
+	case bb::save_game: {
+		info = "Chọn 1 trong 12 ô để lưu trận đấu";
+		centered(start,dock_y+88*u,4*cell-7*u,52*u,"Chạm vào Ô #1..#12 bên trên để lưu trạng thái trận",16,gold);
+		bb::hud_rects(0,0,W,H,0,0,0,0);
+		float px = inset, py = top_h + 10*u, pw = W - 2*inset, ph = dock_y - 10*u - py;
+		dl->AddRectFilled(ImVec2(px,py), ImVec2(px+pw,py+ph), IM_COL32(22,17,13,246), 8*u);
+		dl->AddRect(ImVec2(px,py), ImVec2(px+pw,py+ph), gold, 8*u, 0, 1.5f*u);
+		ImGui::SetNextWindowPos(ImVec2(px + 12*u, py + 10*u));
+		ImGui::SetNextWindowSize(ImVec2(pw - 24*u, ph - 20*u));
+		ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0,0,0,0));
+		ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(62,44,28,255));
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(109,70,32,255));
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(172,111,48,255));
+		if (ImGui::Begin("##SaveSlotsOverlay", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
+			ImGui::TextColored(ImVec4(0.87f, 0.72f, 0.47f, 1.0f), "LƯU TRẬN ĐẤU (12 Ô LƯU)");
+			ImGui::Spacing();
+			float cw = std::max(140.0f, (pw - 56*u) / 3.0f);
+			for (int s = 1; s <= bb::max_save_slots; ++s) {
+				if ((s - 1) % 3 != 0) ImGui::SameLine();
+				auto meta = World::peek_save(bb::save_game_path(s, true));
+				std::string slbl = "Ô #" + std::to_string(s) + ": ";
+				if (meta.exists) {
+					const char *mtitle = meta.map_mode == 1
+						? pc_random_maps[meta.random_map % pc_random_map_count].title
+						: pc_maps[meta.map_index % pc_map_count].title;
+					slbl += std::string(mtitle) + " (" + std::to_string(meta.width) + "x" + std::to_string(meta.height) + ")";
+				} else {
+					slbl += "[Trống]";
+				}
+				ImGui::PushID(s);
+				if (ImGui::Button(slbl.c_str(), ImVec2(cw, 44*u)) && host) {
+					bool ok = host->save_game(bb::save_game_path(s, false));
+					notify(ok ? ("Đã lưu vào Ô #" + std::to_string(s)).c_str() : "Không lưu được trận đấu", ok);
+					if (ok) mobile_panel = 0;
+				}
+				ImGui::PopID();
+			}
+		}
+		ImGui::End();
+		ImGui::PopStyleColor(4);
+		break;
+	}
 	case bb::cheat_menu: {
-		info = "Nhập mã Cheat AoE 1 hoặc chạm nhanh nút bên trên (lính & nâng cấp xuất hiện ngay)";
+		info = "Nhập mã Cheat AoE 1 / Rise of Rome (chuyển Trang 1/2 xem đủ toàn bộ mã)";
 		centered(start,dock_y+88*u,4*cell-7*u,52*u,cheat_msg.empty() ? "Gõ hoặc bấm mã cheat — Lính cheat xuất hiện cạnh Nhà chính" : cheat_msg,16,gold);
 		bb::hud_rects(0,0,W,H,0,0,0,0);
 		float px = inset, py = top_h + 10*u, pw = W - 2*inset, ph = dock_y - 10*u - py;
@@ -508,7 +563,10 @@ void UICache::show_mobile_hud() {
 					notify(cheat_msg.c_str(), true);
 				}
 			};
-			ImGui::TextColored(ImVec4(0.87f, 0.72f, 0.47f, 1.0f), "BẢNG MÃ CHEAT ĐẾ CHẾ 1 (AoE 1 / Rise of Rome)");
+			static int cheat_page = 0;
+			ImGui::TextColored(ImVec4(0.87f, 0.72f, 0.47f, 1.0f), "BẢNG MÃ CHEAT ĐẾ CHẾ 1 (AoE 1 / Rise of Rome)  ·  Trang %d/2", cheat_page + 1);
+			ImGui::SameLine();
+			if (ImGui::Button(cheat_page == 0 ? "Trang 2 >>" : "<< Trang 1", ImVec2(120*u, 28*u))) cheat_page = 1 - cheat_page;
 			ImGui::SetNextItemWidth(std::max(180.0f, pw - 210*u));
 			bool enter = ImGui::InputText("##cheat_input", cheat_buf, sizeof(cheat_buf), ImGuiInputTextFlags_EnterReturnsTrue);
 			ImGui::SameLine();
@@ -524,13 +582,20 @@ void UICache::show_mobile_hud() {
 				{"pepperoni pizza", "+1000 Thực"}, {"woodstock", "+1000 Gỗ"}, {"coinage", "+1000 Vàng"},
 				{"quarry", "+1000 Đá"}, {"all res", "+10k Tất cả"}, {"reveal map", "Mở bản đồ"},
 				{"no fog", "Tắt sương mù"}, {"steroids", "Xây/Luyện 1s"}, {"full tech", "Lên Đời IV + Thần"},
-				{"bigdaddy", "Lính: Big Daddy"}, {"photon man", "Lính: Photon Man"}, {"e=mc2 trooper", "Lính: Pháo E=MC2"},
-				{"pow", "Lính: Baby POW"}, {"medusa", "Lính: Medusa"}, {"hoyohoyo", "Phù thủy 600HP"},
-				{"dark rain", "Cung R siêu cấp"}, {"diediedie", "Diệt toàn bộ AI"}, {"home run", "Thắng ngay"},
+				{"bigdaddy", "Big Daddy (Đen)"}, {"big momma", "Big Momma (Trắng)"}, {"photon man", "Photon Man (Laser)"},
+				{"stormbilly", "Robot Stormbilly"}, {"e=mc2 trooper", "Pháo E=MC2"}, {"pow", "Baby POW"},
+				{"medusa", "Medusa"}, {"convert this!", "Phù thủy Sét"}, {"king arthur", "King Arthur"},
+				{"flying dutchman", "Thuyền ma"}, {"hoyohoyo", "Phù thủy 600HP"}, {"dark rain", "Cung R siêu cấp"},
+				{"icbm", "Pháo bẹt +100 tầm"}, {"jack be nimble", "Cẩu đá +150 công"}, {"upsidflintmobile", "Ngựa R siêu tốc"},
+				{"black rider", "Black Rider"}, {"grantlinkspence", "Thú cuồng nộ"}, {"gaia", "Thu phục thú"},
+				{"diediedie", "Diệt toàn bộ AI"}, {"home run", "Thắng ngay"}, {"resign", "Tự đầu hàng"},
 			};
+			constexpr size_t total_chips = sizeof(chips) / sizeof(chips[0]);
+			size_t begin_i = cheat_page == 0 ? 0 : 15;
+			size_t end_i = std::min(total_chips, begin_i + 15);
 			float cw = std::max(110.0f, (pw - 56*u) / 3.0f);
-			for (size_t i = 0; i < sizeof(chips) / sizeof(chips[0]); ++i) {
-				if (i % 3 != 0) ImGui::SameLine();
+			for (size_t i = begin_i; i < end_i; ++i) {
+				if ((i - begin_i) % 3 != 0) ImGui::SameLine();
 				std::string txt = std::string(chips[i].label) + " (" + chips[i].code + ")";
 				if (ImGui::Button(txt.c_str(), ImVec2(cw, 34*u))) exec_cheat(chips[i].code);
 			}

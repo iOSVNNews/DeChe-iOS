@@ -14,16 +14,17 @@ static io::DrsId unit_slp(const Entity &ent, EntityState state, const EntityImgI
 	using ST = EntityState;
 	using U = Upgrade;
 	auto pick = [&](unsigned die, unsigned atk, unsigned mov, unsigned alv) -> io::DrsId {
-		if (state == ST::dying) return (io::DrsId)die;
+		if (state == ST::dying || state == ST::decaying) return (io::DrsId)die;
 		if (state == ST::attack) return (io::DrsId)atk;
 		if (state == ST::moving || state == ST::attack_follow) return (io::DrsId)mov;
 		return (io::DrsId)alv;
 	};
-	if (state != ST::dying && state != ST::decaying) {
+	if (state != ST::decaying) {
 		if (ent.type == ET::photon_man) return pick(337, 223, 681, 439);
 		if (ent.type == ET::emc2) return pick(316, 208, 659, 420);
 		if (ent.type == ET::medusa) return pick(319, 210, 662, 423);
-		if (ent.type == ET::bigdaddy) return pick(771, 764, 794, 781);
+		if (ent.type == ET::bigdaddy || ent.type == ET::big_momma) return pick(771, 764, 794, 781);
+		if (ent.type == ET::stormbilly) return pick(806, 807, 805, 804);
 		if (ent.type == ET::melee1 && ent.has(U::axeman)) return pick(311, 205, 654, 415);
 		if (ent.type == ET::swordsman) {
 			if (ent.has(U::long_sword) || ent.has(U::legion)) return pick(333, 219, 677, 436);
@@ -33,10 +34,10 @@ static io::DrsId unit_slp(const Entity &ent, EntityState state, const EntityImgI
 			if (ent.has(U::composite_bow)) return pick(337, 223, 681, 439);
 			if (ent.has(U::improved_bow)) return pick(309, 204, 653, 414);
 		}
-		if (ent.type == ET::cavalry && ent.has(U::heavy_cavalry)) return pick(319, 210, 662, 423);
+		if (ent.type == ET::cavalry && (ent.has(U::heavy_cavalry) || ent.has(U::cataphract))) return pick(319, 210, 662, 423);
 		if (ent.type == ET::chariot && ent.has(U::scythe_chariot)) return pick(771, 764, 794, 781);
 		if (ent.type == ET::war_elephant && ent.has(U::armored_elephant)) return pick(768, 760, 789, 776);
-		if (ent.type == ET::hoplite && ent.has(U::phalanx)) return pick(335, 221, 679, 438);
+		if (ent.type == ET::hoplite && (ent.has(U::phalanx) || ent.has(U::centurion))) return pick(335, 221, 679, 438);
 		if (ent.type == ET::catapult && ent.has(U::heavy_catapult)) return pick(316, 208, 659, 420);
 		if (ent.type == ET::fishing_boat && ent.has(U::fishing_ship)) return (io::DrsId)(state == ST::dying ? 262 : 474);
 		if (ent.type == ET::transport_boat && ent.has(U::heavy_transport)) return (io::DrsId)(state == ST::dying ? 262 : 648);
@@ -56,20 +57,43 @@ static io::DrsId unit_slp(const Entity &ent, EntityState state, const EntityImgI
 	}
 }
 
+static unsigned safe_unit_frame(const ImageSet &set, const Entity &ent, const EntityImgInfo &info) {
+	unsigned raw = unsigned(std::max(0.f, ent.subimage));
+	size_t n = set.dynamic ? set.imgs.size() / MAX_PLAYERS : set.imgs.size();
+	if (!n) return 0;
+	unsigned info_mult = ent.state == EntityState::alive ? info.alive :
+		ent.state == EntityState::dying ? info.dying :
+		ent.state == EntityState::decaying ? info.decaying :
+		ent.state == EntityState::attack ? info.attack : info.moving;
+	if (info_mult == 0) info_mult = 1;
+	if (!is_boat(ent.type) && n >= 5 && n % 5 == 0) {
+		unsigned actual_mult = unsigned(n / 5);
+		unsigned face = std::min(4u, raw / info_mult);
+		unsigned local = raw % info_mult;
+		return face * actual_mult + (local % actual_mult);
+	}
+	return raw % unsigned(n);
+}
+
 void UICache::load_entities() {
 	ZoneScoped;
 	
 	ImGuiViewport *vp = ImGui::GetMainViewport();
 	Assets &a = *e->assets.get();
 
-	struct Style { unsigned architecture = 0, era = 0; };
+	struct Style { unsigned architecture = 0, era = 0, color = 0; };
 	Style styles[MAX_PLAYERS]{};
 	auto *host = dynamic_cast<Server *>(e->server.get());
 	for (unsigned i = 1; i < MAX_PLAYERS && i < e->gv.players.size(); ++i) {
 		styles[i].architecture = pc::architecture(e->gv.players[i].init.civilization());
 		unsigned age = host ? host->development(i).age : e->gv.hud.ages[i];
 		styles[i].era = std::min(3u, std::max(1u, age) - 1);
+		unsigned c = e->gv.players[i].init.color;
+		styles[i].color = (c >= 1 && c <= 8) ? c : i;
 	}
+	auto pal_id = [&](unsigned pid) -> unsigned {
+		return (pid >= 1 && pid < MAX_PLAYERS && styles[pid].color) ? styles[pid].color : pid;
+	};
 
 	// TODO collect dead entities first
 	// TODO refactor this so we don't have to copy paste both for loops
@@ -99,7 +123,7 @@ void UICache::load_entities() {
 			io::DrsId gif = (io::DrsId)(ent.type == EntityType::artifact ? 244 : 248);
 			if (a.has_animation(gif)) {
 				const ImageSet &s_tc = a.anim_at(gif);
-				const gfx::ImageRef &tc = a.at(s_tc.try_at(ent.playerid, 0));
+				const gfx::ImageRef &tc = a.at(s_tc.try_at(pal_id(ent.playerid), 0));
 				entities.emplace_back(ent.ref, tc.ref, tpos.x - tc.hotspot_x, tpos.y - tc.hotspot_y,
 					tc.bnds.w, tc.bnds.h, tc.s0, tc.t0, tc.s1, tc.t1, tpos.y, false);
 			}
@@ -117,9 +141,11 @@ void UICache::load_entities() {
 
 			const EntityImgInfo &info = ent.img_info();
 			io::DrsId gif = info.slp_decay;
+			if (!a.has_animation(gif)) continue;
 
 			const ImageSet &s_tc = a.anim_at(gif);
-			IdPoolRef imgref = s_tc.try_at(ent.playerid, ent.subimage);
+			if (s_tc.imgs.empty()) continue;
+			IdPoolRef imgref = s_tc.try_at(pal_id(ent.playerid), safe_unit_frame(s_tc, ent, info));
 			const gfx::ImageRef &tc = a.at(imgref);
 
 			float x0 = tpos.x - tc.hotspot_x;
@@ -166,7 +192,7 @@ void UICache::load_entities() {
 				const ImageSet &s_c = a.anim_at(ei.size <= 2 ? io::DrsId::bld_construct2 : io::DrsId::bld_construct3);
 				unsigned n = (unsigned)std::max<size_t>(1, s_c.dynamic ? s_c.imgs.size() / MAX_PLAYERS : s_c.imgs.size());
 				unsigned frame = std::min<unsigned>(n - 1, (unsigned)(n * ent.stats.hp / std::max(1u, ent.stats.maxhp)));
-				IdPoolRef imgref = s_c.try_at(ent.playerid, frame);
+				IdPoolRef imgref = s_c.try_at(pal_id(ent.playerid), frame);
 				const gfx::ImageRef &img = a.at(imgref);
 
 				x0 = tpos.x - img.hotspot_x;
@@ -190,7 +216,7 @@ void UICache::load_entities() {
 			if (!a.has_animation(color)) color = base;
 			if (color != base) {
 				const ImageSet &s_tc = a.anim_at(base);
-				IdPoolRef imgref = s_tc.try_at(ent.playerid, model.frame);
+				IdPoolRef imgref = s_tc.try_at(pal_id(ent.playerid), model.frame);
 				const gfx::ImageRef &tc = a.at(imgref);
 
 				x0 = tpos.x - tc.hotspot_x;
@@ -200,7 +226,7 @@ void UICache::load_entities() {
 			}
 
 			const ImageSet &s_tcp = a.anim_at(color);
-			IdPoolRef imgref = s_tcp.try_at(ent.playerid, model.frame);
+			IdPoolRef imgref = s_tcp.try_at(pal_id(ent.playerid), model.frame);
 			const gfx::ImageRef &tcp = a.at(imgref);
 
 			x0 = tpos.x - tcp.hotspot_x;
@@ -234,7 +260,7 @@ void UICache::load_entities() {
 			io::DrsId gif = (io::DrsId)(ent.type == EntityType::artifact ? 244 : 248);
 			if (a.has_animation(gif)) {
 				const ImageSet &s_tc = a.anim_at(gif);
-				const gfx::ImageRef &tc = a.at(s_tc.try_at(ent.playerid, 0));
+				const gfx::ImageRef &tc = a.at(s_tc.try_at(pal_id(ent.playerid), 0));
 				entities.emplace_back(ent.ref, tc.ref, tpos.x - tc.hotspot_x, tpos.y - tc.hotspot_y,
 					tc.bnds.w, tc.bnds.h, tc.s0, tc.t0, tc.s1, tc.t1, tpos.y, false);
 			}
@@ -284,6 +310,10 @@ void UICache::load_entities() {
 				case EntityType::dead_gazelle:
 				case EntityType::elephant:
 				case EntityType::dead_elephant:
+				case EntityType::lion:
+				case EntityType::dead_lion:
+				case EntityType::crocodile:
+				case EntityType::dead_crocodile:
 				case EntityType::fish:
 				case EntityType::gold:
 				case EntityType::stone: {
@@ -292,8 +322,12 @@ void UICache::load_entities() {
 					if (ent.type == EntityType::fish) {
 						gif = (io::DrsId)458;
 						frame = 3 + (SDL_GetTicks() / 135 + unsigned(ent.x) * 3 + unsigned(ent.y) * 5) % 23;
-					} else if (ent.type == EntityType::dead_gazelle || ent.type == EntityType::dead_elephant) {
-						gif = (io::DrsId)(ent.type == EntityType::dead_gazelle ? 392 : 386);
+					} else if (ent.type == EntityType::dead_gazelle || ent.type == EntityType::dead_elephant ||
+					           ent.type == EntityType::dead_lion || ent.type == EntityType::dead_crocodile) {
+						gif = (io::DrsId)(
+							ent.type == EntityType::dead_gazelle ? 392 :
+							ent.type == EntityType::dead_lion ? 342 :
+							ent.type == EntityType::dead_crocodile ? 402 : 386);
 						unsigned direction = 1 + unsigned(ent.x) % 3;
 						frame = direction * 4;
 					} else if (ent.type == EntityType::gazelle) {
@@ -301,9 +335,17 @@ void UICache::load_entities() {
 					} else if (ent.type == EntityType::elephant) {
 						gif = (io::DrsId)(ent.state == EntityState::attack ? 215 :
 							(ent.state == EntityState::moving || ent.state == EntityState::attack_follow) ? 667 : 428);
+					} else if (ent.type == EntityType::lion) {
+						gif = (io::DrsId)(ent.state == EntityState::attack ? 228 :
+							(ent.state == EntityState::moving || ent.state == EntityState::attack_follow) ? 687 : 446);
+					} else if (ent.type == EntityType::crocodile) {
+						gif = (io::DrsId)(ent.state == EntityState::attack ? 475 :
+							(ent.state == EntityState::moving || ent.state == EntityState::attack_follow) ? 480 : 497);
 					}
+					if (!a.has_animation(gif)) continue;
 					const ImageSet &s_tc = a.anim_at(gif);
-					IdPoolRef imgref = s_tc.try_at(frame);
+					if (s_tc.imgs.empty()) continue;
+					IdPoolRef imgref = s_tc.try_at(frame % unsigned(s_tc.imgs.size()));
 					const gfx::ImageRef &tc = a.at(imgref);
 
 					float x0 = tpos.x - tc.hotspot_x;
@@ -347,9 +389,12 @@ void UICache::load_entities() {
 				}
 			}
 			if (!a.has_animation(gif)) gif = info.slp_alive;
+			if (!a.has_animation(gif)) continue;
 
 			const ImageSet &s_tc = a.anim_at(gif);
-			IdPoolRef imgref = s_tc.try_at(ent.playerid, ent.subimage);
+			if (s_tc.imgs.empty()) continue;
+			unsigned color_idx = ent.type == EntityType::big_momma ? 8u : pal_id(ent.playerid);
+			IdPoolRef imgref = s_tc.try_at(color_idx, safe_unit_frame(s_tc, ent, info));
 			const gfx::ImageRef &tc = a.at(imgref);
 
 			float x0 = tpos.x - tc.hotspot_x;

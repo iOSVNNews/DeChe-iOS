@@ -74,16 +74,43 @@ public:
 		require(w==1 && h==1 && last.tiles.at(0)==world.t.tile_at(edge,edge), "Last PC tile");
 	}
 	static void check_campaign(const std::string &root) {
-		TestServer cmpServer;
-		World cmp;
-		cmp.s = &cmpServer; cmp.game_root = root; cmp.map_index = 0; cmp.map_mode = 2;
-		cmp.scn.width = cmp.scn.height = pc_maps[0].size;
-		for (unsigned i = 1; i <= 4; ++i) cmp.scn.players.emplace_back("Player", 0, i, Resources());
-		cmp.create_terrain();
-		require(cmp.campaign_loaded, "Campaign scenario loads terrain and metadata");
-		cmp.create_players();
-		cmp.create_entities();
-		require(cmp.entities.size() > 10, "Campaign scenario places mission units and buildings");
+		{
+			TestServer cmpServer;
+			World cmp;
+			cmp.s = &cmpServer; cmp.game_root = root; cmp.map_index = 0; cmp.map_mode = 2;
+			cmp.scn.width = cmp.scn.height = pc_maps[0].size;
+			for (unsigned i = 1; i <= 8; ++i) cmp.scn.players.emplace_back("Player", 0, i, Resources());
+			cmp.create_terrain();
+			require(cmp.campaign_loaded, "Campaign scenario loads terrain and metadata");
+			cmp.create_players();
+			cmp.create_entities();
+			require(cmp.entities.size() > 10, "Campaign scenario places mission units and buildings");
+			require(!cmp.campaign_has_enemies, "Hunting campaign starts with no enemies");
+			require(cmp.players[1].development.age == 1, "Hunting campaign starts in Stone Age");
+			for (int i = 0; i < 60; ++i) cmp.tick();
+			require(!cmp.gameover, "Hunting campaign must NOT auto-win on tick 1");
+			for (int k = 0; k < 6; ++k) cmp.add_unit(EntityType::villager, 1, 18.f + k, 18.f);
+			cmp.strategy_ticks = DEFAULT_TICKS_PER_SECOND - 1;
+			cmp.tick_strategy();
+			require(cmp.gameover && cmpServer.winner == 1, "Hunting campaign wins at 7 villagers");
+		}
+		{
+			TestServer dServer;
+			World d;
+			d.s = &dServer; d.game_root = root; d.map_index = 3; d.map_mode = 2;
+			d.scn.width = d.scn.height = pc_maps[3].size;
+			for (unsigned i = 1; i <= 4; ++i) d.scn.players.emplace_back("Player", 0, i, Resources());
+			d.create_terrain();
+			d.create_players();
+			d.create_entities();
+			require(d.campaign_loaded && d.players[1].development.age == 1, "Dawn of a New Age starts in Stone Age");
+			for (int i = 0; i < 40; ++i) d.tick();
+			require(!d.gameover, "Dawn of a New Age must not instant-win");
+			d.players[1].development.age = 2;
+			d.strategy_ticks = DEFAULT_TICKS_PER_SECOND - 1;
+			d.tick_strategy();
+			require(d.gameover, "Dawn of a New Age wins upon reaching Tool Age");
+		}
 	}
 	static void run() {
 		old_lang.civ_names = {"Shang","Palmyran","Roman"};
@@ -606,15 +633,138 @@ public:
 			ch.apply_cheat(1, "full tech");
 			require(ch.development(1).age == 4 && ch.development(1).learned(Upgrade::legion) &&
 			        ch.development(1).learned(Upgrade::helepolis), "Full tech cheat");
-			for (const char *cu : {"bigdaddy", "photon man", "e=mc2 trooper", "pow", "medusa"})
+			for (const char *cu : {"bigdaddy", "big momma", "photon man", "e=mc2 trooper", "pow", "medusa", "stormbilly"})
 				ch.apply_cheat(1, cu);
 			ch.tick();
 			unsigned cheats_alive = 0;
 			for (const auto &kv : ch.entities)
 				if (kv.second.playerid == 1 && is_cheat_unit(kv.second.type) && kv.second.is_alive()) ++cheats_alive;
-			require(cheats_alive == 5, "All 5 cheat units must spawn alive");
+			require(cheats_alive == 7, "All 7 cheat units must spawn alive");
+			ch.add_unit(EntityType::ballista, 1, 14, 14);
+			ch.apply_cheat(1, "icbm");
+			require(find(ch, EntityType::ballista, 1).attack_range() >= 100, "ICBM cheat boosts Ballista range");
+			ch.add_unit(EntityType::priest, 1, 15, 14);
+			ch.apply_cheat(1, "convert this!");
+			ch.apply_cheat(1, "hoyohoyo");
+			ch.apply_cheat(1, "king arthur");
+			ch.apply_cheat(1, "grantlinkspence");
 			ch.apply_cheat(1, "home run");
 			require(ch.gameover && chSrv.winner == 1, "Home run cheat victory");
+		}
+
+		// 2b. Hunting carcass gathering + nearby animal priority + steroids 75/75 + Sumerian HP + predators
+		{
+			auto old_civs = old_lang.civ_names;
+			old_lang.civ_names = {"Sumerian", "Egyptian"};
+			World hw;
+			TestServer hSrv;
+			hw.s = &hSrv;
+			hw.scn.width = hw.scn.height = 48;
+			hw.scn.players.emplace_back("Player1", 0, 1, Resources(500, 500, 0, 0));
+			hw.scn.players.emplace_back("CPU", 1, 2, Resources(500, 500, 0, 0));
+			hw.scn.players[1].type = PlayerType::human;
+			hw.create_terrain();
+			hw.create_players();
+			hw.add_building(EntityType::town_center, 1, 8, 10);
+			hw.add_building(EntityType::town_center, 2, 40, 40);
+			hw.add_unit(EntityType::villager, 1, 10.f, 10.f);
+			Entity &sv = find(hw, EntityType::villager, 1);
+			require(sv.stats.maxhp == 40 && sv.stats.hp == 40, "Sumerian villager starts with 40 HP");
+			hw.add_resource(EntityType::gazelle, 12.4f, 10.4f, 0);
+			hw.add_resource(EntityType::dead_elephant, 26.f, 26.f, 0);
+			Entity &near_deer = find(hw, EntityType::gazelle, 0);
+			require(sv.task_attack(near_deer), "Hunter targets nearby gazelle");
+			require(sv.stats.maxhp == 40 && sv.stats.hp == 40, "Sumerian villager keeps 40 max HP when switching to hunter");
+			int start_food = hw.players[1].res.food;
+			for (unsigned i = 0; i < 600 && hw.players[1].res.food == start_food; ++i) hw.tick();
+			require(hw.players[1].res.food > start_food, "Hunter kills gazelle and gathers meat from carcass");
+			// Verify hunter autotask picks close gazelle rather than far dead elephant
+			Entity &far_dead = find(hw, EntityType::dead_elephant, 0);
+			hw.add_resource(EntityType::gazelle, 12.f, 12.f, 0);
+			sv.task_cancel();
+			sv.autotask = true;
+			sv.cargo = {};
+			sv.drop = invalid_ref;
+			sv.x = 10.f; sv.y = 10.f;
+			hw.add_resource(EntityType::lion, 30.f, 30.f, 0);
+			hw.add_resource(EntityType::crocodile, 32.f, 30.f, 0);
+			hw.players[1].tick_autotask(WorldView(hw));
+			require(sv.target_ref != far_dead.ref, "Hunter prefers nearby prey over distant carcass");
+
+			// Steroids cheat builds house to full 75/75 HP
+			hw.apply_cheat(1, "steroids");
+			sv.task_cancel();
+			WorldEvent bh(invalid_ref, WorldEventType::entity_task, EntityTask(sv.ref, EntityType::house, 14, 8));
+			hw.entity_task(bh);
+			for (unsigned i = 0; i < 60; ++i) hw.tick();
+			Entity &h = find(hw, EntityType::house, 1);
+			require(!h.is_constructing() && h.stats.hp == 75 && h.stats.maxhp == 75, "Steroids builds house to full 75/75 HP");
+			old_lang.civ_names = old_civs;
+		}
+
+		// 2c. Trade boat shuttling between own/allied docks generates gold
+		{
+			World tw;
+			TestServer tSrv;
+			setup(tw, tSrv);
+			for (int y = 6; y <= 20; ++y)
+				for (int x = 6; x <= 26; ++x)
+					if (y >= 11) tw.t.set({Terrain::tile_id(TileType::water, 0)}, {0}, x, y, 1, 1);
+			tw.t.refresh_shores();
+			tw.add_building(EntityType::town_center, 1, 8, 8);
+			tw.add_building(EntityType::town_center, 2, 36, 36);
+			tw.add_building(EntityType::dock, 1, 10, 10);
+			tw.add_building(EntityType::dock, 1, 22, 10);
+			Entity *d1 = nullptr, *d2 = nullptr;
+			for (auto &kv : tw.entities) {
+				if (kv.second.type == EntityType::dock && kv.second.playerid == 1) {
+					if (!d1) d1 = &kv.second;
+					else d2 = &kv.second;
+				}
+			}
+			require(d1 && d2, "Both trade docks exist");
+			tw.add_unit(EntityType::trade_boat, 1, 11.f, 13.f);
+			Entity &tb = find(tw, EntityType::trade_boat, 1);
+			int gold0 = tw.players[1].res.gold;
+			require(tb.task_attack(*d2), "Trade boat accepts own dock target");
+			for (unsigned i = 0; i < 600; ++i) tw.tick();
+			require(tw.players[1].res.gold > gold0, "Trade boat delivers gold shuttling between docks");
+		}
+
+		// 2d. PC Random Map 8-player spawns + randomized corners + complete wildlife
+		{
+			auto run_rm = [&](unsigned seed, int rmap, bool &has_lion, bool &has_croc, bool &has_ele, bool &has_gaz, bool &has_bird) -> std::pair<float, float> {
+				World rw;
+				TestServer rSrv;
+				rw.s = &rSrv;
+				rw.map_mode = 1;
+				rw.random_map = unsigned(rmap);
+				rw.scn.width = rw.scn.height = 120;
+				rw.scn.seed = seed;
+				rw.scn.fixed_start = false;
+				for (unsigned i = 1; i <= 8; ++i) rw.scn.players.emplace_back("P", 0, i, Resources(200, 200, 0, 0));
+				rw.create_terrain();
+				rw.create_players();
+				require(rw.non_gaia_players() == 8, "Random map reports all 8 players");
+				rw.create_entities();
+				for (unsigned pid = 1; pid <= 8; ++pid)
+					require(find(rw, EntityType::town_center, pid).is_alive(), "Each of 8 players gets a Town Center");
+				for (const auto &kv : rw.entities) {
+					if (kv.second.type == EntityType::lion) has_lion = true;
+					if (kv.second.type == EntityType::crocodile) has_croc = true;
+					if (kv.second.type == EntityType::elephant) has_ele = true;
+					if (kv.second.type == EntityType::gazelle) has_gaz = true;
+					if (kv.second.type == EntityType::bird1) has_bird = true;
+				}
+				Entity &tc1 = find(rw, EntityType::town_center, 1);
+				return {tc1.x, tc1.y};
+			};
+			bool lion = false, croc = false, ele = false, gaz = false, bird = false;
+			auto pA = run_rm(101, 0, lion, croc, ele, gaz, bird); // Small Islands
+			auto pB = run_rm(999, 0, lion, croc, ele, gaz, bird);
+			require(pA.first != pB.first || pA.second != pB.second, "Randomized seeds change Player 1 starting island");
+			run_rm(555, 5, lion, croc, ele, gaz, bird); // Highland / land
+			require(lion && croc && ele && gaz && bird, "Map spawns lions, crocodiles, elephants, gazelles & birds");
 		}
 
 		// 3. Full Online TCP 2-Client lobby + gameplay + hud/fog sync test
@@ -641,10 +791,14 @@ public:
 			ScenarioSettings ss;
 			ss.width = ss.height = 48;
 			ss.cheating = true;
+			ss.fog_of_war = true;
+			ss.full_light = false;
 			ss.res = Resources(200, 200, 100, 100);
 			c1.send_scn_vars(ss);
 			c1.send_players_resize(3);
 			std::this_thread::sleep_for(std::chrono::milliseconds(80));
+			c1.send_set_player_color(1, 5);
+			c1.send_set_player_color(2, 7);
 			c1.claim_player(1);
 			c2.claim_player(2);
 			c1.send_ready(true);
@@ -681,6 +835,8 @@ public:
 
 			std::string tcp_save = (std::filesystem::temp_directory_path() / "deche-test-tcp-reload.deche").string();
 			require(srv.save_game(tcp_save), "Save running multiplayer match");
+			auto meta = World::peek_save(tcp_save);
+			require(meta.exists && meta.width == 48 && meta.player_count == 2, "Save slot metadata peeks cleanly");
 			c2.stop();
 			c1.stop();
 

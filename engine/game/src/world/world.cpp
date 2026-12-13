@@ -92,6 +92,8 @@ void World::load_scn(const ScenarioSettings &scn) {
 
 	this->scn.fixed_start = scn.fixed_start;
 	this->scn.explored = scn.explored;
+	this->scn.fog_of_war = scn.fog_of_war;
+	this->scn.full_light = scn.full_light;
 	this->scn.all_technologies = scn.all_technologies;
 	this->scn.cheating = scn.cheating;
 	this->scn.square = scn.square;
@@ -190,16 +192,19 @@ const Development *WorldView::player_dev(unsigned pid) const {
 }
 
 Entity *WorldView::find_trade_partner(const Entity &ship, IdPoolRef avoid) {
-	Entity *best = nullptr;
-	float best_d = -1.f;
+	Entity *best_ally = nullptr, *best_any = nullptr;
+	float d_ally = -1.f, d_any = -1.f;
 	for (auto &kv : w.entities) {
 		Entity &d = kv.second;
 		if (d.ref == avoid || d.type != EntityType::dock || !d.is_alive() || d.is_constructing()) continue;
-		if (!is_allied(ship.playerid, d.playerid)) continue;
 		float dist = std::hypot(d.x - ship.x, d.y - ship.y);
-		if (dist > best_d) { best_d = dist; best = &d; }
+		if (is_allied(ship.playerid, d.playerid)) {
+			if (dist > d_ally) { d_ally = dist; best_ally = &d; }
+		} else if (d.playerid != Player::gaia) {
+			if (dist > d_any) { d_any = dist; best_any = &d; }
+		}
 	}
-	return best;
+	return best_ally ? best_ally : best_any;
 }
 
 const std::string &WorldView::civ_name(unsigned player) const {
@@ -368,6 +373,28 @@ void World::tick_entities() {
 			continue;
 		}
 		if (is_building(ent.type) || (is_resource(ent.type) && !is_live_animal(ent.type)) || ent.is_garrisoned()) continue;
+
+		if ((ent.type == EntityType::lion || ent.type == EntityType::crocodile) &&
+		    ent.is_alive() && ent.state == EntityState::alive && ent.target_ref == invalid_ref &&
+		    (fog_ticks & 7) == (unsigned(ent.ref.first) & 7)) {
+			Entity *prey = nullptr;
+			float best_p = 3.5f * 3.5f;
+			for (auto &pkv : entities) {
+				Entity &u = pkv.second;
+				if (!u.is_alive() || u.is_garrisoned() || u.playerid < first_player_idx ||
+				    u.is_building() || is_boat(u.type) || u.type == EntityType::bird1) continue;
+				float d2 = (u.x - ent.x) * (u.x - ent.x) + (u.y - ent.y) * (u.y - ent.y);
+				if (d2 >= best_p) continue;
+				bool near_tc = false;
+				for (const auto &tckv : entities) {
+					const Entity &tc = tckv.second;
+					if (tc.type == EntityType::town_center && tc.is_alive() &&
+					    std::hypot(tc.x - u.x, tc.y - u.y) < 10.f) { near_tc = true; break; }
+				}
+				if (!near_tc) { best_p = d2; prey = &u; }
+			}
+			if (prey) ent.task_attack(*prey);
+		}
 
 		if (ent.cooldown) --ent.cooldown;
 		bool alive = ent.is_alive();
@@ -570,6 +597,12 @@ void World::tick_players() {
 		}
 	}
 
+	if (map_mode == 2 && campaign_loaded && !campaign_has_enemies) {
+		if (first_player_idx < players.size() && !players[first_player_idx].alive)
+			stop(0);
+		return;
+	}
+
 	if (alive_teams.size() <= 1) {
 		// game has ended. if no teams remain, gaia 'wins'. otherwise: remaining team
 		stop(alive_teams.empty() ? 0 : *alive_teams.begin());
@@ -594,12 +627,15 @@ void World::stop(unsigned team) {
 }
 
 void World::update_fog() {
+	uint8_t base_v = (scn.full_light || (scn.explored && !scn.fog_of_war)) ? 2 : scn.explored ? 1 : 0;
 	if (player_fog.size() != players.size()) {
-		player_fog.assign(players.size(), std::vector<uint8_t>(size_t(t.w) * t.h, scn.explored ? 2 : 0));
+		player_fog.assign(players.size(), std::vector<uint8_t>(size_t(t.w) * t.h, base_v));
 	}
-	if (scn.explored || !t.w || !t.h) return;
-	for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
-		for (auto &v : player_fog[pid]) if (v == 2) v = 1;
+	if (scn.full_light || (scn.explored && !scn.fog_of_war) || !t.w || !t.h) return;
+	if (scn.fog_of_war) {
+		for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
+			for (auto &v : player_fog[pid]) if (v == 2) v = 1;
+		}
 	}
 	for (const auto &kv : entities) {
 		const Entity &e = kv.second;
@@ -617,8 +653,9 @@ void World::update_fog() {
 			case EntityType::fishing_boat: case EntityType::transport_boat: case EntityType::trade_boat: r = 6; break;
 			case EntityType::archer: case EntityType::cavalry: case EntityType::camel: case EntityType::slinger:
 			case EntityType::swordsman: case EntityType::elephant_archer: r = 5; break;
-			case EntityType::bigdaddy: case EntityType::photon_man: case EntityType::emc2:
-			case EntityType::pow: case EntityType::medusa: r = 9; break;
+			case EntityType::bigdaddy: case EntityType::big_momma: case EntityType::photon_man:
+			case EntityType::emc2: case EntityType::pow: case EntityType::medusa:
+			case EntityType::stormbilly: r = 9; break;
 			default: r = 4; break;
 			}
 		}
@@ -783,7 +820,8 @@ void World::push_hud_sync() {
 
 void World::push_fog_sync() {
 	Server *ss = dynamic_cast<Server *>(this->s);
-	if (!ss || scn.explored) return;
+	bool full = scn.full_light || (scn.explored && !scn.fog_of_war);
+	if (!ss || full) return;
 	for (unsigned pid = first_player_idx; pid < players.size() && pid < player_fog.size(); ++pid) {
 		if (players[pid].type != PlayerType::human) continue;
 		NetPkg pkg;
@@ -1091,7 +1129,8 @@ void World::entity_task(WorldEvent &ev) {
 			Entity *target = entities.try_get(task.ref2);
 			if (!target)
 				break;
-			if (target->playerid != ent->playerid && target->playerid != Player::gaia &&
+			if (ent->type != EntityType::trade_boat &&
+			    target->playerid != ent->playerid && target->playerid != Player::gaia &&
 			    players.at(ent->playerid).init.team != 0 &&
 			    players.at(ent->playerid).init.team == players.at(target->playerid).init.team)
 				break;
@@ -1165,6 +1204,10 @@ void World::send_initial_player_data(unsigned i, PlayerSetting &p) {
 	s->broadcast(pkg);
 	pkg.set_player_team(i, p.team);
 	s->broadcast(pkg);
+	if (p.color) {
+		pkg.set_player_color(i, p.color);
+		s->broadcast(pkg);
+	}
 }
 
 void World::sanitize_player_settings(Server &ss) {
@@ -1256,12 +1299,14 @@ void World::create_players() {
 			views.emplace(kv.second.ref, NetCamSet());
 		// TODO send view to client
 	}
-	player_fog.assign(players.size(), std::vector<uint8_t>(size, scn.explored ? 2 : 0));
+	uint8_t base_fog = (scn.full_light || (scn.explored && !scn.fog_of_war)) ? 2 : scn.explored ? 1 : 0;
+	player_fog.assign(players.size(), std::vector<uint8_t>(size, base_fog));
 	if (map_mode == 2 && campaign_loaded) {
 		for (unsigned i = first_player_idx; i < players.size() && i - 1 < 8; ++i) {
 			const auto &cp = campaign_data.players[i - 1];
 			if (!cp.name.empty()) players[i].init.name = cp.name;
 			players[i].res = Resources(cp.wood, cp.food, cp.gold, cp.stone);
+			players[i].development.age = 1;
 			// Map Player 1's diplomacy (0 = allied -> team 1; enemy -> separate team i).
 			uint8_t rel = campaign_data.players[0].diplomacy[i - 1];
 			if (i > 1) {
@@ -1582,6 +1627,7 @@ void World::create_entities() {
 	train_queues.clear();
 	strategy_ticks = 0;
 	wonder_team = wonder_ticks = objective_team = objective_ticks = 0;
+	campaign_has_enemies = false;
 	gate_owners.assign(size_t(t.w) * t.h, 0);
 
 	if (map_mode == 2 && campaign_loaded && !campaign_data.objects.empty()) {
@@ -1632,7 +1678,10 @@ void World::create_entities() {
 			case 66: out = E::gold; is_res = true; return true;
 			case 102: out = E::stone; is_res = true; return true;
 			case 65: case 384: case 262: out = E::gazelle; is_res = true; return true;
-			case 48: case 90: case 1: case 89: case 126: case 362: out = E::elephant; is_res = true; return true;
+			case 48: case 90: out = E::elephant; is_res = true; return true;
+			case 126: case 89: out = E::lion; is_res = true; return true;
+			case 1: case 362: out = E::crocodile; is_res = true; return true;
+			case 95: case 96: out = E::bird1; return true;
 			case 52: case 53: case 260: case 263: case 370: out = E::fish; is_res = true; return true;
 			case 159: case 10: out = E::artifact; is_obj = true; return true;
 			case 158: case 163: out = E::ruins; is_obj = true; return true;
@@ -1647,6 +1696,19 @@ void World::create_entities() {
 			default: return false;
 			}
 		};
+		unsigned age_cap_p1 = 4;
+		{
+			std::string low = campaign_briefing;
+			for (char &ch : low) if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
+			if (low.find("advance to the tool age") != std::string::npos ||
+			    low.find("foraging") != std::string::npos ||
+			    low.find("7 villagers") != std::string::npos)
+				age_cap_p1 = 1;
+			else if (low.find("advance to the bronze age") != std::string::npos)
+				age_cap_p1 = 2;
+			else if (low.find("advance to the iron age") != std::string::npos)
+				age_cap_p1 = 3;
+		}
 		size_t tree_count = 0;
 		for (const auto &obj : campaign_data.objects) {
 			if (obj.player >= players.size()) continue;
@@ -1663,21 +1725,35 @@ void World::create_entities() {
 			} else if (is_obj) {
 				add_objective(et, obj.player, float(ix), float(iy));
 			} else if (is_bld) {
-				if (can_place(et, ix, iy)) {
+				if (can_place(et, ix, iy) || !t.is_obstructed(ix, iy)) {
 					add_building(et, obj.player, ix, iy);
-					unsigned unlock = unlock_age(et);
-					if (players[obj.player].development.age < unlock) players[obj.player].development.age = unlock;
+					if (obj.player >= first_player_idx) {
+						unsigned unlock = unlock_age(et);
+						if (obj.player == 1) unlock = std::min(unlock, age_cap_p1);
+						if (players[obj.player].development.age < unlock) players[obj.player].development.age = unlock;
+					}
 				}
 			} else {
 				add_unit(et, obj.player, obj.x, obj.y, obj.angle);
-				unsigned unlock = unlock_age(et);
-				if (players[obj.player].development.age < unlock) players[obj.player].development.age = unlock;
+				if (obj.player >= first_player_idx) {
+					unsigned unlock = unlock_age(et);
+					if (obj.player == 1) unlock = std::min(unlock, age_cap_p1);
+					if (players[obj.player].development.age < unlock) players[obj.player].development.age = unlock;
+				}
 			}
 		}
 		bool p1_alive = false;
-		for (const auto &kv : entities)
-			if (kv.second.playerid == 1 && !is_objective(kv.second.type)) { p1_alive = true; break; }
+		unsigned p1_team = first_player_idx < players.size() ? players[first_player_idx].init.team : 1u;
+		for (const auto &kv : entities) {
+			const Entity &ent = kv.second;
+			if (ent.playerid == 1 && !is_objective(ent.type)) p1_alive = true;
+			if (ent.playerid >= 2 && ent.playerid < players.size() && !is_objective(ent.type) &&
+			    players[ent.playerid].init.team != p1_team)
+				campaign_has_enemies = true;
+		}
 		if (p1_alive) {
+			for (unsigned i = first_player_idx; i < players.size(); ++i)
+				if (!players[i].has_entities()) players[i].alive = false;
 			update_fog();
 			return;
 		}
@@ -1713,6 +1789,8 @@ void World::create_entities() {
 	const double villager_radius = 4.0;
 	std::vector<std::pair<int,int>> bases;
 	bool changed_coast = false;
+	std::array<unsigned, 8> sec_order{0, 1, 2, 3, 4, 5, 6, 7};
+	std::shuffle(sec_order.begin(), sec_order.end(), std::mt19937(scn.seed));
 
 	// create player stuff
 	for (unsigned pid = first_player_idx; pid < this->players.size(); ++pid) {
@@ -1720,11 +1798,12 @@ void World::create_entities() {
 
 		int t_x = (int)(eps_x + eps_hw * cos(angle) + unif_jx(re));
 		int t_y = (int)(eps_y + eps_hh * sin(angle) + unif_jy(re));
-		// Search each sector for a flat clearing. Fixed sectors keep all eight
-		// starting areas separate, even on the 48-tile tutorial maps.
+		// Search each sector for a flat clearing. Shuffling sec_order guarantees
+		// every player starts in a randomized sector matching Terrain::random_map_pc.
 		if (!pc_tiles.empty() || non_gaia_players() > 4) {
 			const int sectors[][2] = {{0,0},{2,2},{2,0},{0,2},{1,0},{1,2},{0,1},{2,1}};
-			const auto &sector = sectors[pid-first_player_idx];
+			unsigned s_idx = scn.fixed_start ? (pid - first_player_idx) % 8u : sec_order[(pid - first_player_idx) % 8u];
+			const auto &sector = sectors[s_idx];
 			int size = t.w/3, best = INT_MAX;
 			// A 15x15 clearing fits even in the smallest sector. Search the
 			// full interior rather than testing only its center on small maps.
@@ -1788,7 +1867,8 @@ void World::create_entities() {
 		// Give every base distinct gathering sites outside the starting buildings.
 		// Vary which side has fruit without changing the distance to a first meal.
 		int side = re()%2 ? 1 : -1;
-		for (int i=0;i<3;++i) add_resource(EntityType::gazelle,t_x+3+i,t_y+6,0);
+		for (int i=0; i<3; ++i) add_resource(EntityType::gazelle, t_x+3+i, t_y+6, 0);
+		add_unit(EntityType::bird1, Player::gaia, float(t_x + side * 4), float(t_y - 4), float(unif(re)));
 		for (int i=0; i<6; ++i) add_berries(t_x+side*6+i%3-1, t_y+i/3);
 		for (int i=0; i<4; ++i) {
 			add_gold(t_x+i%2, t_y+side*6+i/2);
@@ -1819,29 +1899,42 @@ void World::create_entities() {
 		if (is_water(Terrain::tile_type(t.tile_at(x,y))) && !t.is_obstructed(x,y))
 			add_resource(EntityType::fish,x,y,12);
 	}
-	// Scatter small, contested gathering sites and wild animals across the land between bases.
-	for (unsigned i = 0; i < t.w * t.h / 220; ++i) {
+	// Scatter small, contested gathering sites and complete wildlife across the map.
+	for (unsigned i = 0; i < t.w * t.h / 180; ++i) {
 		int x = 3 + re() % (t.w - 6), y = 3 + re() % (t.h - 6);
 		if (!can_place(EntityType::house, x, y)) continue;
-		if (i % 8 == 6) {
+		if (i % 10 == 6) {
 			for (int j = 0; j < 3; ++j)
 				add_resource(EntityType::gazelle, float(x + j % 2), float(y + j / 2), 0);
 			continue;
 		}
-		if (i % 8 == 7) {
+		if (i % 10 == 7) {
 			for (int j = 0; j < 2; ++j)
 				add_resource(EntityType::elephant, float(x + j * 2), float(y), 0);
 			continue;
 		}
+		if (i % 10 == 8) {
+			add_resource(EntityType::lion, float(x), float(y), 0);
+			if (i % 20 == 8) add_resource(EntityType::lion, float(x + 1), float(y + 1), 0);
+			continue;
+		}
+		if (i % 10 == 9) {
+			add_resource(EntityType::crocodile, float(x), float(y), 0);
+			continue;
+		}
 		for (int j = 0; j < 4; ++j) {
 			int px = x + j % 2, py = y + j / 2;
-			switch (i % 8) {
+			switch (i % 10) {
 			case 0: add_gold(px, py); break;
 			case 1: add_stone(px, py); break;
 			case 2: add_berries(px, py); break;
 			default: add_resource(grass_tree(j), px, py, 0); break;
 			}
 		}
+	}
+	for (unsigned b = 0; b < std::max(4u, t.w / 18u); ++b) {
+		float bx = float(4 + re() % (t.w - 8)), by = float(4 + re() % (t.h - 8));
+		add_unit(EntityType::bird1, Player::gaia, bx, by, float(unif(re)));
 	}
 	// Place neutral artifacts and ruins on middle ground for Relic/Ruins victory.
 	unsigned obj_placed = 0;
@@ -1874,8 +1967,9 @@ void World::startup(UI_TaskInfo *info) {
 			if (kv.second >= first_player_idx && kv.second < players.size())
 				players[kv.second].type = PlayerType::human;
 		}
+		uint8_t base_fog = (scn.full_light || (scn.explored && !scn.fog_of_war)) ? 2 : scn.explored ? 1 : 0;
 		if (player_fog.size() != players.size())
-			player_fog.assign(players.size(), std::vector<uint8_t>(size_t(t.w) * t.h, scn.explored ? 2 : 0));
+			player_fog.assign(players.size(), std::vector<uint8_t>(size_t(t.w) * t.h, base_fog));
 		pkg.set_player_resize((uint16_t)scn.players.size());
 		s->broadcast(pkg);
 		for (unsigned i = 0; i < scn.players.size(); ++i)

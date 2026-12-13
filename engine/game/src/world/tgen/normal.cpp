@@ -3,6 +3,7 @@
 
 #include <perlin_noise.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <random>
 
@@ -44,6 +45,8 @@ bool Terrain::random_map_pc(unsigned script_index, unsigned player_count, std::v
 	const float max_r = std::min(w, h) * 0.48f;
 	const unsigned players_n = std::max(2u, player_count);
 	const int sectors[][2] = {{0,0},{2,2},{2,0},{0,2},{1,0},{1,2},{0,1},{2,1}};
+	std::array<unsigned, 8> sec_order{0, 1, 2, 3, 4, 5, 6, 7};
+	std::shuffle(sec_order.begin(), sec_order.end(), std::mt19937(seed));
 
 	for (unsigned y = 0; y < h; ++y) {
 		for (unsigned x = 0; x < w; ++x) {
@@ -59,12 +62,13 @@ bool Terrain::random_map_pc(unsigned script_index, unsigned player_count, std::v
 			bool is_ford = false;
 
 			if (cfg.by_player) {
-				// Separate island around each player's sector.
+				// Separate island around each player's randomized sector.
 				float best_island = 1e6f;
 				int sec_size = int(w) / 3;
 				for (unsigned p = 0; p < std::min(players_n, 8u); ++p) {
-					float ix = (sectors[p][0] + 0.5f) * sec_size;
-					float iy = (sectors[p][1] + 0.5f) * sec_size;
+					const auto &sec = sectors[sec_order[p]];
+					float ix = (sec[0] + 0.5f) * sec_size;
+					float iy = (sec[1] + 0.5f) * sec_size;
 					float r_lim = sec_size * (cfg.id == 0 ? 0.36f : 0.43f);
 					float d = std::hypot(float(x) - ix, float(y) - iy) / std::max(8.0f, r_lim);
 					best_island = std::min(best_island, d);

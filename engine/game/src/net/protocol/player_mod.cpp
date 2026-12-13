@@ -70,13 +70,14 @@ NetPlayerControl NetPkg::get_player_control() {
 			return NetPlayerControl(type, u16(1), str(2));
 		case NetPlayerControlType::set_civ:
 		case NetPlayerControlType::set_team:
+		case NetPlayerControlType::set_color:
 			pos += read("2H", args, pos);
 			return NetPlayerControl(type, u16(1), u16(2));
 		case NetPlayerControlType::set_score: {
 			NetPlayerScore ps{};
 			unsigned flags;
 
-			pos += read("HBi6IlB", args, pos);
+			pos += read("2HBi6IlB", args, pos);
 			ps.playerid = u16(1);
 			ps.team = u16(2);
 			ps.age = u8(3);
@@ -111,6 +112,10 @@ void NetPkg::set_player_civ(uint16_t idx, uint16_t civ) {
 
 void NetPkg::set_player_team(uint16_t idx, uint16_t team) {
 	playermod2(NetPlayerControlType::set_team, idx, team);
+}
+
+void NetPkg::set_player_color(uint16_t idx, uint16_t color) {
+	playermod2(NetPlayerControlType::set_color, idx, color);
 }
 
 void NetPkg::set_player_name(uint16_t idx, const std::string &s) {

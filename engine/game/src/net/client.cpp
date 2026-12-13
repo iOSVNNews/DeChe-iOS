@@ -22,10 +22,13 @@ void LocalClient::set_scn_vars(const ScenarioSettings &scn) {
 
 	this->scn.fixed_start = scn.fixed_start;
 	this->scn.explored = scn.explored;
+	this->scn.fog_of_war = scn.fog_of_war;
+	this->scn.full_light = scn.full_light;
 	this->scn.all_technologies = scn.all_technologies;
 	this->scn.cheating = scn.cheating;
 	this->scn.square = scn.square;
 	this->scn.wrap = scn.wrap;
+	this->scn.type = scn.type;
 
 	// scn.restricted is not copied for obvious reasons
 
@@ -337,6 +340,12 @@ void Client::send_set_player_team(unsigned idx, unsigned team) {
 	send(pkg);
 }
 
+void Client::send_set_player_color(unsigned idx, unsigned color) {
+	NetPkg pkg;
+	pkg.set_player_color(idx, color);
+	send(pkg);
+}
+
 void Client::entity_train(IdPoolRef src, EntityType type) {
 	NetPkg pkg;
 	pkg.entity_train(src, type);
@@ -396,6 +405,16 @@ void Client::playermod(const NetPlayerControl &ctl) {
 
 			if (pos < scn.players.size())
 				scn.players[pos].team = p.second;
+
+			break;
+		}
+		case NetPlayerControlType::set_color: {
+			auto p = std::get<std::pair<uint16_t, uint16_t>>(ctl.data);
+
+			unsigned pos = p.first;
+
+			if (pos < scn.players.size())
+				scn.players[pos].color = p.second;
 
 			break;
 		}
@@ -591,10 +610,13 @@ void Client::set_scn_vars(const ScenarioSettings &scn) {
 
 	this->scn.fixed_start = scn.fixed_start;
 	this->scn.explored = scn.explored;
+	this->scn.fog_of_war = scn.fog_of_war;
+	this->scn.full_light = scn.full_light;
 	this->scn.all_technologies = scn.all_technologies;
 	this->scn.cheating = scn.cheating;
 	this->scn.square = scn.square;
 	this->scn.wrap = scn.wrap;
+	this->scn.type = scn.type;
 
 	// scn.restricted is not copied for obvious reasons
 
