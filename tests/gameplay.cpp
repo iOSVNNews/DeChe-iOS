@@ -423,12 +423,12 @@ public:
 		TechMask tm; tm.set(Upgrade::axeman); tm.set(Upgrade::inf_armor1); tm.set(Upgrade::tool_working);
 		u1.apply_upgrades(tm);
 		require(u1.stats.maxhp == 50 && u1.stats.attack == 7 && u1.melee_armor() == 2, "Axeman + Tool Working + Infantry Armor");
-		require(e2.hit(WorldView(upg), find(upg, ET::slinger, 1)), "Slinger hits enemy");
+		WorldView uwv(upg);
+		require(e2.hit(uwv, find(upg, ET::slinger, 1)), "Slinger hits enemy");
 		auto &arc2 = find(upg, ET::archer, 2);
 		unsigned arc_before = arc2.stats.hp;
-		arc2.hit(WorldView(upg), find(upg, ET::slinger, 1));
+		arc2.hit(uwv, find(upg, ET::slinger, 1));
 		require(arc2.stats.hp == arc_before - (pc::slinger.attack + 2), "Slinger deals +2 bonus vs archer");
-		WorldView uwv(upg);
 		require(uwv.walkable(20, 12, false, 1) && !uwv.walkable(20, 12, false, 2), "Gate passes friendly units and blocks enemies");
 
 		World large;
