@@ -20,10 +20,6 @@ static io::DrsId unit_slp(const Entity &ent, EntityState state, const EntityImgI
 		return (io::DrsId)alv;
 	};
 	if (state != ST::dying && state != ST::decaying) {
-		if (ent.type == ET::photon_man) return pick(337, 223, 681, 439);
-		if (ent.type == ET::emc2) return pick(316, 208, 659, 420);
-		if (ent.type == ET::medusa) return pick(319, 210, 662, 423);
-		if (ent.type == ET::bigdaddy) return pick(771, 764, 794, 781);
 		if (ent.type == ET::melee1 && ent.has(U::axeman)) return pick(311, 205, 654, 415);
 		if (ent.type == ET::swordsman) {
 			if (ent.has(U::long_sword) || ent.has(U::legion)) return pick(333, 219, 677, 436);
@@ -281,6 +277,8 @@ void UICache::load_entities() {
 					img = ent.state == EntityState::decaying ? io::DrsId::ent_decay_tree : io::DrsId::ent_dead_tree2;
 					break;
 				case EntityType::gazelle:
+				case EntityType::alligator: case EntityType::dead_alligator:
+				case EntityType::lion: case EntityType::dead_lion:
 				case EntityType::dead_gazelle:
 				case EntityType::elephant:
 				case EntityType::dead_elephant:
@@ -292,8 +290,12 @@ void UICache::load_entities() {
 					if (ent.type == EntityType::fish) {
 						gif = (io::DrsId)458;
 						frame = 3 + (SDL_GetTicks() / 135 + unsigned(ent.x) * 3 + unsigned(ent.y) * 5) % 23;
-					} else if (ent.type == EntityType::dead_gazelle || ent.type == EntityType::dead_elephant) {
-						gif = (io::DrsId)(ent.type == EntityType::dead_gazelle ? 392 : 386);
+					} else if (ent.type == EntityType::alligator || ent.type == EntityType::lion) {
+						bool gator=ent.type==EntityType::alligator;
+						gif=(io::DrsId)(ent.state==EntityState::attack ? (gator?217:222) :
+							ent.state==EntityState::alive ? (gator?433:497) : (gator?673:680));
+					} else if (is_carcass(ent.type)) {
+						gif = (io::DrsId)(ent.type==EntityType::dead_alligator ? 391 : ent.type==EntityType::dead_lion ? 397 : ent.type == EntityType::dead_gazelle ? 392 : 386);
 						unsigned direction = 1 + unsigned(ent.x) % 3;
 						frame = direction * 4;
 					} else if (ent.type == EntityType::gazelle) {

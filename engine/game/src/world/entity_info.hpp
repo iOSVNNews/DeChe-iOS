@@ -83,6 +83,11 @@ enum class EntityType {
 	emc2,
 	pow,
 	medusa,
+	bigmomma,
+	alligator,
+	dead_alligator,
+	lion,
+	dead_lion,
 	max,
 };
 
@@ -99,7 +104,7 @@ static bool constexpr is_building(EntityType t) {
 }
 
 static bool constexpr is_resource(EntityType t) {
-	return t >= EntityType::gazelle && t <= EntityType::dead_tree2;
+	return (t >= EntityType::gazelle && t <= EntityType::dead_tree2) || (t >= EntityType::alligator && t <= EntityType::dead_lion);
 }
 
 static bool constexpr is_objective(EntityType t) {
@@ -115,11 +120,11 @@ static bool constexpr is_tree(EntityType t) {
 }
 
 constexpr bool is_live_animal(EntityType t) {
-	return t==EntityType::gazelle || t==EntityType::elephant;
+	return t==EntityType::gazelle || t==EntityType::elephant || t==EntityType::alligator || t==EntityType::lion;
 }
 
 constexpr bool is_carcass(EntityType t) {
-	return t==EntityType::dead_gazelle || t==EntityType::dead_elephant;
+	return t==EntityType::dead_gazelle || t==EntityType::dead_elephant || t==EntityType::dead_alligator || t==EntityType::dead_lion;
 }
 
 constexpr bool is_huntable(EntityType t) {
@@ -139,11 +144,11 @@ constexpr bool is_ranged_unit(EntityType t) {
 	return t==EntityType::archer || t==EntityType::horse_archer || t==EntityType::chariot_archer ||
 	       t==EntityType::elephant_archer || t==EntityType::slinger || t==EntityType::ballista ||
 	       t==EntityType::warship || t==EntityType::tower ||
-	       (t>=EntityType::bigdaddy && t<=EntityType::medusa);
+	       (t>=EntityType::bigdaddy && t<=EntityType::bigmomma);
 }
 
 constexpr bool is_cheat_unit(EntityType t) {
-	return t>=EntityType::bigdaddy && t<=EntityType::medusa;
+	return t>=EntityType::bigdaddy && t<=EntityType::bigmomma;
 }
 
 constexpr bool is_soldier(EntityType t) {

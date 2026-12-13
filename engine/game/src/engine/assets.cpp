@@ -259,7 +259,7 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 		// Extra PC animation sheets share the asset cache across world, units, and units2 atlases.
 		for (const auto &unit : entity_img_info) {
 			if (unit.type < EntityType::builder || unit.type==EntityType::melee1 || unit.type==EntityType::priest) continue;
-			bool in_units2 = unit.type == EntityType::elephant_archer || unit.type == EntityType::fire_galley;
+			bool in_units2 = is_cheat_unit(unit.type) || unit.type == EntityType::elephant_archer || unit.type == EntityType::fire_galley;
 			bool in_extra = !in_units2 && (unit.type >= EntityType::horse_archer && unit.type <= EntityType::chariot);
 			auto &target = in_units2 ? extra_units2 : in_extra ? extra_units : buildings;
 			for (auto id : {unit.slp_die,unit.slp_decay,unit.slp_attack,unit.slp_moving,unit.slp_alive}) {
@@ -268,7 +268,7 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 					target[id].load(drs_graphics,pal.get(),id);
 			}
 		}
-		for (unsigned key : {626u,479u,478u,331u,392u,428u,667u,324u,386u,215u,458u,
+		for (unsigned key : {217u,433u,673u,391u,222u,497u,680u,397u,626u,479u,478u,331u,392u,428u,667u,324u,386u,215u,458u,
 		                     25u,44u,23u,42u,593u,236u,31u,50u,474u,648u,691u,693u,639u,640u,244u,248u,250u})
 			if (!buildings.count((DrsId)key) && !extra_units.count((DrsId)key) && !extra_units2.count((DrsId)key) &&
 			    drs_graphics.contains((DrsId)key, DrsKind::slp))

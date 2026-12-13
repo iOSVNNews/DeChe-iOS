@@ -401,6 +401,43 @@ public:
 				++damaged_archers;
 		require(damaged_archers == 2, "Catapult deals splash damage to nearby enemies");
 
+		{
+			TestServer ts;
+			World w;
+			setup(w,ts);
+			w.add_unit(ET::villager,1,11,10);
+			w.add_resource(ET::alligator,14,10,0);
+			auto &hunter=find(w,ET::villager,1);
+			auto &animal=find(w,ET::alligator,0);
+			require(hunter.task_attack(animal) && hunter.type==ET::hunter,"Target crocodile");
+			for (int i=0;i<9*DEFAULT_TICKS_PER_SECOND;++i) w.tick_entities();
+			require(find(w,ET::dead_alligator,0).is_alive(),"Crocodile yields food");
+		}
+		{
+			std::set<std::pair<int,int>> starts;
+			TestServer ts;
+			for (unsigned seed=41;seed<47;++seed) {
+				World w;
+				w.s=&ts;
+				w.map_mode=1; w.random_map=0;
+				w.scn.seed=seed;
+				w.scn.width=w.scn.height=120;
+				w.known_map=true;
+				for (unsigned pid=1;pid<=8;++pid) w.scn.players.emplace_back("P",0,(pid%3)+1,Resources());
+				w.create_terrain();
+				for (int y=20;y<120;y+=40) for (int x=20;x<120;x+=40)
+					if (x!=60 || y!=60) require(w.pc_tiles[y*120+x]!=1 && w.pc_tiles[y*120+x]!=22, "Eight island centers before placement");
+				w.create_players();
+				w.create_entities();
+				auto &base=find(w,ET::town_center,1);
+				starts.emplace(int(base.x)/40,int(base.y)/40);
+				require(w.player_fog[1][0]==1 && WorldView(w).is_allied(1,4) && !WorldView(w).is_allied(1,2), "Known terrain with fog and custom alliances");
+				w.permanent_vision=true;
+				w.update_fog();
+				require(w.player_fog[1][0]==2,"Full map without fog");
+			}
+			require(starts.size()>1,"New random seeds rotate starting sectors");
+		}
 		// Fog of war, 10 PC random maps, and binary Save/Load round-trip.
 		World fow;
 		TestServer fowServer;
@@ -627,13 +664,20 @@ public:
 			ch.apply_cheat(1, "full tech");
 			require(ch.development(1).age == 4 && ch.development(1).learned(Upgrade::legion) &&
 			        ch.development(1).learned(Upgrade::helepolis), "Full tech cheat");
-			for (const char *cu : {"bigdaddy", "photon man", "e=mc2 trooper", "pow", "medusa"})
+			for (const char *cu : {"bigdaddy", "photon man", "e=mc2 trooper", "pow", "medusa", "big momma"})
 				ch.apply_cheat(1, cu);
 			ch.tick();
 			unsigned cheats_alive = 0;
 			for (const auto &kv : ch.entities)
 				if (kv.second.playerid == 1 && is_cheat_unit(kv.second.type) && kv.second.is_alive()) ++cheats_alive;
-			require(cheats_alive == 5, "All 5 cheat units must spawn alive");
+			require(cheats_alive == 6, "All 6 cheat units must spawn alive");
+			ch.apply_cheat(1, "steroids");
+			auto hr=ch.spawn_building(ET::house,1,12,10);
+			auto &house=ch.entities.at(hr);
+			auto &builder=find(ch,ET::villager,1);
+			WorldView chView(ch);
+			require(builder.task_attack(house) && house.hit(chView,builder) && !house.is_constructing() &&
+			        house.stats.hp==house.stats.maxhp, "Instant house has full health");
 			ch.apply_cheat(1, "home run");
 			require(ch.gameover && chSrv.winner == 1, "Home run cheat victory");
 		}

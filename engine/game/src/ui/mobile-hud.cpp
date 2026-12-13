@@ -539,7 +539,7 @@ void UICache::show_mobile_hud() {
 				{"quarry", "+1000 Đá"}, {"all res", "+10k Tất cả"}, {"reveal map", "Mở bản đồ"},
 				{"no fog", "Tắt sương mù"}, {"steroids", "Xây/Luyện 1s"}, {"full tech", "Lên Đời IV + Thần"},
 				{"bigdaddy", "Lính: Big Daddy"}, {"photon man", "Lính: Photon Man"}, {"e=mc2 trooper", "Lính: Pháo E=MC2"},
-				{"pow", "Lính: Baby POW"}, {"medusa", "Lính: Medusa"}, {"hoyohoyo", "Phù thủy 600HP"},
+				{"big momma", "Xe Big Momma"}, {"pow", "Lính: Baby POW"}, {"medusa", "Lính: Medusa"}, {"hoyohoyo", "Phù thủy 600HP"},
 				{"dark rain", "Cung R siêu cấp"}, {"diediedie", "Diệt toàn bộ AI"}, {"home run", "Thắng ngay"},
 			};
 			float cw = std::max(110.0f, (pw - 56*u) / 3.0f);

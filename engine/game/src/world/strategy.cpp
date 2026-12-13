@@ -488,6 +488,8 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 		}
 		return "Cheat OK: Đã lên Đời IV!";
 	}
+	if (code=="big momma" || code=="bigmomma")
+		return spawn_cheat_unit(EntityType::bigmomma) ? "Đã gọi Big Momma" : "Không đủ chỗ trống gần nhà";
 	if (code == "bigdaddy" || code == "big daddy")
 		return spawn_cheat_unit(EntityType::bigdaddy) ? "Cheat OK: Đã gọi Big Daddy!" : "Không đủ chỗ trống gần nhà";
 	if (code == "photon man")

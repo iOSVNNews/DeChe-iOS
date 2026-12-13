@@ -353,6 +353,13 @@ bool Entity::tick(WorldView &wv) noexcept {
 	if (is_garrisoned())
 		return false;
 
+	if (type == EntityType::bird1) {
+		// Birds cross water and buildings without occupying a land path.
+		float dx=std::cos(angle)*1.5f/DEFAULT_TICKS_PER_SECOND, dy=std::sin(angle)*1.5f/DEFAULT_TICKS_PER_SECOND;
+		if (!wv.inside(x+dx,y+dy)) { angle=std::fmod(angle+3.141593f,6.283185f); return true; }
+		x+=dx; y+=dy;
+		return true;
+	}
 	if (delivering()) {
 		auto *site = wv.try_get(drop);
 		if (!site || !site->is_alive() || site->playerid != playerid) {
@@ -452,12 +459,14 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 	if (is_live_animal(type)) {
 		unsigned atk = get_atk(aggressor.stats);
 		if (stats.hp <= atk) {
-			set_type(type == EntityType::gazelle ? EntityType::dead_gazelle : EntityType::dead_elephant, true);
+			set_type(type==EntityType::alligator ? EntityType::dead_alligator :
+				type==EntityType::lion ? EntityType::dead_lion :
+				type==EntityType::gazelle ? EntityType::dead_gazelle : EntityType::dead_elephant,true);
 			target_ref = invalid_ref;
 			return set_state(EntityState::alive);
 		}
 		stats.hp -= atk;
-		if (type == EntityType::elephant && target_ref == invalid_ref) {
+		if (type != EntityType::gazelle && target_ref == invalid_ref) {
 			task_attack(aggressor);
 		} else if (type == EntityType::gazelle && state == EntityState::alive) {
 			float dx = x - aggressor.x, dy = y - aggressor.y;
@@ -604,10 +613,11 @@ bool Entity::task_attack(Entity &e) noexcept {
 	if (e.ref == ref)
 		return false;
 
-	if (!is_alive() || is_garrisoned() || is_building() || (is_resource(type) && type != EntityType::elephant) ||
+	if (!is_alive() || is_garrisoned() || is_building() || (is_resource(type) && (!is_live_animal(type) || type==EntityType::gazelle)) ||
 	    !e.is_alive() || e.is_garrisoned() || (playerid == e.playerid && !can_build(e) && !can_farm(e) && !can_board(e) && !can_heal(e) && type != EntityType::trade_boat))
 		return false;
 
+	if (e.type==EntityType::bird1) return false;
 	if ((e.type==EntityType::fish) != (type==EntityType::fishing_boat)) return false;
 	if (type==EntityType::trade_boat) {
 		if (e.type != EntityType::dock || !e.is_alive() || e.is_constructing()) return false;
@@ -639,6 +649,8 @@ bool Entity::task_attack(Entity &e) noexcept {
 			case EntityType::dead_gazelle:
 			case EntityType::elephant:
 			case EntityType::dead_elephant:
+			case EntityType::alligator: case EntityType::dead_alligator:
+			case EntityType::lion: case EntityType::dead_lion:
 				newtype=EntityType::hunter;
 				break;
 			case EntityType::gold:
@@ -801,6 +813,8 @@ bool Entity::imgtick(unsigned n) noexcept {
 	} else if (is_live_animal(type)) {
 		mult = state == EntityState::moving || state == EntityState::attack_follow ? 8 :
 			state == EntityState::attack ? 10 : type == EntityType::gazelle ? 12 : 10;
+		if (type==EntityType::alligator) mult=state==EntityState::attack ? 15 : state==EntityState::alive ? 1 : 10;
+		if (type==EntityType::lion && state==EntityState::attack_follow) mult=12;
 		float rate = state == EntityState::moving || state == EntityState::attack_follow ? 0.4f :
 			state == EntityState::attack ? 0.5f : 0.1f;
 		subimage = fmodf(subimage + n * rate, mult) + face * mult;

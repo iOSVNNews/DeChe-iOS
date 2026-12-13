@@ -61,11 +61,12 @@ const std::vector<EntityImgInfo> entity_img_info {
 	{EntityType::transport_boat, 1, 5, 4, 1, 1, 0, 1, 1, (DrsId)262, (DrsId)262, (DrsId)647, (DrsId)647, (DrsId)647, (DrsId)647},
 	{EntityType::fire_galley, 9, 5, 4, 1, 20, 15, 9, 9, (DrsId)262, (DrsId)262, (DrsId)763, (DrsId)779, (DrsId)779, (DrsId)792},
 	{EntityType::trade_boat, 1, 5, 4, 1, 1, 0, 1, 1, (DrsId)262, (DrsId)262, (DrsId)639, (DrsId)639, (DrsId)639, (DrsId)639},
-	{EntityType::bigdaddy, 13, 15, 14, 10, 14, 13, 10, 10, (DrsId)322, (DrsId)381, (DrsId)213, (DrsId)665, (DrsId)665, (DrsId)426},
-	{EntityType::photon_man, 5, 10, 9, 6, 10, 9, 10, 10, (DrsId)308, (DrsId)367, (DrsId)203, (DrsId)652, (DrsId)652, (DrsId)413},
-	{EntityType::emc2, 1, 4, 3, 3, 25, 18, 4, 4, (DrsId)313, (DrsId)372, (DrsId)207, (DrsId)656, (DrsId)656, (DrsId)417},
-	{EntityType::pow, 9, 18, 17, 6, 9, 8, 10, 10, (DrsId)343, (DrsId)403, (DrsId)227, (DrsId)651, (DrsId)651, (DrsId)445},
-	{EntityType::medusa, 13, 13, 12, 6, 13, 12, 10, 10, (DrsId)320, (DrsId)379, (DrsId)211, (DrsId)663, (DrsId)663, (DrsId)424},
+	{EntityType::bigdaddy, 1, 13, 12, 1, 4, 2, 4, 4, (DrsId)496, (DrsId)496, (DrsId)713, (DrsId)713, (DrsId)713, (DrsId)715},
+	{EntityType::photon_man, 1, 9, 8, 1, 2, 1, 10, 10, (DrsId)606, (DrsId)605, (DrsId)604, (DrsId)603, (DrsId)603, (DrsId)607},
+	{EntityType::emc2, 1, 9, 8, 1, 2, 1, 10, 10, (DrsId)606, (DrsId)605, (DrsId)604, (DrsId)603, (DrsId)603, (DrsId)607},
+	{EntityType::pow, 10, 20, 19, 6, 15, 10, 10, 10, (DrsId)805, (DrsId)806, (DrsId)804, (DrsId)808, (DrsId)808, (DrsId)807},
+	{EntityType::medusa, 6, 10, 9, 6, 15, 14, 15, 15, (DrsId)314, (DrsId)393, (DrsId)224, (DrsId)657, (DrsId)657, (DrsId)418},
+	{EntityType::bigmomma, 1, 13, 12, 1, 4, 2, 4, 4, (DrsId)496, (DrsId)496, (DrsId)809, (DrsId)809, (DrsId)809, (DrsId)810},
 };
 
 static EntityInfo from_pc(EntityType type, const pc::Rule &rule, const char *name) {
@@ -145,11 +146,16 @@ const std::vector<EntityInfo> entity_info {
 	{EntityType::dead_tree2, 5, 40, 0, 0, (unsigned)UnitIcon::wood, "Tree", Resources(0, 0, 0, 0)},
 	{EntityType::artifact, 4, 1, 0, 0, (unsigned)UnitIcon::artefact1, "Di vật", Resources(0, 0, 0, 0), 0, 0.9f},
 	{EntityType::ruins, 4, 1, 0, 0, (unsigned)UnitIcon::artefact2, "Phế tích", Resources(0, 0, 0, 0)},
-	{EntityType::bigdaddy, 5, 500, 300, 300, 10, "Big Daddy (Cheat)", Resources(), 0, 4.0f, 6, 1000},
-	{EntityType::photon_man, 5, 60, 20, 20, 6, "Photon Man (Cheat)", Resources(), 0, 1.8f, 10, 300},
+	{EntityType::bigdaddy, 5, 500, 300, 300, 10, "Big Daddy (Cheat)", Resources(), 0, 8.0f, 15, 3000},
+	{EntityType::photon_man, 5, 100, 15, 15, 6, "Photon Man (Cheat)", Resources(), 0, 2.f, 15, 200},
 	{EntityType::emc2, 5, 100, 300, 300, 9, "E=MC2 Trooper (Cheat)", Resources(), 0, 1.8f, 15, 1000},
-	{EntityType::pow, 5, 500, 50, 50, 31, "Baby POW (Cheat)", Resources(), 0, 2.5f, 12, 600},
+	{EntityType::pow, 5, 500, 50, 50, 31, "Baby POW (Cheat)", Resources(), 0, 3.f, 15, 1000},
 	{EntityType::medusa, 5, 125, 20, 20, 11, "Medusa (Cheat)", Resources(), 0, 2.5f, 5, 1000},
+	{EntityType::bigmomma, 5, 500, 60, 60, 10, "Big Momma", Resources(), 0, 8.f, 15, 1000},
+	{EntityType::alligator, 6, 20, 4, 0, (unsigned)UnitIcon::alligator, "Cá sấu", Resources(), 0, .5f, 0, 2000},
+	{EntityType::dead_alligator, 6, 100, 0, 0, (unsigned)UnitIcon::food, "Thịt cá sấu", Resources()},
+	{EntityType::lion, 6, 20, 2, 0, (unsigned)UnitIcon::lion, "Sư tử", Resources(), 0, 1.1f, 0, 1000},
+	{EntityType::dead_lion, 6, 100, 0, 0, (unsigned)UnitIcon::food, "Thịt sư tử", Resources()},
 };
 
 }

@@ -63,6 +63,10 @@ Entity *WorldView::try_get_alive(float x, float y, EntityType t) {
 	return closest;
 }
 
+bool WorldView::inside(float x,float y) const {
+	return x>=1 && y>=1 && x<w.t.w-1 && y<w.t.h-1;
+}
+
 Entity *WorldView::nearest_prey(float x, float y, unsigned pid, float radius) {
 	Entity *best = nullptr;
 	float limit = radius * radius;
@@ -655,7 +659,7 @@ void World::update_fog() {
 			case EntityType::archer: case EntityType::cavalry: case EntityType::camel: case EntityType::slinger:
 			case EntityType::swordsman: case EntityType::elephant_archer: r = 5; break;
 			case EntityType::bigdaddy: case EntityType::photon_man: case EntityType::emc2:
-			case EntityType::pow: case EntityType::medusa: r = 9; break;
+			case EntityType::pow: case EntityType::medusa: case EntityType::bigmomma: r = 9; break;
 			default: r = 4; break;
 			}
 		}
@@ -1671,7 +1675,10 @@ void World::create_entities() {
 			case 66: out = E::gold; is_res = true; return true;
 			case 102: out = E::stone; is_res = true; return true;
 			case 65: case 384: case 262: out = E::gazelle; is_res = true; return true;
-			case 48: case 90: case 1: case 89: case 126: case 362: out = E::elephant; is_res = true; return true;
+			case 95: case 96: out=E::bird1; return true;
+			case 1: case 362: out=E::alligator; is_res=true; return true;
+			case 89: case 126: out=E::lion; is_res=true; return true;
+			case 48: case 90: out = E::elephant; is_res = true; return true;
 			case 52: case 53: case 260: case 263: case 370: out = E::fish; is_res = true; return true;
 			case 159: case 10: out = E::artifact; is_obj = true; return true;
 			case 158: case 163: out = E::ruins; is_obj = true; return true;
@@ -1865,6 +1872,17 @@ void World::create_entities() {
 		unsigned x=2+re()%(t.w-4), y=2+re()%(t.h-4);
 		if (is_water(Terrain::tile_type(t.tile_at(x,y))) && !t.is_obstructed(x,y))
 			add_resource(EntityType::fish,x,y,12);
+	}
+	for (unsigned i=0; i<std::max(2u,t.w/36); ++i)
+		add_unit(EntityType::bird1, Player::gaia, 2+re()%(t.w-4), 2+re()%(t.h-4), float(unif(re)));
+	// Place crocodiles on free land close to a water tile.
+	unsigned reptiles=0;
+	for (unsigned i=0;i<t.w*t.h/3 && reptiles<t.w/24;++i) {
+		int x=2+re()%(t.w-4), y=2+re()%(t.h-4);
+		if (!is_water(Terrain::tile_type(t.tile_at(x+1,y))) || !can_place(EntityType::house,x,y)) continue;
+		if (std::any_of(bases.begin(),bases.end(),[&](auto b){return std::hypot(b.first-x,b.second-y)<10;})) continue;
+		add_resource(EntityType::alligator,x,y,0);
+		++reptiles;
 	}
 	// Scatter small, contested gathering sites and wild animals across the land between bases.
 	for (unsigned i = 0; i < t.w * t.h / 220; ++i) {
