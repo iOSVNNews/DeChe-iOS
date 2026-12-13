@@ -38,7 +38,7 @@ public:
 		eng->cfg.random_size=3;
 	}
 	static unsigned terrainSignature() {
-		const auto &t=eng->gv.t;
+		auto &t=eng->gv.t;
 		unsigned hash=2166136261u;
 		for (unsigned y=0;y<t.h;++y) for (unsigned x=0;x<t.w;++x)
 			hash=(hash^unsigned(Terrain::tile_type(t.tile_at(x,y))))*16777619u;
@@ -129,10 +129,10 @@ public:
 					throw std::runtime_error("Custom teams did not reach the match");
 		}
 	}
-	static void checkSlots() {
+	static bool checkSlots() {
 		auto &ui=eng->ui;
 		for (unsigned i=1;i<=12;++i)
-			if (bb::has_save_game(i)) return; // Never overwrite existing saves.
+			if (bb::has_save_game(i)) return false; // Never overwrite existing saves.
 		for (int i=0;i<12;++i) {
 			ui.bb_action(bb::save_game);
 			ui.bb_action(bb::save_slot_1+i);
@@ -143,6 +143,7 @@ public:
 		ui.bb_action(bb::save_slot_1+11);
 		if (ui.confirm_slot!=12 || ui.mobile_panel!=bb::save_game)
 			throw std::runtime_error("Missing overwrite confirmation");
+		return true;
 	}
 	static void checkPage(unsigned page) {
 		if (eng->ui.mobile_panel!=bb::build_menu || eng->ui.build_page!=page)
@@ -210,6 +211,7 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	const char *output = std::getenv("DECHE_RENDER_SMOKE");
 	if (!output) return false;
 	static Uint32 started = SDL_GetTicks();
+	static bool saved=false;
 	static unsigned original=0, islands=0;
 	static int home_frames = 0, game_frames = 0, stage = 0, release_after = 0;
 	if (!error.empty()) throw std::runtime_error(error);
@@ -248,11 +250,12 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		}
 		if (home_frames==17 && stage==4) {
 			auto *p=ImGui::FindWindowByName("Cài đặt##home");
-			if (!p || !p->Active || p->ScrollMax.y>2) throw std::runtime_error("Random map team settings overflow");
 			screenshot("island-settings.png");
+			if (!p || !p->Active || p->ScrollMax.y>2) throw std::runtime_error("Random map team settings overflow");
 			click(640,p->Pos.y+p->Size.y-32);
 		}
 		if (home_frames==26) {
+			if (stage==8 && !saved) return true;
 			if (stage==8) click(640,380);
 			else { click(640,298); ++stage; game_frames=0; }
 		}
@@ -470,7 +473,7 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			aoe::ui::MobileSmoke::checkMenu(true);
 			screenshot("menu.png");
 			original=aoe::ui::MobileSmoke::terrainSignature();
-			aoe::ui::MobileSmoke::checkSlots();
+			saved=aoe::ui::MobileSmoke::checkSlots();
 		}
 		if (game_frames == 197) {
 			screenshot("save-slots.png");
