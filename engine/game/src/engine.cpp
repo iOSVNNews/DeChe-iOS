@@ -317,7 +317,15 @@ void Engine::bb_quick_tick() {
 		scn.players.resize(n);
 		ScenarioSettings match;
 		match.width = match.height = cfg.map_tiles();
-		match.seed = (std::random_device{}() ^ unsigned(SDL_GetPerformanceCounter())) | 1u;
+		match.seed = std::random_device{}() ^ unsigned(SDL_GetPerformanceCounter());
+		if (cfg.map_mode==1) {
+			// Keep the whole layout reproducible from the seed while avoiding
+			// another start on the same island, even after reopening the app.
+			if (1u+match.seed%8u==cfg.last_sector)
+				match.seed ^= 1u+(match.seed/8u)%7u;
+			cfg.last_sector=1u+match.seed%8u;
+			cfg.save("config.ini");
+		}
 		match.explored = cfg.reveal_map && !cfg.fog;
 		if (cfg.death_match) match.res = Resources(20000, 20000, 10000, 5000);
 		else if (cfg.rich_start) match.res = Resources(800, 800, 300, 300);

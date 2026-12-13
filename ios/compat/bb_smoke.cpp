@@ -37,6 +37,12 @@ public:
 		eng->cfg.random_map=1;
 		eng->cfg.random_size=3;
 	}
+	static unsigned startSector() {
+		for (const auto &e : eng->gv.entities)
+			if (e.type==EntityType::town_center && e.playerid==eng->cv.playerindex)
+				return unsigned(e.x)/(eng->gv.t.w/3) + 3*(unsigned(e.y)/(eng->gv.t.h/3));
+		throw std::runtime_error("Missing random map town center");
+	}
 	static unsigned terrainSignature() {
 		auto &t=eng->gv.t;
 		unsigned hash=2166136261u;
@@ -212,7 +218,7 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	if (!output) return false;
 	static Uint32 started = SDL_GetTicks();
 	static bool saved=false;
-	static unsigned original=0, islands=0;
+	static unsigned original=0, islands=0, sector=0;
 	static int home_frames = 0, game_frames = 0, stage = 0, release_after = 0;
 	if (!error.empty()) throw std::runtime_error(error);
 	if (SDL_GetTicks() - started > 85000) throw std::runtime_error("Rendered game startup timed out");
@@ -323,6 +329,8 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 				Smoke::checkOverview(true);
 				unsigned hash=Smoke::terrainSignature();
 				if (stage==7 && islands==hash) throw std::runtime_error("Random terrain repeated across matches");
+				if (stage==7 && sector==Smoke::startSector()) throw std::runtime_error("Repeated player starting sector");
+				sector=Smoke::startSector();
 				islands=hash;
 				screenshot(stage==5 ? "islands-a.png" : "islands-b.png");
 				tap(.74f,.045f);

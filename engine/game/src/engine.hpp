@@ -40,6 +40,7 @@ public:
 	int map_mode = 0, random_map = 3, random_size = 1, team_mode = 0;
 	bool rich_start = false, reveal_map = false, death_match = false, fog = true;
 	int player_color = 1, brightness = 1;
+	unsigned last_sector = 0; // 1..8, zero before the first random match
 	int team[8] = {1,2,1,2,1,2,1,2};
 	unsigned map_tiles() const {
 		static constexpr unsigned sizes[] = {72, 120, 168, 250};

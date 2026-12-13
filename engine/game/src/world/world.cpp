@@ -1765,13 +1765,8 @@ void World::create_entities() {
 	std::vector<std::pair<int,int>> bases;
 	bool changed_coast = false;
 
-	// Random maps shuffle the occupied sectors only, keeping each island populated.
 	std::array<unsigned,8> slots{0,1,2,3,4,5,6,7};
-	if (map_mode == 1) {
-		unsigned count = pc_random_maps[random_map % pc_random_map_count].by_player
-			? std::min(8u, unsigned(non_gaia_players())) : 8u;
-		std::shuffle(slots.begin(), slots.begin()+count, re);
-	}
+	if (map_mode == 1) slots=starting_sectors(scn.seed,unsigned(non_gaia_players()));
 	// create player stuff
 	for (unsigned pid = first_player_idx; pid < this->players.size(); ++pid) {
 		double angle = angle_offset + pid * angle_step + unif_ang(re);
@@ -1781,8 +1776,7 @@ void World::create_entities() {
 		// Search each sector for a flat clearing. Fixed sectors keep all eight
 		// starting areas separate, even on the 48-tile tutorial maps.
 		if (!pc_tiles.empty() || non_gaia_players() > 4) {
-			const int sectors[][2] = {{0,0},{2,2},{2,0},{0,2},{1,0},{1,2},{0,1},{2,1}};
-			const auto &sector = sectors[slots.at(pid-first_player_idx)];
+			const auto &sector = map_sectors[slots.at(pid-first_player_idx)];
 			int size = t.w/3, best = INT_MAX;
 			// A 15x15 clearing fits even in the smallest sector. Search the
 			// full interior rather than testing only its center on small maps.

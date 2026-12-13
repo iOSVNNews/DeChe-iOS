@@ -43,7 +43,7 @@ bool Terrain::random_map_pc(unsigned script_index, unsigned player_count, std::v
 	const float cx = w * 0.5f, cy = h * 0.5f;
 	const float max_r = std::min(w, h) * 0.48f;
 	const unsigned players_n = std::max(2u, player_count);
-	const int sectors[][2] = {{0,0},{2,2},{2,0},{0,2},{1,0},{1,2},{0,1},{2,1}};
+	const auto slots=starting_sectors(seed,players_n);
 
 	for (unsigned y = 0; y < h; ++y) {
 		for (unsigned x = 0; x < w; ++x) {
@@ -63,13 +63,14 @@ bool Terrain::random_map_pc(unsigned script_index, unsigned player_count, std::v
 				float best_island = 1e6f;
 				int sec_size = int(w) / 3;
 				for (unsigned p = 0; p < std::min(players_n, 8u); ++p) {
-					float ix = (sectors[p][0] + 0.5f) * sec_size;
-					float iy = (sectors[p][1] + 0.5f) * sec_size;
+					float ix = (map_sectors[slots[p]][0] + 0.5f) * sec_size;
+					float iy = (map_sectors[slots[p]][1] + 0.5f) * sec_size;
 					float r_lim = sec_size * (cfg.id == 0 ? 0.36f : 0.43f);
 					float d = std::hypot(float(x) - ix, float(y) - iy) / std::max(8.0f, r_lim);
 					best_island = std::min(best_island, d);
 				}
-				float shore = best_island + float(n1 - 0.5) * 0.42f;
+				// Vary the coastline at two scales while preserving a sea lane between islands.
+				float shore = best_island + std::clamp(float(n1-0.5)*0.86f + float(n2-0.5)*0.38f,-0.16f,0.32f);
 				is_sea = shore > 0.92f;
 				is_deep = shore > 1.25f;
 			} else if (cfg.central_sea) {

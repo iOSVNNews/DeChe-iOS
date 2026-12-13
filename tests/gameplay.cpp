@@ -451,7 +451,7 @@ public:
 				w.update_fog();
 				require(w.player_fog[1][0]==2,"Full map without fog");
 			}
-			require(starts.size()>1,"New random seeds rotate starting sectors");
+			require(starts.size()==6,"New random seeds rotate starting sectors");
 		}
 		// Fog of war, 10 PC random maps, and binary Save/Load round-trip.
 		World fow;

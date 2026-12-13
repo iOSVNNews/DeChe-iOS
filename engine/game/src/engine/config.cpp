@@ -72,6 +72,7 @@ ipStatus Config::load(const std::string &path) {
 	rich_start = ini.get_or_default("match", "rich_start", false);
 	reveal_map = ini.get_or_default("match", "reveal_map", false);
 	fog = ini.get_or_default("match", "fog", !reveal_map);
+	if (ini.try_clamp("match","last_sector",choice,0,8)==ipStatus::ok) last_sector=unsigned(choice);
 	if (ini.try_clamp("match","color",choice,1,8)==ipStatus::ok) player_color=int(choice);
 	if (ini.try_clamp("match","brightness",choice,0,2)==ipStatus::ok) brightness=int(choice);
 	for (int i=0;i<8;++i)
@@ -119,6 +120,7 @@ void Config::save(const std::string &path) {
 	ini.add_cache("match", "rich_start", rich_start);
 	ini.add_cache("match", "reveal_map", reveal_map);
 	ini.add_cache("match", "death_match", death_match);
+	ini.add_cache("match","last_sector",double(last_sector));
 	ini.add_cache("match","color",double(player_color));
 	ini.add_cache("match","brightness",double(brightness));
 	ini.add_cache("match","fog",fog);
