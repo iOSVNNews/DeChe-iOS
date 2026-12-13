@@ -691,8 +691,10 @@ void Engine::start_server(uint16_t port, MatchMode mode, int save_slot) {
 				auto *host = new Server(mode);
 				server.reset(host);
 #ifdef BB_IOS
-				if (!host->online() && save_slot == 0)
+				if (!host->online() && save_slot == 0) {
 					host->set_quick_civ(cfg.civilization);
+					host->set_offline_start_ages(cfg.player_start_age, cfg.ai_start_age);
+				}
 				std::string path;
 				if (save_slot > 0)
 					path = host->online() ? bb::online_save_game_path(save_slot) : bb::save_game_path(save_slot, true);

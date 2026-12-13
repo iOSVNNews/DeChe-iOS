@@ -38,6 +38,14 @@ public:
 		eng->cfg.random_map=1;
 		eng->cfg.random_size=3;
 	}
+	static void checkAgeChoices() {
+		const auto &cfg = eng->cfg;
+		IniParser ini(cfg.path.empty() ? "config.ini" : cfg.path.c_str());
+		if (cfg.player_start_age != 2 || cfg.ai_start_age != 3 ||
+		    ini.get_or_default("match", "player_start_age", 0.) != 2 ||
+		    ini.get_or_default("match", "ai_start_age", 0.) != 3)
+			throw std::runtime_error("Independent starting age choices did not persist");
+	}
 	static unsigned startSector() {
 		for (const auto &e : eng->gv.entities)
 			if (e.type==EntityType::town_center && e.playerid==eng->cv.playerindex)
@@ -132,6 +140,12 @@ public:
 			throw std::runtime_error("Civilization selection did not reach the match");
 		if (eng->gv.t.w != eng->cfg.map_tiles() || eng->gv.players.size() != eng->cfg.opponents + 2u)
 			throw std::runtime_error("Match configuration did not reach the client");
+		for (unsigned i = 1; i < eng->gv.players.size(); ++i) {
+			const unsigned age = i == 1 ? eng->cfg.player_start_age : eng->cfg.ai_start_age;
+			if (server->development(i).age != age || eng->gv.hud.ages[i] != age ||
+			    eng->gv.players.at(i).age != age)
+				throw std::runtime_error("Starting age did not reach simulation, HUD and score");
+		}
 		if (eng->cfg.team_mode==5) {
 			if (eng->ui.display_color(1)!=2 || eng->ui.display_color(2)!=1)
 				throw std::runtime_error("Color choice did not reach the match");
@@ -248,28 +262,61 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		printf("[smoke] saved %s\n", name);
 	};
 	ImGuiIO &io = ImGui::GetIO();
+	auto click = [&](float x, float y) {
+		cursor = ImVec2(x,y); cursor_valid = true; pending_button = 1; release_after = 2;
+	};
+	auto setup = []() {
+		auto *p = ImGui::FindWindowByName("###deche-new-game");
+		if (!p || !p->Active || p->ScrollMax.y > 2)
+			throw std::runtime_error("Missing or overflowing New Game setup");
+		return p;
+	};
+	auto launch = [&]() {
+		auto *p = setup();
+		const float u = io.DisplaySize.y / 600.f;
+		click(p->Pos.x + p->Size.x - 112*u, p->Pos.y + p->Size.y - 39*u);
+		++stage;
+		game_frames = 0;
+	};
 	if (ready && !in_game && stage>=4 && stage%2==0) {
 		using Smoke = aoe::ui::MobileSmoke;
 		++home_frames;
-		auto click=[&](float x,float y) {
-			cursor=ImVec2(x,y); cursor_valid=true; pending_button=1; release_after=2;
-		};
 		if (home_frames==1) SDL_SetWindowSize(SDL_GL_GetCurrentWindow(),1280,600);
 		if (home_frames==9 && stage==4) {
 			Smoke::islandMatch();
-			click(640,462);
+			click(640,298);
 		}
 		if (home_frames==17 && stage==4) {
-			auto *p=ImGui::FindWindowByName("###deche-home-settings");
+			auto *p = setup();
 			screenshot("island-settings.png");
-			if (!p || !p->Active || p->ScrollMax.y>2) throw std::runtime_error("Random map team settings overflow");
-			click(p->Pos.x+p->Size.x-112,p->Pos.y+p->Size.y-39);
+			click(p->Pos.x + 110, p->Pos.y + p->Size.y - 39); // Back, not Start.
 		}
 		if (home_frames==26) {
 			if (stage==8 && !saved) return true;
 			if (stage==8) click(640,380);
-			else { click(640,298); ++stage; game_frames=0; }
+			else {
+				auto *p = ImGui::FindWindowByName("###deche-new-game");
+				if (p && p->Active) throw std::runtime_error("Back did not dismiss New Game");
+				click(640,298);
+			}
 		}
+		if (stage==4 && home_frames==34) {
+			auto *p = setup();
+			click(p->Pos.x + p->Size.x - 160, p->Pos.y + 42); // Rules & starting ages
+		}
+		if (stage==4 && (home_frames==42 || home_frames==48)) {
+			auto *p = setup();
+			// These two rows share the same four age columns at 1280x600.
+			bool human = home_frames==42;
+			float left = p->Pos.x + 20 + 148 + 10, cell = (p->Size.x - 40 - 148 - 10) / 4;
+			click(left + (human ? 1.5f : 2.5f)*cell, p->Pos.y + (human ? 98 : 150));
+		}
+		if (stage==4 && home_frames==56) {
+			Smoke::checkAgeChoices();
+			screenshot("starting-ages.png");
+			launch();
+		}
+		if (stage==6 && home_frames==34) launch();
 		if (stage==8 && home_frames==34) {
 			auto *p=ImGui::FindWindowByName(aoe::tr("Chọn ô lưu trận##home"));
 			if (!p || !p->Active) throw std::runtime_error("Cannot open load menu");
@@ -282,32 +329,28 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		SDL_SetWindowSize(SDL_GL_GetCurrentWindow(), stage == 0 ? 1280 : 800, 600);
 	if (release_after && --release_after == 0) pending_button = 2;
 	if (ready && !in_game && (stage == 0 || stage == 2)) ++home_frames;
-	if (stage == 0 && home_frames == 7) {
-		cursor = ImVec2(io.DisplaySize.x/2,io.DisplaySize.y*.77f);
-		cursor_valid = true;
-		pending_button = 1;
-		release_after = 2;
-	}
-	if (stage == 0 && home_frames == 15) {
-		auto *popup = ImGui::FindWindowByName("###deche-home-settings");
-		if (!popup || !popup->Active) throw std::runtime_error("Settings did not open");
-		screenshot("settings.png");
+	if (stage == 0 && home_frames == 7) click(io.DisplaySize.x/2, io.DisplaySize.y*.77f);
+	if (stage == 0 && home_frames >= 15 && home_frames <= 33 && (home_frames-15)%6==0) {
+		auto *p = ImGui::FindWindowByName("###deche-home-settings");
+		if (!p || !p->Active) throw std::runtime_error("Settings did not open");
+		const int tab = (home_frames-15)/6;
+		const char *names[] = {"settings.png", "language.png", "about.png", "credits.png"};
+		screenshot(names[tab]);
 		const float u = io.DisplaySize.y / 600.f;
-		cursor = ImVec2(popup->Pos.x + popup->Size.x - 112*u, popup->Pos.y + popup->Size.y - 39*u);
-		pending_button = 1;
-		release_after = 2;
+		if (tab < 3) {
+			const float tw = (p->Size.x - (40+188)*u)/4;
+			click(p->Pos.x + (20+188)*u + (tab+1.5f)*tw, p->Pos.y + 42*u);
+		} else click(p->Pos.x + p->Size.x - 112*u, p->Pos.y + p->Size.y - 39*u);
 	}
-	if (ready && !in_game && (stage == 0 || stage == 2) && home_frames == 28) {
+	if (ready && !in_game && (stage == 0 || stage == 2) && home_frames == 44) {
 		screenshot(stage == 0 ? "home.png" : "returned-home.png");
 		aoe::ui::MobileSmoke::provision();
 		if (stage == 2) aoe::ui::MobileSmoke::largeMatch();
-		// Exercise the actual Play button, including its enabled state and hit area.
-		cursor = ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y * (0.44f + 34.0f / 600.0f));
-		cursor_valid = true;
-		pending_button = 1;
-		release_after = 2;
-		++stage;
-		game_frames = 0;
+		click(io.DisplaySize.x / 2, io.DisplaySize.y * (0.44f + 34.0f / 600.0f));
+	}
+	if (ready && !in_game && (stage == 0 || stage == 2) && home_frames == 52) {
+		screenshot(stage == 0 ? "new-game.png" : "new-game-tablet.png");
+		launch();
 	}
 	if (in_game && stage%2==1) {
 		++game_frames;

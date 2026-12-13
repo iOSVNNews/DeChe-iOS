@@ -927,7 +927,8 @@ void World::push_scores() {
 	for (unsigned i = first_player_idx; i < players.size(); ++i) {
 		PlayerAchievements pa(players[i].get_score());
 
-		if (i >= player_achievements.size() || player_achievements[i].score != pa.score) {
+		if (i >= player_achievements.size() || player_achievements[i].score != pa.score ||
+		    player_achievements[i].age != pa.age) {
 			if (i >= player_achievements.size())
 				player_achievements.emplace_back(pa);
 
@@ -1341,6 +1342,15 @@ void World::create_players() {
 	players.clear();
 	for (const PlayerSetting &ps : scn.players)
 		players.emplace_back(ps, size);
+
+	// A fresh offline skirmish starts at the selected ages. Like normal age
+	// advancement this unlocks research, not free technologies, gear or resources.
+	if (match_mode == MatchMode::Offline && map_mode <= 1 && load_path.empty()) {
+		for (unsigned i = first_player_idx; i < players.size(); ++i) {
+			auto &p = players[i];
+			p.development.age = p.type == PlayerType::cpu ? ai_start_age : player_start_age;
+		}
+	}
 
 	uint8_t base_fog = (scn.full_light || (scn.explored && !scn.fog_of_war)) ? 2 : scn.explored ? 1 : 0;
 	player_fog.assign(players.size(), std::vector<uint8_t>(size, base_fog));

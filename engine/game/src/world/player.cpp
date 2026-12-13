@@ -42,6 +42,7 @@ PlayerView Player::view() const noexcept {
 	PlayerView v(init);
 
 	v.res = res;
+	v.age = development.age;
 	v.score = achievements.score;
 
 	return v;
@@ -49,6 +50,7 @@ PlayerView Player::view() const noexcept {
 
 PlayerAchievements Player::get_score() noexcept {
 	achievements.alive = alive;
+	achievements.age = static_cast<unsigned char>(development.age);
 	achievements.recompute();
 	return achievements;
 }

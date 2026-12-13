@@ -46,6 +46,76 @@ class GameplayTest {
 			if (kv.second.type == type && kv.second.playerid == pid && kv.second.is_alive()) return kv.second;
 		throw std::runtime_error("Entity not found");
 	}
+	static void check_starting_ages() {
+		using E = EntityType;
+		for (unsigned mode : {0u, 1u}) {
+			for (unsigned player = 1; player <= 4; ++player) {
+				const unsigned ai = 5 - player;
+				TestServer server;
+				Server host(MatchMode::Offline);
+				host.configure_match("", 1, 0, 1, mode);
+				host.set_offline_start_ages(player, ai);
+				World &w = host.w;
+				w.scn.width = w.scn.height = 72;
+				w.scn.seed = 127;
+				setup(w, server, true);
+				require(w.development(0).age == 1, "Neutral animals do not inherit the AI age");
+				for (unsigned id : {1u, 2u}) {
+					const unsigned expected = id == 1 ? player : ai;
+					const auto dev = host.development(id);
+					require(dev.age == expected && w.players[id].view().age == expected &&
+					        w.players[id].get_score().age == expected, "Mixed starting ages reach simulation and HUD");
+					require(dev.can_learn(Upgrade::tower) == (expected >= 2) &&
+					        dev.can_learn(Upgrade::wheel) == (expected >= 3) &&
+					        dev.can_learn(Upgrade::engineering) == (expected == 4) &&
+					        dev.available(false) == (expected != 4), "Starting age gates research and the next age");
+					require(!dev.gear && !dev.learned(Upgrade::tower) && !dev.can_learn(Upgrade::legion) &&
+					        w.players[id].res.gold == w.scn.res.gold, "No free upgrades, gear or extra resources");
+				}
+				if (mode == 0) {
+					// The first AI production order must respect its own age, not the human's.
+					w.players[2].res = Resources(500, 500, 500, 500);
+					w.add_building(E::town_center, 2, 25, 25);
+					w.add_building(E::barracks, 2, 30, 25);
+					w.add_building(E::house, 2, 20, 25);
+					w.add_building(E::house, 2, 20, 20);
+					for (int i = 0; i < 6; ++i) w.add_unit(E::villager, 2, 22.f+i, 29);
+					w.strategy_ticks = DEFAULT_TICKS_PER_SECOND - 1;
+					w.tick_strategy();
+					const auto queue = w.production(find(w, E::barracks, 2).ref);
+					require(queue.queued && queue.units.front() == (ai >= 3 ? E::swordsman : E::melee1),
+					        "AI strategy uses its starting age");
+				} else if (player == 2) {
+					w.create_entities();
+					const auto file = (std::filesystem::temp_directory_path() / "deche-start-ages.deche").string();
+					require(w.save_game(file), "Save an offline match with unequal ages");
+					Server resume(MatchMode::Offline);
+					resume.set_offline_start_ages(4, 1);
+					resume.w.s = &server;
+					require(resume.w.load_game(file) && resume.development(1).age == player &&
+					        resume.development(2).age == ai, "Continue uses saved ages, not current preferences");
+					std::filesystem::remove(file);
+				}
+			}
+		}
+		for (auto mode : {MatchMode::Offline, MatchMode::Online}) {
+			TestServer server;
+			Server host(mode);
+			host.configure_match("", 1, 0, 1, mode == MatchMode::Online ? 1 : 2);
+			host.set_offline_start_ages(4, 3);
+			host.w.scn.age = 4;
+			host.w.scn.width = host.w.scn.height = 72;
+			host.w.scn.seed = 127;
+			setup(host.w, server, true);
+			require(host.development(1).age == 1 && host.development(2).age == 1,
+			        "Online rooms and campaigns ignore offline age preferences");
+		}
+		TestServer server;
+		Server host(MatchMode::Offline);
+		host.set_offline_start_ages(-1, 999);
+		setup(host.w, server, true);
+		require(host.development(1).age == 1 && host.development(2).age == 4, "Valid starting age bounds");
+	}
 public:
 	static void check_map(const std::string &root, unsigned id, unsigned count) {
 		TestServer server;
@@ -80,6 +150,7 @@ public:
 			TestServer cmpServer;
 			World cmp;
 			cmp.s = &cmpServer; cmp.game_root = root; cmp.map_index = 0; cmp.map_mode = 2;
+			cmp.player_start_age = 4; cmp.ai_start_age = 3; // Must not override scenario progression.
 			cmp.scn.width = cmp.scn.height = pc_maps[0].size;
 			for (unsigned i = 1; i <= 8; ++i) cmp.scn.players.emplace_back("Player", 0, i, Resources());
 			cmp.create_terrain();
@@ -170,24 +241,24 @@ public:
 
 	static void run() {
 		set_english(false);
-		require(std::string(tr("CHƠI NGAY")) == "CHƠI NGAY", "Vietnamese remains the default");
+		require(std::string(tr("CHƠI MỚI")) == "CHƠI MỚI", "Vietnamese remains the default");
 		set_english(true);
-		require(std::string(tr("CHƠI NGAY")) == "PLAY NOW" &&
+		require(std::string(tr("CHƠI MỚI")) == "NEW GAME" &&
 		        std::string(tr("Chọn dân")) == "Select villagers", "English covers the menu and gameplay");
 		char slot_text[64];
 		snprintf(slot_text, sizeof slot_text, tr("Ô #%d  ·  %ux%u  ·  %u người"), 3, 72u, 72u, 2u);
 		require(std::string(slot_text) == "Slot #3  ·  72x72  ·  2 players", "English save formats preserve all parameters");
 		require(std::string(tr("Birth of Rome")) == "Birth of Rome", "Original scenario names are preserved");
 		set_ui_language(UiLanguage::Spanish);
-		require(std::string(tr("CHƠI NGAY")) == "JUGAR AHORA", "Spanish applies immediately");
+		require(std::string(tr("CHƠI MỚI")) == "NUEVA PARTIDA", "Spanish applies immediately");
 		set_ui_language(UiLanguage::French);
-		require(std::string(tr("CHƠI NGAY")) == "JOUER", "French applies immediately");
+		require(std::string(tr("CHƠI MỚI")) == "NOUVELLE PARTIE", "French applies immediately");
 		set_ui_language(UiLanguage::Portuguese);
-		require(std::string(tr("CHƠI NGAY")) == "JOGAR AGORA", "Portuguese applies immediately");
+		require(std::string(tr("CHƠI MỚI")) == "NOVA PARTIDA", "Portuguese applies immediately");
 		require(std::string(tr("Cheat OK: Tiêu diệt Người chơi #")) == "Cheat OK: Defeated player #",
 		        "Missing translations fall back to English");
 		set_ui_language(UiLanguage::Indonesian);
-		require(std::string(tr("CHƠI NGAY")) == "MAIN SEKARANG", "Indonesian applies immediately");
+		require(std::string(tr("CHƠI MỚI")) == "GIM BARU", "Indonesian applies immediately");
 		for (const auto lang : {UiLanguage::Vietnamese, UiLanguage::English, UiLanguage::Spanish,
 		                        UiLanguage::French, UiLanguage::Portuguese, UiLanguage::Indonesian})
 			require(parse_ui_language(ui_language_code(lang)) == lang, "Language settings round-trip");
@@ -211,6 +282,7 @@ public:
 		variant.civ = 2;
 		require(variant.cost(EntityType::barracks).wood == 106, "Roman construction cost");
 		old_lang.civ_names.clear();
+		check_starting_ages();
 		Resources invalid(-5, 200000, 50, -1);
 		invalid.clamp();
 		require(invalid.wood == 0 && invalid.food == 99999 && invalid.gold == 50 && invalid.stone == 0, "Resource clamp");

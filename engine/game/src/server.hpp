@@ -6,6 +6,7 @@
 
 #include "../net/net.hpp"
 
+#include <algorithm>
 #include <iosfwd>
 #include <mutex>
 #include <deque>
@@ -135,6 +136,8 @@ class World final {
 	bool read_save(std::istream &in, bool importing);
 	std::string game_root, load_path, campaign_briefing;
 	int quick_civ = -1;
+	// Local host preferences only; never populated from network scenario settings.
+	unsigned player_start_age = 1, ai_start_age = 1;
 	unsigned ai_level = 1, map_index = 0, map_mode = 0, random_map = 3;
 	void separate_units();
 	IdPoolRef add_objective(EntityType t, unsigned player, float x, float y);
@@ -311,6 +314,11 @@ public:
 		unsigned wonder_team = 0, wonder_sec = 0, objective_team = 0, objective_sec = 0;
 	};
 	void set_quick_civ(int civ) { w.quick_civ = civ; }
+	void set_offline_start_ages(int player, int ai) {
+		if (online()) return;
+		w.player_start_age = unsigned(std::clamp(player, 1, 4));
+		w.ai_start_age = unsigned(std::clamp(ai, 1, 4));
+	}
 	void configure_match(const std::string &root, unsigned level, unsigned map, int pace,
 	                     unsigned mode = 0, unsigned rmap = 3, const std::string &save_in = "") {
 		w.logic_gamespeed = pace == 0 ? 3 : pace == 1 ? 4 : 6;

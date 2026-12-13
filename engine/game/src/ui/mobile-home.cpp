@@ -15,6 +15,7 @@ namespace {
 // Settings use physical row/column IDs, never translated text. Switching locale
 // must not dismiss the popup, reset the active tab, or break a pending tap.
 constexpr char settings_popup[] = "###deche-home-settings";
+constexpr char new_game_popup[] = "###deche-new-game";
 constexpr ImU32 ivory = IM_COL32(248, 241, 227, 255);
 constexpr ImU32 muted = IM_COL32(202, 198, 190, 255);
 constexpr ImU32 amber = IM_COL32(237, 194, 128, 255);
@@ -84,6 +85,14 @@ struct SettingsPanel {
 		p.x += left ? 0 : (width - tw) / 2;
 		p.y += (height - fs) / 2;
 		ImGui::GetWindowDrawList()->AddText(font, fs, p, color, text);
+	}
+
+	void paragraph(const char *text, ImU32 color = muted, float size = 19) const {
+		const float w = ImGui::GetContentRegionAvail().x;
+		const float fs = size*u;
+		const auto p = ImGui::GetCursorScreenPos();
+		ImGui::GetWindowDrawList()->AddText(font, fs, p, color, text, nullptr, w);
+		ImGui::Dummy({w, font->CalcTextSizeA(fs, 1e6f, w, text).y});
 	}
 
 	bool button(const char *id, const char *title, float w, float h, ImU32 bg = field,
@@ -246,10 +255,9 @@ void Engine::show_mobile_home() {
 		}
 		return clicked;
 	};
-	if (menu_button("##play", bb_quick_stage ? tr("Đang vào trận...") : tr("CHƠI NGAY"), 0, true, assets_good && !busy)) {
-		sp_player_ui_count = cfg.opponents + 1; sp_player_count = sp_player_ui_count + 1;
+	if (menu_button("##play", bb_quick_stage ? tr("Đang vào trận...") : tr("CHƠI MỚI"), 0, true, assets_good && !busy)) {
 		sfx.play_sfx(SfxId::ui_click);
-		bb_quick_game();
+		ImGui::OpenPopup(new_game_popup);
 	}
 	const bool in_lobby = menu_state == MenuState::multiplayer_menu || menu_state == MenuState::multiplayer_host;
 	int save_count = 0;
@@ -845,11 +853,14 @@ void Engine::show_mobile_home() {
 	ImGui::SetNextWindowSize(ImVec2(panel_w, H - 32*u));
 	const auto modal_flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove |
 		ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings;
-	if (ImGui::BeginPopupModal(settings_popup, nullptr, modal_flags)) {
+	// Distinct modal IDs keep the skirmish flow and the app preferences independent.
+	const bool setup = ImGui::IsPopupOpen(new_game_popup);
+	if (ImGui::BeginPopupModal(setup ? new_game_popup : settings_popup, nullptr, modal_flags)) {
 		auto save = [&]() { cfg.game_dir = game_dir; cfg.autostart = assets_good; cfg.save(cfg.path.empty() ? "config.ini" : cfg.path); };
 		auto *state = ImGui::GetStateStorage();
 		auto tab_id = ImGui::GetID("current-page");
-		int tab = ImGui::IsWindowAppearing() ? 0 : state->GetInt(tab_id);
+		const int tab_count = setup ? 2 : 4;
+		int tab = ImGui::IsWindowAppearing() ? 0 : std::clamp(state->GetInt(tab_id), 0, tab_count-1);
 		auto *draw = ImGui::GetWindowDrawList();
 		const float content_w = ImGui::GetContentRegionAvail().x;
 		const bool compact = content_w < 650*u;
@@ -861,13 +872,15 @@ void Engine::show_mobile_home() {
 			draw->AddLine({x, y}, {x+24*u, y}, amber, 2*u);
 			draw->AddCircleFilled({x + (i == 1 ? 17 : 7)*u, y}, 3.5f*u, amber);
 		}
-		panel.label(tr("Cài đặt"), {start.x + 38*u, start.y}, heading_w - 46*u, heading_h, 27, ivory, true);
+		panel.label(setup ? tr("Trận mới") : tr("Cài đặt"), {start.x + 38*u, start.y}, heading_w - 46*u, heading_h, 27, ivory, true);
 		ImGui::Dummy({heading_w, heading_h});
 		if (!compact) ImGui::SameLine(0, 0);
 		const auto tabs_start = ImGui::GetCursorScreenPos();
-		const float tw = ImGui::GetContentRegionAvail().x / 3;
-		const char *tabs[] = {tr("Trận đấu"), tr("Hình & âm thanh"), tr("Ngôn ngữ")};
-		for (int i = 0; i < 3; ++i) {
+		const float tw = ImGui::GetContentRegionAvail().x / tab_count;
+		const char *setup_tabs[] = {tr("Bản đồ & người chơi"), tr("Luật chơi & đời khởi đầu")};
+		const char *settings_tabs[] = {tr("Hình & âm thanh"), tr("Ngôn ngữ"), tr("Giới thiệu"), tr("Ghi công")};
+		const auto tabs = setup ? setup_tabs : settings_tabs;
+		for (int i = 0; i < tab_count; ++i) {
 			if (i) ImGui::SameLine(0, 0);
 			ImGui::PushID(i);
 			if (panel.button("##page", tabs[i], tw, 52*u, clear, i == tab ? amber : muted)) tab = i;
@@ -882,9 +895,10 @@ void Engine::show_mobile_home() {
 		draw->AddRectFilled({x0 + tw*.12f, tabs_start.y + 49*u}, {x0 + tw*.88f, tabs_start.y + 52*u}, amber, 2*u);
 
 		bool sliding = false;
-		const char *pages[] = {"##match-body", "##display-body", "##language-body"};
+		const char *setup_pages[] = {"##match-body", "##rules-body"};
+		const char *settings_pages[] = {"##display-body", "##language-body", "##about-body", "##credits-body"};
 		const float body_h = ImGui::GetContentRegionAvail().y - 64*u;
-		if (ImGui::BeginChild(pages[tab], ImVec2(0, body_h))) {
+		if (ImGui::BeginChild(setup ? setup_pages[tab] : settings_pages[tab], ImVec2(0, body_h))) {
 			if (!error.empty()) {
 				ImGui::TextWrapped("%s", error.c_str());
 				ImGui::BeginDisabled(busy);
@@ -895,12 +909,23 @@ void Engine::show_mobile_home() {
 				}
 				ImGui::EndDisabled();
 			}
-			if (tab == 0) {
+			auto toggle = [&](const char *id, const char *title, bool &value) {
+				const float w = ImGui::GetContentRegionAvail().x;
+				const auto p = ImGui::GetCursorScreenPos();
+				bool hit = panel.button(id, "", w, 60*u);
+				if (hit) value = !value;
+				panel.label(title, {p.x+18*u, p.y}, w - 108*u, 60*u, 20, ivory, true);
+				auto *body = ImGui::GetWindowDrawList();
+				float right = p.x + w - 18*u;
+				body->AddRectFilled({right-54*u, p.y+15*u}, {right, p.y+45*u},
+					value ? IM_COL32(59, 146, 124, 255) : IM_COL32(97, 95, 92, 255), 15*u);
+				body->AddCircleFilled({right - (value ? 15 : 39)*u, p.y + 30*u}, 11*u, ivory);
+				return hit;
+			};
+			if (setup && tab == 0) {
 				const char *rivals[] = {"1", "2", "3", "4", "5", "6", "7"};
-				const char *resources[] = {tr("Tiêu chuẩn"), tr("Dồi dào"), "Death Match"};
 				const char *teams[] = {tr("Tự do"), tr("2 Đội"), tr("3 Đội"), tr("4 Đội"), tr("Ngẫu nhiên"), tr("Tùy chỉnh")};
 				const char *levels[] = {tr("Dễ"), tr("Vừa"), tr("Khó")};
-				const char *speeds[] = {tr("Chậm 0,75×"), tr("Chuẩn 1×"), tr("Nhanh 1,5×")};
 				const char *map_modes[] = {tr("Địa hình (64)"), tr("Ngẫu nhiên (10)"), tr("Chiến dịch (64)")};
 				const char *rmap_sizes[] = {"72×72", "120×120", "168×168", "250×250"};
 				int mode = panel.choices("mode", tr("Kiểu bản đồ"), map_modes, 3, cfg.map_mode);
@@ -1015,7 +1040,6 @@ void Engine::show_mobile_home() {
 					panel.label(std::to_string(i+1).c_str(), a, cw, 44*u, 16, IM_COL32(26, 24, 20, 255));
 					ImGui::PopID();
 				}
-				int pace = panel.choices("speed", tr("Tốc độ"), speeds, 3, cfg.pace);
 				int level = panel.choices("level", tr("Độ khó AI"), levels, 3, cfg.difficulty);
 				int count = 1 + panel.choices("rivals", tr("Đối thủ"), rivals, 7, cfg.opponents-1);
 				int tmode = panel.choices("teams", tr("Chia đội"), teams, 6, cfg.team_mode);
@@ -1038,60 +1062,75 @@ void Engine::show_mobile_home() {
 						ImGui::PopID();
 					}
 				}
-				int rmode = panel.choices("resources", tr("Tài nguyên"), resources, 3, cfg.death_match ? 2 : (cfg.rich_start ? 1 : 0));
-				bool rich = rmode == 1, dm = rmode == 2;
-				if (pace != cfg.pace || level != cfg.difficulty || size != cfg.map_size || count != cfg.opponents ||
-				    rich != cfg.rich_start || dm != cfg.death_match || tmode != cfg.team_mode ||
+				if (level != cfg.difficulty || size != cfg.map_size || count != cfg.opponents || tmode != cfg.team_mode ||
 				    mode != cfg.map_mode || rmap != cfg.random_map || rsize != cfg.random_size) {
-					cfg.pace = pace; cfg.difficulty = level; cfg.map_size = size; cfg.opponents = count;
-					cfg.rich_start = rich; cfg.death_match = dm; cfg.team_mode = tmode;
-					cfg.map_mode = mode; cfg.random_map = rmap; cfg.random_size = rsize;
+					cfg.difficulty = level; cfg.map_size = size; cfg.opponents = count;
+					cfg.team_mode = tmode; cfg.map_mode = mode; cfg.random_map = rmap; cfg.random_size = rsize;
 					save();
 				}
-			} else if (tab == 1) {
-				auto toggle = [&](const char *id, const char *title, bool &value) {
-					const float w = ImGui::GetContentRegionAvail().x;
-					const auto p = ImGui::GetCursorScreenPos();
-					bool hit = panel.button(id, "", w, 60*u);
-					if (hit) value = !value;
-					panel.label(title, {p.x+18*u, p.y}, w - 108*u, 60*u, 20, ivory, true);
-					auto *body = ImGui::GetWindowDrawList();
-					float right = p.x + w - 18*u;
-					body->AddRectFilled({right-54*u, p.y+15*u}, {right, p.y+45*u},
-						value ? IM_COL32(59, 146, 124, 255) : IM_COL32(97, 95, 92, 255), 15*u);
-					body->AddCircleFilled({right - (value ? 15 : 39)*u, p.y + 30*u}, 11*u, ivory);
-					return hit;
-				};
+			} else if (setup) {
+				const char *speeds[] = {tr("Chậm 0,75×"), tr("Chuẩn 1×"), tr("Nhanh 1,5×")};
+				const char *resources[] = {tr("Tiêu chuẩn"), tr("Dồi dào"), tr("Đấu sinh tử")};
+				int player_age = cfg.player_start_age, ai_age = cfg.ai_start_age;
+				if (cfg.map_mode == 2) {
+					panel.paragraph(tr("Chiến dịch quy định đời khởi đầu và tài nguyên."), amber);
+				} else {
+					const char *ages[] = {tr("I · Đá"), tr("II · Công cụ"), tr("III · Đồng"), tr("IV · Sắt")};
+					player_age = 1 + panel.choices("player-age", tr("Đời của bạn"), ages, 4, player_age-1);
+					ai_age = 1 + panel.choices("ai-age", tr("Đời của AI"), ages, 4, ai_age-1);
+				}
+				const int pace = panel.choices("speed", tr("Tốc độ"), speeds, 3, cfg.pace);
+				int rmode = cfg.death_match ? 2 : (cfg.rich_start ? 1 : 0);
+				if (cfg.map_mode != 2) rmode = panel.choices("resources", tr("Tài nguyên"), resources, 3, rmode);
+				if (player_age != cfg.player_start_age || ai_age != cfg.ai_start_age || pace != cfg.pace ||
+				    (rmode == 1) != cfg.rich_start || (rmode == 2) != cfg.death_match) {
+					cfg.player_start_age = player_age; cfg.ai_start_age = ai_age;
+					cfg.pace = pace; cfg.rich_start = rmode == 1; cfg.death_match = rmode == 2;
+					save();
+				}
+				ImGui::Separator();
 				if (toggle("##fog", tr("Có sương mù"), cfg.fog_of_war)) save();
 				if (toggle("##revealed", tr("Mở sẵn bản đồ"), cfg.reveal_map)) save();
 				if (toggle("##light", tr("Sáng toàn phần"), cfg.full_light)) save();
+			} else if (tab == 0) {
 				const char *levels[] = {tr("Dịu"), tr("Chuẩn"), tr("Sáng")};
 				int light = panel.choices("brightness", tr("Ánh sáng"), levels, 3, cfg.brightness);
 				if (light != cfg.brightness) { cfg.brightness = light; save(); }
 				ImGui::Spacing();
 				ImGui::Separator();
 				ImGui::Spacing();
-				bool enabled = sfx.is_enabled_sound();
-				if (toggle("##audio", tr("Âm thanh"), enabled)) { sfx.set_enable_sound(enabled); save(); }
-				// Keep the readout clear of the thumb without changing the volume range.
-				float volume = sfx.get_sound_volume();
-				char readout[80];
-				snprintf(readout, sizeof readout, tr("Âm lượng %.1f"), volume);
-				panel.row(readout);
-				ImGui::PushStyleColor(ImGuiCol_FrameBg, field);
-				ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(63, 62, 61, 255));
-				ImGui::PushStyleColor(ImGuiCol_FrameBgActive, selected);
-				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10*u, 12*u));
-				ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 32*u);
-				ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 12*u);
-				ImGui::SetNextItemWidth(-1);
-				if (ImGui::SliderFloat("##volume", &volume, 0.f, 1.f, "", ImGuiSliderFlags_NoInput | ImGuiSliderFlags_NoRoundToFormat))
-					sfx.set_sound_volume(volume);
-				sliding = ImGui::IsItemActive();
-				if (ImGui::IsItemDeactivatedAfterEdit()) save();
-				ImGui::PopStyleVar(3);
-				ImGui::PopStyleColor(3);
-			} else {
+				auto audio_row = [&](bool music) {
+					ImGui::PushID(music ? "music" : "sfx");
+					bool enabled = music ? sfx.is_enabled_music() : sfx.is_enabled_sound();
+					if (toggle("##enabled", music ? tr("Nhạc nền") : tr("Hiệu ứng âm thanh"), enabled)) {
+						if (music) sfx.set_enable_music(enabled);
+						else sfx.set_enable_sound(enabled);
+						save();
+					}
+					float volume = music ? sfx.get_music_volume() : sfx.get_sound_volume();
+					char readout[80];
+					snprintf(readout, sizeof readout, tr("Âm lượng %.1f"), volume);
+					panel.row(readout);
+					ImGui::PushStyleColor(ImGuiCol_FrameBg, field);
+					ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(63, 62, 61, 255));
+					ImGui::PushStyleColor(ImGuiCol_FrameBgActive, selected);
+					ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10*u, 12*u));
+					ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 32*u);
+					ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 12*u);
+					ImGui::SetNextItemWidth(-1);
+					if (ImGui::SliderFloat("##volume", &volume, 0.f, 1.f, "", ImGuiSliderFlags_NoInput | ImGuiSliderFlags_NoRoundToFormat)) {
+						if (music) sfx.set_music_volume(volume);
+						else sfx.set_sound_volume(volume);
+					}
+					sliding |= ImGui::IsItemActive();
+					if (ImGui::IsItemDeactivatedAfterEdit()) save();
+					ImGui::PopStyleVar(3);
+					ImGui::PopStyleColor(3);
+					ImGui::PopID();
+				};
+				audio_row(true);
+				audio_row(false);
+			} else if (tab == 1) {
 				struct Language { UiLanguage value; const char *native; };
 				static constexpr Language languages[] = {
 					{UiLanguage::Vietnamese, "Tiếng Việt"}, {UiLanguage::English, "English"},
@@ -1127,16 +1166,52 @@ void Engine::show_mobile_home() {
 					ImGui::TextWrapped("%s", tr("Một số màn có thể dùng tiếng Anh"));
 					ImGui::PopStyleColor();
 				}
+			} else if (tab == 2) {
+				ImGui::Spacing();
+				panel.paragraph("Đế Chế Rebuild", amber, 31);
+				panel.paragraph("© iOSVN", ivory, 21);
+				ImGui::Spacing();
+				ImGui::Separator();
+				ImGui::Spacing();
+				panel.paragraph(tr("Bản dựng lại dành cho iPhone và iPad do cộng đồng phát triển."));
+				panel.paragraph(tr("Chơi đơn với tối đa 7 đối thủ AI hoặc tạo phòng để chơi cùng bạn bè."));
+				ImGui::Spacing();
+				panel.paragraph(tr("Dự án độc lập, không được Microsoft tài trợ hay xác nhận."));
+				panel.paragraph("github.com/iOSVNNews/DeChe-iOS", mint);
+			} else {
+				panel.paragraph(tr("Bản iOS"), amber, 21);
+				panel.paragraph("© 2026 iOSVN  ·  GPL-3.0-or-later", ivory);
+				panel.paragraph(tr("Engine gốc"), amber, 21);
+				panel.paragraph("Folkert van Verseveld  ·  aoe (8894335d)  ·  Apache-2.0", ivory);
+				panel.paragraph(tr("Thư viện & phông chữ"), amber, 21);
+				panel.paragraph("Dear ImGui · MIT     /     Tracy · BSD-3-Clause     /     SDL2, SDL2_mixer · zlib");
+				panel.paragraph("miniz 1.09 · Rich Geldreich (public domain)     /     Open Sans · SIL OFL");
+				panel.paragraph(tr("Tài nguyên gốc"), amber, 21);
+				panel.paragraph("Age of Empires · Rise of Rome  /  Microsoft, Ensemble Studios", ivory);
+				panel.paragraph(tr("Giấy phép mã nguồn không cấp quyền sử dụng tài nguyên game."));
 			}
 			panel.scroll_body(sliding);
 		}
 		ImGui::EndChild();
 		ImGui::Separator();
-		const auto footer = ImGui::GetCursorScreenPos();
-		float close_w = std::min(content_w*.38f, 200*u);
-		panel.label(tr("Áp dụng ngay khi chọn"), footer, content_w - close_w - 14*u, 46*u, 17, muted, true);
-		ImGui::SetCursorScreenPos({footer.x + content_w - close_w, footer.y});
-		if (panel.button("##close", tr("Đóng"), close_w, 46*u, selected, mint)) ImGui::CloseCurrentPopup();
+		if (setup) {
+			const float back_w = std::min(220*u, content_w*.36f);
+			if (panel.button("##back", tr("Quay lại"), back_w, 46*u)) ImGui::CloseCurrentPopup();
+			ImGui::SameLine();
+			ImGui::BeginDisabled(!assets_good || busy || in_lobby);
+			if (panel.button("##launch", tr("BẮT ĐẦU TRẬN"), ImGui::GetContentRegionAvail().x, 46*u, selected, mint)) {
+				ImGui::CloseCurrentPopup();
+				sfx.play_sfx(SfxId::ui_click);
+				bb_quick_game();
+			}
+			ImGui::EndDisabled();
+		} else {
+			const auto footer = ImGui::GetCursorScreenPos();
+			const float close_w = std::min(content_w*.38f, 200*u);
+			if (tab <= 1) panel.label(tr("Áp dụng ngay khi chọn"), footer, content_w - close_w - 14*u, 46*u, 17, muted, true);
+			ImGui::SetCursorScreenPos({footer.x + content_w - close_w, footer.y});
+			if (panel.button("##close", tr("Đóng"), close_w, 46*u, selected, mint)) ImGui::CloseCurrentPopup();
+		}
 		ImGui::EndPopup();
 	}
 	ImGui::PopStyleColor(7);
