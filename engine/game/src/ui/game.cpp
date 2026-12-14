@@ -11,6 +11,7 @@ void UICache::draw_tile(uint8_t id, uint8_t h, int x, int y, const ImVec2 &size,
 	if (e->cfg.brightness==1 && col==IM_COL32_WHITE) col=IM_COL32(235,235,235,255);
 	if (e->cfg.brightness==0 && col==IM_COL32_WHITE) col=IM_COL32(194,200,213,255);
 	if (e->cfg.brightness==2 && col==IM_COL32(128,128,134,255)) col=IM_COL32(168,169,175,255);
+	const bool ford = Terrain::tile_is_ford(id);
 	auto terrain=Terrain::tile_type(id);
 	if (terrain==TileType::water || terrain==TileType::deepwater) {
 		unsigned seed=unsigned(x)*73856093u ^ unsigned(y)*19349663u;
@@ -46,6 +47,13 @@ void UICache::draw_tile(uint8_t id, uint8_t h, int x, int y, const ImVec2 &size,
 		}
 #endif
 		bkg->AddImage(e->tex1, ImVec2(x0, y0), ImVec2(x1, y1), ImVec2(img.s0, img.t0), ImVec2(img.s1, img.t1), col);
+		if (ford && col != IM_COL32(0, 0, 0, 255)) {
+			// Sand shows through the current; the original water tile and hit area stay intact.
+			const bool dim = ((col >> IM_COL32_R_SHIFT) & 255) < 170;
+			const auto shore = dim ? IM_COL32(104, 141, 132, 102) : IM_COL32(176, 215, 186, 148);
+			float cx = (x0+x1)*.5f, cy = (y0+y1)*.5f;
+			bkg->AddQuadFilled(ImVec2(cx,y0), ImVec2(x1,cy), ImVec2(cx,y1), ImVec2(x0,cy), shore);
+		}
 	}
 }
 

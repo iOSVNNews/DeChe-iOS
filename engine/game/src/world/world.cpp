@@ -147,6 +147,7 @@ void World::create_terrain() {
 		else printf("[map] PC campaign scenario %u x %u (%zu objects)\n", t.w, t.h, campaign_data.objects.size());
 	} else if (!t.campaign_map(game_root, map_index, pc_tiles)) t.generate();
 	else printf("[map] PC campaign terrain %u x %u\n", t.w,t.h);
+	t.mark_pc_fords(pc_tiles);
 }
 
 NetTerrainMod World::fetch_terrain(int x, int y, unsigned &w, unsigned &h) {
@@ -278,25 +279,29 @@ void WorldView::collect(unsigned player, const Resources &res) {
 
 void World::unload_transport(Entity &ship) {
 	WorldView wv(*this);
-	int cx = int(std::round(ship.unload_x)), cy = int(std::round(ship.unload_y));
-	auto find_land = [&](int ox, int oy, int &lx, int &ly) {
-		for (int r = 0; r <= 6; ++r) {
-			for (int dy = -r; dy <= r; ++dy) {
-				for (int dx = -r; dx <= r; ++dx) {
-					if (std::abs(dx) != r && std::abs(dy) != r) continue;
-					int tx = ox + dx, ty = oy + dy;
-					if (wv.walkable(tx, ty, false)) { lx = tx; ly = ty; return true; }
-				}
-			}
-		}
-		return false;
-	};
-	for (IdPoolRef ref : ship.passengers) {
+	const int sx = int(std::round(ship.x)), sy = int(std::round(ship.y));
+	const int cx = int(std::round(ship.unload_x)), cy = int(std::round(ship.unload_y));
+	ship.unload_pending = false;
+	// A blocked/interrupted route can also return the ship to the alive state.
+	// Never disembark on the other side of disconnected water in that case.
+	if (std::hypot(ship.x-ship.target_x,ship.y-ship.target_y) > .2f) return;
+	std::vector<std::pair<int,int>> land;
+	for (int y=sy-1;y<=sy+1;++y) for (int x=sx-1;x<=sx+1;++x) {
+		if (!wv.walkable(x,y,false,ship.playerid) || wv.walkable(x,y,true)) continue;
+		land.emplace_back(x,y);
+	}
+	std::stable_sort(land.begin(),land.end(),[&](auto a,auto b){
+		return std::abs(a.first-cx)+std::abs(a.second-cy) < std::abs(b.first-cx)+std::abs(b.second-cy);
+	});
+	std::vector<IdPoolRef> aboard;
+	size_t next = 0;
+	for (auto ref : ship.passengers) {
 		Entity *u = entities.try_get(ref);
 		if (!u || !u->is_alive()) continue;
-		int lx = cx, ly = cy;
-		if (!find_land(cx, cy, lx, ly) && !find_land(int(std::round(ship.x)), int(std::round(ship.y)), lx, ly))
-			continue;
+		if (land.empty()) { aboard.push_back(ref); continue; }
+		// Use distinct tiles first; normal unit separation handles full
+		// transports with fewer immediately adjacent landing tiles.
+		auto [lx,ly] = land[next++ % land.size()];
 		u->x = float(lx);
 		u->y = float(ly);
 		u->state = EntityState::alive;
@@ -304,8 +309,7 @@ void World::unload_transport(Entity &ship) {
 		u->target_ref = invalid_ref;
 		dirty_entities.emplace(ref);
 	}
-	ship.passengers.clear();
-	ship.unload_pending = false;
+	ship.passengers.swap(aboard);
 }
 
 void World::separate_units() {
@@ -1151,21 +1155,42 @@ void World::entity_task(WorldEvent &ev) {
 			if (ent->type == EntityType::transport_boat && !ent->passengers.empty()) {
 				WorldView wv(*this);
 				int tx = int(std::round(task.x)), ty = int(std::round(task.y));
-				if (!wv.walkable(tx, ty, true) && wv.walkable(tx, ty, false)) {
-					int wx = tx, wy = ty;
-					bool found = false;
-					for (int r = 1; r <= 6 && !found; ++r)
-						for (int dy = -r; dy <= r && !found; ++dy)
-							for (int dx = -r; dx <= r; ++dx)
-								if (wv.walkable(tx + dx, ty + dy, true)) { wx = tx + dx; wy = ty + dy; found = true; break; }
-					if (found && ent->task_move(float(wx), float(wy))) {
+				if (!wv.walkable(tx, ty, true) && wv.walkable(tx, ty, false, ent->playerid)) {
+					// Find connected water once. A nearest point on the far side of a
+					// causeway is not a valid beach for this ship.
+					const int width=t.w, height=t.h;
+					const int sx=int(std::round(ent->x)), sy=int(std::round(ent->y));
+					if (!wv.walkable(sx,sy,true)) break;
+					std::vector<bool> reachable(size_t(width)*height);
+					std::vector<int> open{sy*width+sx};
+					reachable[open.front()] = true;
+					for (size_t j=0;j<open.size();++j) {
+						int x=open[j]%width, y=open[j]/width;
+						for (auto [dx,dy] : {std::pair{1,0},{-1,0},{0,1},{0,-1}}) {
+							if (!wv.walkable(x+dx,y+dy,true)) continue;
+							int idx=(y+dy)*width+x+dx;
+							if (!reachable[idx]) { reachable[idx]=true; open.push_back(idx); }
+						}
+					}
+					int best = 37, wx=0, wy=0;
+					for (int y=std::max(0,ty-6);y<=std::min(height-1,ty+6);++y)
+						for (int x=std::max(0,tx-6);x<=std::min(width-1,tx+6);++x) {
+							int d=(x-tx)*(x-tx)+(y-ty)*(y-ty);
+							if (d>=best || !reachable[y*width+x]) continue;
+							int land=0;
+							for (int j=-1;j<=1;++j) for (int i=-1;i<=1;++i)
+								land += wv.walkable(x+i,y+j,false,ent->playerid) && !wv.walkable(x+i,y+j,true);
+							if (!land) continue;
+							best=d; wx=x; wy=y;
+						}
+					if (best < 37 && ent->task_move(float(wx), float(wy))) {
 						ent->unload_pending = true;
 						ent->unload_x = float(tx);
 						ent->unload_y = float(ty);
 						dirty_entities.emplace(ent->ref);
 						spawn_particle(ParticleType::moveto, task.x, task.y);
-						break;
 					}
+					break;
 				}
 			}
 			if (ent->task_move(task.x, task.y)) {

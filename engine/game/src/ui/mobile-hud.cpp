@@ -665,6 +665,12 @@ void UICache::show_mobile_hud() {
 			std::vector<ET> recruits;
 			for (int j=int(ET::villager);j<=int(ET::trade_boat);++j)
 				if (producer_for(ET(j))==ent->type) recruits.push_back(ET(j));
+			if (ent->type == ET::dock) {
+				// The transport must be visible without paging past warships.
+				auto ship = std::find(recruits.begin(),recruits.end(),ET::transport_boat);
+				if (ship != recruits.end() && recruits.size()>1 && ship > recruits.begin()+1)
+					std::rotate(recruits.begin()+1,ship,ship+1);
+			}
 			const bool producer = !recruits.empty();
 
 			auto tech_name = [](Upgrade upg) -> const char* {
@@ -957,6 +963,7 @@ void UICache::show_mobile_hud() {
 			unsigned cc = host ? host->cargo_count(ent->ref) : e->gv.hud.cargo(ent->ref);
 			centered(start+2*cell,row+58*u,cell-7*u,52*u,tr("Chở ")+std::to_string(cc)+(ent->has(Upgrade::heavy_transport) ? "/10" : "/5"),17,ivory);
 			key(3,1,bb::delete_ent,tr("Xóa"));
+			info = cc ? tr("Chạm bờ đất trống để đổ bộ") : tr("Chọn dân hoặc quân, rồi chạm thuyền để lên");
 		} else {
 			UnitStance st = host ? host->entity_stance(ent->ref) : e->gv.hud.stance(ent->ref);
 			const char *slbl = st == UnitStance::defensive ? tr("Thế: Thủ") :

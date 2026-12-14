@@ -100,6 +100,13 @@ public:
 		return id >> 3;
 	}
 
+	// Raw PC terrain 4 is shallow water. Keep a display marker within the
+	// existing tile word: older clients still animate it as ordinary water.
+	static constexpr unsigned pc_ford_id = 4;
+	static constexpr tile_t ford_tile = unsigned(TileType::water) | (31u << 3);
+	static constexpr bool tile_is_ford(tile_t id) noexcept { return id == ford_tile; }
+	void mark_pc_fords(const std::vector<unsigned char> &raw) noexcept;
+
 	static constexpr bool tile_hasoverlay(tile_t v) noexcept {
 		TileType t = tile_type(v);
 		return t == TileType::deepwater_water || t == TileType::grass_desert;

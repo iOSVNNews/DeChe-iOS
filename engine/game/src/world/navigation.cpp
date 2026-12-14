@@ -16,7 +16,7 @@ bool WorldView::walkable(int x, int y, bool boat, unsigned playerid) {
 	if (boat) return is_water(Terrain::tile_type(t.tile_at(x,y)));
 	if (!w.pc_tiles.empty()) {
 		auto id=w.pc_tiles[y*t.w+x];
-		if (id==4) return true; // ford
+		if (id==Terrain::pc_ford_id) return true; // ford
 		if (id==14 || id==16) return false;
 	}
 	return !is_water(Terrain::tile_type(t.tile_at(x,y)));

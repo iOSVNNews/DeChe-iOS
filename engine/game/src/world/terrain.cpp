@@ -9,6 +9,13 @@
 
 namespace aoe {
 
+void Terrain::mark_pc_fords(const std::vector<unsigned char> &raw) noexcept {
+	if (raw.size() != tiles.size()) return;
+	for (size_t i = 0; i < raw.size(); ++i)
+		if (raw[i] == pc_ford_id && tile_type(tiles[i]) == TileType::water)
+			tiles[i] = ford_tile;
+}
+
 Terrain::Terrain() : tiles(), hmap(), obstructed(false), w(0), h(0), seed(0), players(0), wrap(false), type(TerrainType::normal) {}
 
 void Terrain::resize(unsigned width, unsigned height, unsigned seed, unsigned players, bool wrap, TerrainType type) {

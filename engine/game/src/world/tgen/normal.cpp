@@ -116,7 +116,7 @@ bool Terrain::random_map_pc(unsigned script_index, unsigned player_count, std::v
 
 			if (is_ford) {
 				tiles[idx] = tile_id(TileType::water, 0);
-				raw[idx] = 4; // shallow ford passable by land units
+				raw[idx] = pc_ford_id; // shallow ford passable by land units
 				hmap[idx] = 0;
 			} else if (is_sea) {
 				TileType wt = is_deep ? TileType::deepwater : TileType::water;

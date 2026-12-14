@@ -351,8 +351,96 @@ public:
 		        "An idle scout fights back against a lion");
 	}
 
+	static void check_river_and_ferries() {
+		using E = EntityType;
+		unsigned routes = 0, marked = 0, crocs = 0;
+		for (unsigned size : {72u,120u,168u,250u}) for (unsigned seed : {1u,5u,42u}) {
+			World w;
+			TestServer server;
+			w.s = &server;
+			w.map_mode = 1; w.random_map = 9;
+			w.scn.width = w.scn.height = size;
+			w.scn.seed = seed;
+			w.scn.players.emplace_back("Player",0,1,Resources());
+			w.scn.players.emplace_back("Other",0,2,Resources());
+			w.create_terrain();
+			w.create_players();
+			WorldView view(w);
+			unsigned count = 0;
+			for (unsigned y=0;y<size;++y) for (unsigned x=0;x<size;++x) {
+				if (!Terrain::tile_is_ford(w.t.tile_at(x,y))) continue;
+				require(w.pc_tiles[y*size+x] == Terrain::pc_ford_id &&
+				        view.walkable(x,y,false) && view.walkable(x,y,true),
+				        "Marked ford retains both land and boat routing");
+				++count;
+			}
+			require(count>0, "Rivers have visible shallows at every supported map size");
+			marked += count;
+			const int x=int(size*.28f), y0=int(size*.13f), y1=int(size*.86f);
+			Entity walker(invalid_ref,E::villager,1,float(x),float(y0));
+			require(walker.task_move(float(x),float(y1)) && view.route(walker,nullptr),
+			        "Villager has a route across the generated river");
+			bool touched_ford = false;
+			for (unsigned n=0;n<size*2*DEFAULT_TICKS_PER_SECOND && walker.state==EntityState::moving;++n) {
+				walker.tick(view);
+				touched_ford |= Terrain::tile_is_ford(w.t.tile_at(unsigned(std::round(walker.x)),unsigned(std::round(walker.y))));
+			}
+			require(touched_ford && std::hypot(walker.x-x,walker.y-y1)<.1f,
+			        "A real movement order crosses a ford and reaches the far bank");
+			++routes;
+			w.create_entities();
+			unsigned current = 0;
+			for (auto &kv : w.entities) if (kv.second.type==E::crocodile) ++current;
+			require(current>0 && current<=size/24, "Rivers retain existing shore crocodile spawns");
+			crocs+=current;
+		}
+		World w;
+		TestServer server;
+		setup(w, server);
+		for (int x=12;x<=15;++x) for (unsigned y=0;y<w.t.h;++y)
+			w.t.set({Terrain::tile_id(TileType::water,0)}, {0}, x,y,1,1);
+		// Isolated second channel, with an empty bank outside the first channel's reach.
+		for (int x=27;x<=33;++x) for (unsigned y=0;y<w.t.h;++y)
+			w.t.set({Terrain::tile_id(TileType::water,0)}, {0}, x,y,1,1);
+		w.add_building(E::town_center,1,5,10);
+		w.add_building(E::dock,1,11,18);
+		auto &dock=find(w,E::dock,1);
+		w.players[1].res.wood=1000;
+		w.players[1].development.age=1;
+		require(!w.queue_unit(dock,E::transport_boat),"Stone Age cannot build a transport");
+		w.players[1].development.age=2;
+		require(w.queue_unit(dock,E::transport_boat),"Tool Age can train a transport at a dock");
+		for (int i=0;i<110*DEFAULT_TICKS_PER_SECOND;++i) w.tick_training();
+		auto &ship=find(w,E::transport_boat,1);
+		ship.x=12; ship.y=10;
+		w.add_unit(E::melee1,1,10,10);
+		auto &soldier=find(w,E::melee1,1);
+		require(soldier.task_attack(ship),"Tap order boards trained transport");
+		for (int i=0;i<10*DEFAULT_TICKS_PER_SECOND && !soldier.is_garrisoned();++i) w.tick_entities();
+		require(soldier.is_garrisoned() && ship.passengers.size()==1,"Soldier boards trained transport");
+
+		WorldEvent wrong(invalid_ref,WorldEventType::entity_task,EntityTask(ship.ref,34u,10u));
+		w.entity_task(wrong);
+		for (int i=0;i<5*DEFAULT_TICKS_PER_SECOND;++i) w.tick_entities();
+		require(ship.passengers.size()==1 && soldier.is_garrisoned(),"Disconnected water cannot teleport its passenger");
+		// Old pending orders or interrupted routes must also keep the passenger safe.
+		ship.target_x=33; ship.target_y=10; ship.unload_x=34; ship.unload_y=10;
+		ship.unload_pending=true;
+		w.tick_entities();
+		require(ship.passengers.size()==1 && soldier.is_garrisoned(),"Interrupted transport order retains its cargo");
+		WorldEvent bank(invalid_ref,WorldEventType::entity_task,EntityTask(ship.ref,18u,10u));
+		w.entity_task(bank);
+		for (int i=0;i<15*DEFAULT_TICKS_PER_SECOND && soldier.is_garrisoned();++i) w.tick_entities();
+		require(ship.passengers.empty() && !soldier.is_garrisoned() && soldier.x>=16 &&
+		        std::hypot(ship.x-soldier.x,ship.y-soldier.y)<=1.42f,
+		        "Transport crosses the channel and unloads beside the actual opposite bank");
+		std::cout << "[river-qa] crossings=" << routes << " visible_ford_tiles=" << marked <<
+		     " crocodiles=" << crocs << " trained boarded sailed disembarked, blocked landing kept cargo\n";
+	}
+
 	static void run() {
 		check_lion_combat();
+		check_river_and_ferries();
 		set_english(false);
 		require(std::string(tr("CHƠI MỚI")) == "CHƠI MỚI", "Vietnamese remains the default");
 		set_english(true);

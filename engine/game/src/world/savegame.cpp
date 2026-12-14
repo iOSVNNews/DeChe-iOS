@@ -421,6 +421,7 @@ bool World::read_save(std::istream &in, bool importing) {
 	if (!read_pod(in, pc_n) || (pc_n && pc_n != tile_n)) return false;
 	pc_tiles.resize(pc_n);
 	if (pc_n && !in.read(reinterpret_cast<char *>(pc_tiles.data()), pc_n)) return false;
+	t.mark_pc_fords(pc_tiles);
 
 	uint32_t pcount = 0;
 	if (!read_pod(in, pcount) || pcount != scn.players.size()) return false;
