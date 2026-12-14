@@ -96,15 +96,16 @@ public:
 		}
 		throw std::runtime_error("No visible occupied site");
 	}
-	static void checkDrag(bool valid) {
+	static void checkDrag(bool valid, SDL_Point *site = nullptr) {
 		float x,y;
 		int tx,ty;
 		auto &ui=eng->ui;
 		if (bb::building_preview(x,y)!=bb::house || !ui.tile_at(x,y,tx,ty) ||
 		    ui.valid_site(EntityType::house,tx,ty)!=valid)
 			throw std::runtime_error("Incorrect build preview or position");
+		if (site) *site = SDL_Point{tx,ty};
 	}
-	static ImVec2 buildSite(bool tap = true) {
+	static ImVec2 buildSite(SDL_Point &site, bool tap = true) {
 		auto &ui = eng->ui;
 		if (tap && ui.place_type != (int)EntityType::house) throw std::runtime_error("House icon did not arm construction");
 		auto size = ImGui::GetIO().DisplaySize;
@@ -115,15 +116,22 @@ public:
 			int tx, ty;
 			// Check the tile the real tap resolver will find, not the iterated sprite bounds.
 			if (x>.32f && x<.68f && y>.30f && y<.66f && ui.tile_at(px,py,tx,ty) &&
-			    ui.valid_site(EntityType::house,tx,ty))
+			    ui.valid_site(EntityType::house,tx,ty)) {
+				site = SDL_Point{tx,ty};
 				return ImVec2(x,y);
+			}
 		}
 		throw std::runtime_error("No buildable tile");
 	}
-	static void checkHouse() {
+	static bool hasHouse(const SDL_Point *site = nullptr) {
 		for (const Entity &u : eng->gv.entities)
-			if (u.playerid == eng->cv.playerindex && u.type == EntityType::house) return;
-		throw std::runtime_error("Touch placement never created a house");
+			if (u.playerid == eng->cv.playerindex && u.type == EntityType::house && u.is_alive() &&
+			    (!site || (int(u.x)==site->x && int(u.y)==site->y))) return true;
+		return false;
+	}
+	static void checkHouse(const SDL_Point *site = nullptr) {
+		if (hasHouse(site)) return;
+		throw std::runtime_error("Touch placement did not create a house at the expected tile; HUD: " + eng->ui.feedback);
 	}
 	static void checkMatch() {
 		if (!Mix_PlayingMusic() || Mix_VolumeMusic(-1)<=0) throw std::runtime_error("Match soundtrack did not start");
@@ -440,27 +448,37 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			}
 		}
 		static ImVec2 drop;
+		static SDL_Point house_site{};
+		static Uint32 house_order = 0;
 		if (!wide && game_frames == 99) {
 			aoe::ui::MobileSmoke::checkDrag(false);
 			screenshot("drag-blocked.png");
 			finger(SDL_FINGERUP,.265f,.88f); // return to toolbar to cancel
 		}
 		if (!wide && game_frames == 102) {
-			drop = aoe::ui::MobileSmoke::buildSite(false);
+			drop = aoe::ui::MobileSmoke::buildSite(house_site, false);
 			finger(SDL_FINGERDOWN,.265f,.88f);
 			finger(SDL_FINGERMOTION,drop.x,drop.y+.07f);
 		}
 		if (!wide && game_frames == 105) {
-			aoe::ui::MobileSmoke::checkDrag(true);
+			aoe::ui::MobileSmoke::checkDrag(true, &house_site);
 			screenshot("drag-valid.png");
 			finger(SDL_FINGERUP,drop.x,drop.y+.07f);
+			house_order=SDL_GetTicks();
 		}
 		if (wide && game_frames == 101) {
-			auto site = aoe::ui::MobileSmoke::buildSite();
+			auto site = aoe::ui::MobileSmoke::buildSite(house_site);
 			tap(site.x,site.y);
+			house_order=SDL_GetTicks();
 		}
 		if (game_frames == 115) {
-			aoe::ui::MobileSmoke::checkHouse();
+			// Rendering cadence is independent of the server's placement and the
+			// reply reaching the UI. Wait for the exact tile, not N render frames.
+			if (!aoe::ui::MobileSmoke::hasHouse(&house_site) && SDL_GetTicks()-house_order < 3000) {
+				--game_frames;
+				return false;
+			}
+			aoe::ui::MobileSmoke::checkHouse(&house_site);
 			screenshot(wide ? "placed.png" : "placed-tablet.png");
 			tap(.89f,.93f);
 		}

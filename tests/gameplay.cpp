@@ -61,6 +61,68 @@ static void check_cheat_touch_route() {
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
 	SDL_ResetHint(SDL_HINT_VIDEODRIVER);
 }
+static void check_house_touch_route() {
+	SDL_SetHint(SDL_HINT_VIDEODRIVER, "dummy");
+	require(SDL_InitSubSystem(SDL_INIT_VIDEO) == 0, "Initialize SDL for construction touch checks");
+	SDL_Window *win = SDL_CreateWindow("construction-touch",0,0,667,375,SDL_WINDOW_HIDDEN);
+	require(win != nullptr, "Create construction touch viewport");
+	ImGui::CreateContext();
+	for (auto [w,h] : {std::pair{667,375},{844,390},{1024,768},{1280,600}}) {
+		SDL_SetWindowSize(win,w,h);
+		bb::reset_game_controls();
+		bb::game_frame();
+		bb::take_action();
+		bb::frame(win);
+		bb::begin_controls();
+		const auto r=ImGui::GetIO().DisplaySize;
+		const int top=int(r.y*.12f), bottom=int(r.y*.78f);
+		bb::hud_rects(0,0,int(r.x),top,0,bottom,int(r.x),int(r.y)-bottom);
+		bb::touch_target(bb::house,.2f*r.x,.82f*r.y,.15f*r.x,.1f*r.y);
+		const float hx=.26f, hy=.86f, tx=.49f, ty=.53f;
+		auto touch=[&](Uint32 type,float x,float y,SDL_FingerID id=7) {
+			SDL_Event ev{};
+			ev.type=type; ev.tfinger.fingerId=id; ev.tfinger.x=x; ev.tfinger.y=y;
+			require(bb::event(ev,win), "SDL finger event handled by construction controls");
+		};
+		float x=0,y=0,preview_x=0,preview_y=0;
+		touch(SDL_FINGERDOWN,hx,hy);
+		touch(SDL_FINGERUP,hx,hy);
+		require(bb::take_action()==bb::house && bb::take_action()==0 && bb::take_build_drop(x,y)==0,
+		        "Tap on the house card only arms placement once");
+		touch(SDL_FINGERDOWN,tx,ty);
+		touch(SDL_FINGERUP,tx,ty);
+		require(bb::take_tap(x,y) && std::abs(x/r.x-tx)<.001f && std::abs(y/r.y-ty)<.001f && !bb::take_tap(x,y),
+		        "Map tap preserves the spot without the drag preview offset");
+		touch(SDL_FINGERDOWN,hx,hy);
+		touch(SDL_FINGERMOTION,tx,ty+.07f);
+		require(bb::building_preview(preview_x,preview_y)==bb::house &&
+		        std::abs(preview_x/r.x-tx)<.001f && std::abs(preview_y/r.y-ty)<.001f,
+		        "Dragging lifts the preview by the displayed offset");
+		touch(SDL_FINGERUP,tx,ty+.07f);
+		require(bb::take_build_drop(x,y)==bb::house && std::abs(x-preview_x)<.1f &&
+		        std::abs(y-preview_y)<.1f && bb::take_build_drop(x,y)==0 && !bb::take_tap(x,y),
+		        "Drag emits one drop at the exact preview, not an extra tap");
+		touch(SDL_FINGERDOWN,hx,hy);
+		touch(SDL_FINGERMOTION,tx,ty+.07f);
+		touch(SDL_FINGERUP,hx,hy);
+		require(bb::take_build_drop(x,y)==0 && bb::building_preview(x,y)==0,
+		        "Returning to the toolbar cancels the build");
+		touch(SDL_FINGERDOWN,hx,hy);
+		touch(SDL_FINGERMOTION,tx,ty+.07f);
+		touch(SDL_FINGERDOWN,.62f,ty,8);
+		touch(SDL_FINGERUP,tx,ty+.07f);
+		touch(SDL_FINGERUP,.62f,ty,8);
+		require(bb::take_build_drop(x,y)==0 && bb::take_action()==0,
+		        "A second finger cancels the unfinished placement");
+	}
+	bb::reset_game_controls();
+	ImGui::DestroyContext();
+	SDL_DestroyWindow(win);
+	SDL_QuitSubSystem(SDL_INIT_VIDEO);
+	SDL_ResetHint(SDL_HINT_VIDEODRIVER);
+	std::cout << "PASS: SDL house tap, drag, drop, cancellation across four viewports\n";
+}
+
 #endif
 
 class TestServer final : public IServer {
@@ -1838,6 +1900,7 @@ int main(int argc, char **argv) {
 			throw std::runtime_error("ZIP CRC-32 must be correct on 64-bit platforms");
 		#if defined(__linux__)
 		aoe::check_cheat_touch_route();
+		aoe::check_house_touch_route();
 		#endif
 		aoe::GameplayTest::run();
 		const char *zip = std::getenv("DECHE_TEST_DATA_ZIP");
