@@ -277,6 +277,40 @@ public:
 		auto last = world.fetch_terrain(edge,edge,w,h);
 		require(w==1 && h==1 && last.tiles.at(0)==world.t.tile_at(edge,edge), "Last PC tile");
 	}
+	static void check_campaign_forest(const std::string &root) {
+		unsigned live=0, authored=0, dry_authored=0;
+		for (unsigned id=0;id<unsigned(pc_map_count);++id) {
+			World w;
+			TestServer server;
+			w.s=&server; w.game_root=root; w.map_mode=2; w.map_index=id;
+			w.scn.width=w.scn.height=pc_maps[id].size; w.scn.seed=127; w.scn.villagers=3;
+			for (unsigned player=1;player<=8;++player)
+				w.scn.players.emplace_back("P",0,player,Resources());
+			w.create_terrain();
+			require(w.campaign_loaded,"Load each authored campaign terrain");
+			for (const auto &obj : w.campaign_data.objects) {
+				if (obj.type<134 || obj.type>153) continue;
+				unsigned x=std::clamp(int(std::round(obj.x)),0,int(w.t.w)-1);
+				unsigned y=std::clamp(int(std::round(obj.y)),0,int(w.t.h)-1);
+				++authored;
+				dry_authored+=is_dry_land(Terrain::tile_type(w.t.tile_at(x,y)));
+			}
+			w.create_players();
+			w.create_entities();
+			for (const auto &kv : w.entities) {
+				const auto &e=kv.second;
+				if (!is_tree(e.type)) continue;
+				++live;
+				require(is_dry_land(Terrain::tile_type(w.t.tile_at(unsigned(e.x),unsigned(e.y)))),
+				        "Campaign tree trunks must be anchored on dry terrain");
+			}
+		}
+		require(live>10000 && authored>5000 && dry_authored*100>=95u*authored,
+		        "Keep full forests and align authored tree coordinates with the terrain axes");
+		std::cout<<"PASS: "<<live<<" campaign trees on dry ground; "<<dry_authored
+		         <<"/"<<authored<<" original forest anchors already align with dry terrain\n";
+	}
+
 	static void check_campaign(const std::string &root) {
 		{
 			TestServer cmpServer;
@@ -1912,6 +1946,7 @@ int main(int argc, char **argv) {
 				for (unsigned count : {2u, 8u}) aoe::GameplayTest::check_map(out.string(),i,count);
 			}
 			aoe::GameplayTest::check_campaign(out.string());
+			aoe::GameplayTest::check_campaign_forest(out.string());
 			std::cout << "PASS: " << aoe::pc_map_count << " PC maps with 2 and 8 players" << std::endl;
 			aoe::io::DRS graphics((out / "data/graphics.drs").string());
 			auto villager = graphics.open_slp(aoe::io::DrsId::gif_villager_stand);

@@ -83,12 +83,33 @@ void UICache::show_terrain() {
 			uint8_t vis = fog_at(x, y);
 			if (vis == 0) continue;
 			unsigned h=gv.t.h_at(x,y);
-			if (!h) continue;
-			auto base=Terrain::tile_base(gv.t.tile_at(x,y));
-			if (base != TileType::grass) base=TileType::desert;
-			ImU32 base_col = vis == 1 ? IM_COL32(128, 128, 134, 255) : IM_COL32_WHITE;
-			for (unsigned z=0; z<h; ++z)
-				draw_tile(Terrain::tile_id(base,0),z,x,y,io.DisplaySize,base_col);
+			// Tiles with steps may use partial original slope sprites. Back
+			// those areas with opaque textured diamonds on the *same* grid;
+			// spaces between transparent SLP contours must not show the clear color.
+			auto high = [&](int xx,int yy) {
+				return xx>=0 && yy>=0 && xx<int(gv.t.w) && yy<int(gv.t.h) &&
+					gv.t.h_at(xx,yy)>0;
+			};
+			auto id=gv.t.tile_at(x,y);
+			bool slope=Terrain::tile_img(id)>=9 && is_dry_land(Terrain::tile_type(id)) &&
+				!Terrain::tile_hasoverlay(id);
+			if (!h && !slope && !high(x-1,y) && !high(x+1,y) && !high(x,y-1) && !high(x,y+1) &&
+			    !high(x-1,y-1) && !high(x+1,y-1) && !high(x-1,y+1) && !high(x+1,y+1)) continue;
+			auto base=Terrain::tile_base(id);
+			if (base == TileType::water_desert) base=TileType::desert;
+			if (base != TileType::grass && base != TileType::desert && base != TileType::water && base != TileType::deepwater)
+				continue;
+			const auto &tex=imgtile(Terrain::tile_id(base,0));
+			const float u=(tex.s0+tex.s1)*.5f, v=(tex.t0+tex.t1)*.5f;
+			const float du=(tex.s1-tex.s0)*.40f, dv=(tex.t1-tex.t0)*.40f;
+			const int shade=vis==1?120:224;
+			for (unsigned z=0; z<=h; ++z) {
+				const auto pos=e->tilepos(x,y,left,top,z);
+				const float cx=std::round(pos.x)+hw,cy=std::round(pos.y)+hh;
+				const float ex=hw+1.0f,ey=hh+1.0f;
+				bkg->AddImageQuad(e->tex1,ImVec2(cx,cy-ey),ImVec2(cx+ex,cy),ImVec2(cx,cy+ey),ImVec2(cx-ex,cy),
+					ImVec2(u,v-dv),ImVec2(u+du,v),ImVec2(u,v+dv),ImVec2(u-du,v),IM_COL32(shade,shade,shade,255));
+			}
 		}
 	}
 	display_area.clear();

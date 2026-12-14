@@ -2,6 +2,7 @@
 #include "../pc_maps.hpp"
 #include <fstream>
 #include <cstring>
+#include <cmath>
 #include <cstdlib>
 #define MINIZ_HEADER_FILE_ONLY
 #include <miniz.c>
@@ -101,8 +102,14 @@ bool Terrain::campaign_scenario(const std::string &root, unsigned map, std::vect
 						float x = f32le(rec), y = f32le(rec + 4);
 						uint16_t ut = u16le(rec + 16);
 						float rot = f32le(rec + 19);
-						if (x >= 0 && x < float(w) && y >= 0 && y < float(h))
-							out.objects.push_back({pid, ut, x, y, rot});
+						// Campaign terrain is kept in the engine's original (reflected)
+						// grid orientation. Reflect scenario positions and facing into
+						// that same grid; otherwise forests and ships occupy the wrong tiles.
+						if (y >= 0 && y < float(w) && x >= 0 && x < float(h)) {
+							constexpr float half_pi = 1.57079632679f, tau = 6.28318530718f;
+							const float reflected = std::isfinite(rot) ? std::fmod(half_pi-rot,tau) : 0.f;
+							out.objects.push_back({pid, ut, y, x, reflected < 0.f ? reflected+tau : reflected});
+						}
 						q += 23;
 					}
 				}

@@ -1794,6 +1794,8 @@ void World::create_entities() {
 				age_cap_p1 = 3;
 		}
 		size_t tree_count = 0;
+		struct CampaignTree { EntityType type; int x, y; };
+		std::vector<CampaignTree> campaign_trees;
 		for (const auto &obj : campaign_data.objects) {
 			if (obj.player >= players.size()) continue;
 			EntityType et{};
@@ -1803,6 +1805,7 @@ void World::create_entities() {
 			int ix = std::clamp(int(std::round(obj.x)), 1, int(t.w) - 2);
 			int iy = std::clamp(int(std::round(obj.y)), 1, int(t.h) - 2);
 			if (is_res) {
+				if (is_tree(et)) { campaign_trees.push_back({et,ix,iy}); continue; }
 				if (et == EntityType::fish && !is_water(Terrain::tile_type(t.tile_at(ix, iy)))) continue;
 				if (et != EntityType::fish && t.is_obstructed(ix, iy)) continue;
 				add_resource(et, float(ix), float(iy), et == EntityType::fish ? 12 : 0);
@@ -1825,6 +1828,26 @@ void World::create_entities() {
 					if (players[obj.player].development.age < unlock) players[obj.player].development.age = unlock;
 				}
 			}
+		}
+		// Shore blending can consume one land tile at the edge of a forest.
+		// Keep authored trees close to their original tile, but never in water
+		// or on top of a scenario building/resource.
+		for (const auto &tree : campaign_trees) {
+			auto dry = [&](int x,int y) {
+				return x>0 && y>0 && x<int(t.w)-1 && y<int(t.h)-1 &&
+					is_dry_land(Terrain::tile_type(t.tile_at(x,y))) && !t.is_obstructed(x,y);
+			};
+			int x=tree.x,y=tree.y;
+			bool found=dry(x,y);
+			if (!found && !is_dry_land(Terrain::tile_type(t.tile_at(x,y)))) {
+				for (int r=1;r<=3 && !found;++r)
+					for (int j=-r;j<=r && !found;++j)
+						for (int i=-r;i<=r;++i)
+							if (std::abs(i)+std::abs(j)==r && dry(tree.x+i,tree.y+j)) {
+								x=tree.x+i; y=tree.y+j; found=true; break;
+							}
+			}
+			if (found) add_resource(tree.type,float(x),float(y),0);
 		}
 		bool p1_alive = false;
 		unsigned p1_team = first_player_idx < players.size() ? players[first_player_idx].init.team : 1u;

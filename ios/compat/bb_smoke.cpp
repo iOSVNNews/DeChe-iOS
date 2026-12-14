@@ -18,6 +18,30 @@ namespace aoe::ui {
 class MobileSmoke {
 public:
 	static void provision() { eng->cfg.rich_start = true; }
+	static void terrainFixture() {
+		eng->cfg.map_mode = 0;
+		eng->cfg.map_size = 27; // Crossing the Alps
+		eng->cfg.reveal_map = true;
+		eng->cfg.fog_of_war = false;
+		eng->cfg.full_light = true;
+		eng->cfg.opponents = 1;
+	}
+	static void focusTerrain(int offset) {
+		auto &t = eng->gv.t;
+		int bx=int(t.w)/2, by=int(t.h)/2, best=-1;
+		for (int y=12;y<int(t.h)-12;++y) for (int x=12;x<int(t.w)-12;++x) {
+			int delta=0;
+			for(int j=-4;j<=4;++j) for(int i=-4;i<=4;++i) {
+				int a=t.h_at(x+i,y+j);
+				delta+=std::abs(a-int(t.h_at(x+i+1,y+j)))+std::abs(a-int(t.h_at(x+i,y+j+1)));
+			}
+			if(delta>best) { bx=x; by=y; best=delta; }
+		}
+		const auto p=eng->tilepos(bx+offset,by);
+		eng->cam_x=p.x;
+		eng->cam_y=p.y;
+		fprintf(stderr,"[terrain-smoke] focus %d,%d variation=%d\n",bx+offset,by,best);
+	}
 	static void largeMatch() {
 		eng->cfg.map_size = 12; // Birth of Rome
 		eng->cfg.player_start_age = 2; // Stage 3 exercises the pre-existing barracks shortcut at a higher starting age.
@@ -246,6 +270,7 @@ void render_smoke_input() {
 
 bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	const char *output = std::getenv("DECHE_RENDER_SMOKE");
+	const bool terrain_only = std::getenv("DECHE_TERRAIN_SMOKE") != nullptr;
 	if (!output) return false;
 	static Uint32 started = SDL_GetTicks();
 	static bool saved=false;
@@ -358,6 +383,7 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 		screenshot(stage == 0 ? "home.png" : "returned-home.png");
 		aoe::ui::MobileSmoke::provision();
 		if (stage == 2) aoe::ui::MobileSmoke::largeMatch();
+		if (terrain_only) aoe::ui::MobileSmoke::terrainFixture();
 		click(io.DisplaySize.x / 2, io.DisplaySize.y * (0.44f + 34.0f / 600.0f));
 	}
 	if (ready && !in_game && (stage == 0 || stage == 2) && home_frames == 52) {
@@ -366,6 +392,13 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 	}
 	if (in_game && stage%2==1) {
 		++game_frames;
+		if (terrain_only) {
+			if (game_frames==30) aoe::ui::MobileSmoke::focusTerrain(0);
+			if (game_frames==37) screenshot("slope.png");
+			if (game_frames==38) aoe::ui::MobileSmoke::focusTerrain(8);
+			if (game_frames==45) { screenshot("slope-panel.png"); return true; }
+			return false;
+		}
 		auto finger = [](Uint32 type, float x, float y, SDL_FingerID id=1) {
 			SDL_Event ev{};
 			ev.type = type;
