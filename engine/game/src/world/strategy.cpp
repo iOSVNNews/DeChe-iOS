@@ -360,7 +360,9 @@ void World::tick_strategy() {
 			}
 			// Richer starts otherwise let the normal AI click Tool Age with its
 			// fourth villager. Keep the hard opponent free to use that rush.
-			const bool balanced_opening = opening && (map_mode == 0 || map_mode == 1) && ai_level < 2;
+			const unsigned worker_limit = unsigned(workers.size()) + (scn.popcap > pop ? scn.popcap-pop : 0u);
+			const bool balanced_opening = opening && (map_mode == 0 || map_mode == 1) &&
+				ai_level < 2 && worker_limit >= 8;
 			const unsigned tech_population = balanced_opening ? 8u : (ai_level == 0 ? 5u : 4u);
 			if (workers.size() >= tech_population && !dev.seconds) {
 				if (dev.available(true)) {

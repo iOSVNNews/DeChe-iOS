@@ -471,7 +471,16 @@ public:
 			for (unsigned i=0;i<DEFAULT_TICKS_PER_SECOND;++i) bots.tick_strategy();
 			require(bool(bots.development(2).seconds)==(difficulty==2),
 			        "Only hard offline CPU may rush Tool Age with four workers");
-			if (difficulty<2) {
+			if (difficulty==0) {
+				// Imported/skirmish settings may impose a lower cap than the normal 100.
+				bots.scn.popcap=7;
+				for (unsigned i=0;i<DEFAULT_TICKS_PER_SECOND;++i) bots.tick_strategy();
+				require(bots.development(2).seconds==0, "Easy CPU still waits for its regular five workers");
+				bots.add_unit(E::villager,2,13.f,20);
+				for (unsigned i=0;i<DEFAULT_TICKS_PER_SECOND;++i) bots.tick_strategy();
+				require(bots.development(2).seconds==pc::ages[0].seconds,
+				        "An eight-worker minimum cannot deadlock unusual lower-population matches");
+			} else if (difficulty==1) {
 				for (int i=0;i<4;++i) bots.add_unit(E::villager,2,13.f+i,20);
 				for (unsigned i=0;i<DEFAULT_TICKS_PER_SECOND;++i) bots.tick_strategy();
 				require(bots.development(2).seconds==pc::ages[0].seconds,
