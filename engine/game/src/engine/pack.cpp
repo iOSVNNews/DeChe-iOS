@@ -82,26 +82,30 @@ Tileset ImagePacker::collect(int w, int h) {
 	}
 #ifdef BB_IOS
 	std::map<SDL_Surface*, std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)>> bb_scaled;
+	auto bb_make_scaled = [](SDL_Surface *src, int nw, int nh) {
+		std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> conv(SDL_ConvertSurfaceFormat(src, SDL_PIXELFORMAT_RGBA32, 0), SDL_FreeSurface);
+		std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> dst(SDL_CreateRGBSurfaceWithFormat(0, nw, nh, 32, SDL_PIXELFORMAT_RGBA32), SDL_FreeSurface);
+		if (!conv || !dst) return std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)>(nullptr, SDL_FreeSurface);
+		SDL_SetSurfaceBlendMode(conv.get(), SDL_BLENDMODE_NONE);
+		SDL_BlitScaled(conv.get(), nullptr, dst.get(), nullptr);
+		return dst;
+	};
+	double bb_big_scale = 1.0;
+	auto is_big = [](int sw, int sh) { return sw >= 600 || sh >= 400; };
 	{
 		long long total = 0, big = 0;
-		auto is_big = [](const stbrp_rect &r) { return r.w >= 600 || r.h >= 400; };
-		for (auto &r : rects) { long long a = (long long)r.w * r.h; total += a; if (is_big(r)) big += a; }
+		for (auto &r : rects) { long long a = (long long)r.w * r.h; total += a; if (is_big(r.w, r.h)) big += a; }
 		long long budget = (long long)(0.7 * (double)w * (double)h);
 		if (total > budget && big > 0) {
 			double f = std::sqrt(std::max(0.02, (double)(budget - (total - big)) / (double)big));
 			f = std::min(1.0, std::max(0.2, f));
+			bb_big_scale = f;
 			fprintf(stderr, "[ios] atlas %dx%d: %lld px > %lld, large images scaled by %.2f\n", w, h, total, budget, f);
 			for (auto &r : rects) {
-				if (!is_big(r)) continue;
+				if (!is_big(r.w, r.h)) continue;
 				SDL_Surface *src = images.at(id_to_ref[r.id]).surf;
-				int nw = std::max(1, (int)(src->w * f)), nh = std::max(1, (int)(src->h * f));
-				std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> conv(SDL_ConvertSurfaceFormat(src, SDL_PIXELFORMAT_RGBA32, 0), SDL_FreeSurface);
-				std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> dst(SDL_CreateRGBSurfaceWithFormat(0, nw, nh, 32, SDL_PIXELFORMAT_RGBA32), SDL_FreeSurface);
-				if (!conv || !dst) continue;
-				SDL_SetSurfaceBlendMode(conv.get(), SDL_BLENDMODE_NONE);
-				SDL_BlitScaled(conv.get(), nullptr, dst.get(), nullptr);
-				r.w = nw; r.h = nh;
-				bb_scaled.emplace(src, std::move(dst));
+				r.w = std::max(1, (int)(src->w * f));
+				r.h = std::max(1, (int)(src->h * f));
 			}
 		}
 	}
@@ -109,14 +113,39 @@ Tileset ImagePacker::collect(int w, int h) {
 
 	{
 		ZoneScopedN("pack");
-		std::vector<stbrp_node> nodes(w);
-		stbrp_init_target(&ctx, w, h, nodes.data(), nodes.size());
+		auto try_pack = [&]() {
+			std::vector<stbrp_node> nodes(w);
+			stbrp_init_target(&ctx, w, h, nodes.data(), nodes.size());
+			stbrp_setup_heuristic(&ctx, STBRP_HEURISTIC_Skyline_BF_sortHeight);
+			stbrp_setup_allow_out_of_mem(&ctx, 0);
+			return stbrp_pack_rects(&ctx, rects.data(), rects.size()) != 0;
+		};
 
-		stbrp_setup_heuristic(&ctx, STBRP_HEURISTIC_Skyline_BF_sortHeight);
-		stbrp_setup_allow_out_of_mem(&ctx, 0);
-
-		// do pack magic
-		if (!stbrp_pack_rects(&ctx, rects.data(), rects.size()))
+		bool packed = try_pack();
+#ifdef BB_IOS
+		for (double s : { 0.88, 0.78, 0.68, 0.58 }) {
+			if (packed) break;
+			for (auto &r : rects) {
+				SDL_Surface *src = images.at(id_to_ref[r.id]).surf;
+				double eff = is_big(src->w, src->h) ? std::min(bb_big_scale, s) : s;
+				r.w = std::max(1, (int)(src->w * eff));
+				r.h = std::max(1, (int)(src->h * eff));
+				r.was_packed = 0;
+			}
+			packed = try_pack();
+			if (packed)
+				fprintf(stderr, "[ios] atlas %dx%d fallback: scaled sprites by %.2f to fit\n", w, h, s);
+		}
+		if (packed) {
+			for (auto &r : rects) {
+				SDL_Surface *src = images.at(id_to_ref[r.id]).surf;
+				if (r.w == src->w && r.h == src->h) continue;
+				if (auto dst = bb_make_scaled(src, r.w, r.h))
+					bb_scaled.emplace(src, std::move(dst));
+			}
+		}
+#endif
+		if (!packed)
 			throw std::runtime_error("cannot fit images in texture");
 	}
 
