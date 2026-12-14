@@ -457,6 +457,44 @@ public:
 			require(barracks[1]==expected && barracks[2]==expected,
 			        "Stone Age offline skirmishes do not grant either side a free barracks");
 		}
+		for (unsigned difficulty : {0u,1u,2u}) {
+			World bots;
+			TestServer sim;
+			setup(bots,sim,true);
+			bots.ai_level=difficulty;
+			bots.add_building(E::town_center,2,15,15);
+			bots.add_building(E::barracks,2,19,15);
+			bots.add_building(E::granary,2,23,15);
+			bots.add_building(E::house,2,11,15);
+			for (int i=0;i<4;++i) bots.add_unit(E::villager,2,13.f+i,18);
+			bots.players[2].res=Resources(800,800,0,0);
+			for (unsigned i=0;i<DEFAULT_TICKS_PER_SECOND;++i) bots.tick_strategy();
+			require(bool(bots.development(2).seconds)==(difficulty==2),
+			        "Only hard offline CPU may rush Tool Age with four workers");
+			if (difficulty<2) {
+				for (int i=0;i<4;++i) bots.add_unit(E::villager,2,13.f+i,20);
+				for (unsigned i=0;i<DEFAULT_TICKS_PER_SECOND;++i) bots.tick_strategy();
+				require(bots.development(2).seconds==pc::ages[0].seconds,
+				        "Easy and normal still research Tool Age at eight workers");
+			}
+		}
+		{
+			World bots;
+			TestServer sim;
+			setup(bots,sim,true);
+			bots.ai_level=1;
+			bots.add_building(E::town_center,2,15,15);
+			bots.add_building(E::barracks,2,19,15);
+			bots.add_building(E::granary,2,23,15);
+			bots.add_building(E::house,2,11,15);
+			bots.add_building(E::house,2,11,11);
+			for (int i=0;i<6;++i) bots.add_unit(E::villager,2,13.f+i,19);
+			for (int i=0;i<2;++i) bots.add_unit(E::melee1,2,15.f+i,23);
+			bots.players[2].res=Resources(800,450,0,0);
+			for (unsigned i=0;i<DEFAULT_TICKS_PER_SECOND;++i) bots.tick_strategy();
+			require(bots.production(find(bots,E::town_center,2).ref).queued==1,
+			        "CPU does not stop growing before its eight-worker opening threshold");
+		}
 		World w;
 		TestServer s;
 		setup(w,s);

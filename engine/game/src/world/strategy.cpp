@@ -358,7 +358,11 @@ void World::tick_strategy() {
 					site = view.try_get_alive(worker.x, worker.y, job == EntityType::berries ? EntityType::grass_tree1 : EntityType::berries);
 				if (site && worker.target_ref!=site->ref && worker.task_attack(*site)) dirty_entities.emplace(ref);
 			}
-			if (workers.size() >= (ai_level == 0 ? 5u : 4u) && !dev.seconds) {
+			// Richer starts otherwise let the normal AI click Tool Age with its
+			// fourth villager. Keep the hard opponent free to use that rush.
+			const bool balanced_opening = opening && (map_mode == 0 || map_mode == 1) && ai_level < 2;
+			const unsigned tech_population = balanced_opening ? 8u : (ai_level == 0 ? 5u : 4u);
+			if (workers.size() >= tech_population && !dev.seconds) {
 				if (dev.available(true)) {
 					// Missing minerals or a destroyed storage pit must not block a legal age-up.
 					const bool equipping = storage && research(pid, true);
@@ -387,7 +391,8 @@ void World::tick_strategy() {
 				}
 			}
 			// Reserve food for the next age once the economy and guard are established.
-			bool saving = dev.available(false) && workers.size() >= 6 && soldiers.size() >= 2 &&
+			bool saving = dev.available(false) && workers.size() >= (balanced_opening ? tech_population : 6u) &&
+				soldiers.size() >= 2 &&
 				player.res.food < dev.cost(false).food + 50;
 			if (!saving && workers.size() < 8 + ai_level * 2 && train_queues[center->ref].units.empty())
 				queue_unit(*center, EntityType::villager);
