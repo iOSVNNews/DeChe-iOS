@@ -1932,7 +1932,12 @@ void World::create_entities() {
 		int mil_x = t_x - 5;
 		int mil_y = t_y - 5;
 
-		add_building(EntityType::barracks, pid, mil_x, mil_y);
+		// In a fresh offline Stone Age skirmish, training the first army
+		// and meeting the age-up prerequisites should cost actual wood/time.
+		// Authored scenarios and the existing online/higher-age starts keep their setup.
+		const bool stone_start = match_mode == MatchMode::Offline &&
+			(map_mode == 0 || map_mode == 1) && players[pid].development.age == 1;
+		if (!stone_start) add_building(EntityType::barracks, pid, mil_x, mil_y);
 
 		unsigned villagers = this->scn.villagers;
 		double angle_villagers = 2 * M_PI / villagers;

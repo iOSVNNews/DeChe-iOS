@@ -60,9 +60,14 @@ unsigned World::age_buildings(unsigned pid, unsigned current_age) const {
 		if (current_age == 3) return t == E::temple || t == E::academy || t == E::siege || t == E::government;
 		return false;
 	};
+	const bool classic_skirmish = match_mode == MatchMode::Offline && (map_mode == 0 || map_mode == 1);
+	std::array<bool, unsigned(E::max)> counted{};
 	for (const auto &kv : entities) {
 		const Entity &e = kv.second;
-		if (e.playerid == pid && e.is_alive() && !e.is_constructing() && qualifies(e.type)) ++count;
+		if (e.playerid != pid || !e.is_alive() || e.is_constructing() || !qualifies(e.type)) continue;
+		const unsigned type = unsigned(e.type);
+		if (!classic_skirmish || !counted[type]) ++count;
+		counted[type] = true;
 	}
 	return count;
 }

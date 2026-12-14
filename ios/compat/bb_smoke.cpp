@@ -20,6 +20,7 @@ public:
 	static void provision() { eng->cfg.rich_start = true; }
 	static void largeMatch() {
 		eng->cfg.map_size = 12; // Birth of Rome
+		eng->cfg.player_start_age = 2; // Stage 3 exercises the pre-existing barracks shortcut at a higher starting age.
 		if (eng->cfg.map_tiles() != 250) throw std::runtime_error("Expected a 250x250 map");
 		eng->cfg.civilization = 15;
 		eng->cfg.player_color = 2;
@@ -37,6 +38,7 @@ public:
 		eng->cfg.map_mode=1;
 		eng->cfg.random_map=1;
 		eng->cfg.random_size=3;
+		eng->cfg.player_start_age=1; // The next smoke stage chooses independent ages in the UI.
 	}
 	static void checkAgeChoices() {
 		const auto &cfg = eng->cfg;
@@ -186,7 +188,9 @@ public:
 	static void checkResearch() {
 		auto *host = dynamic_cast<Server *>(eng->server.get());
 		if (!host) throw std::runtime_error("Missing local host");
-		if (!host->development(eng->cv.playerindex).seconds && eng->ui.feedback != aoe::tr("Cần 2 nhà đời 1"))
+		const auto dev=host->development(eng->cv.playerindex);
+		const auto requirement=std::string(aoe::tr("Cần 2 nhà đời "))+std::to_string(dev.age);
+		if (!dev.seconds && eng->ui.feedback != requirement)
 			throw std::runtime_error("Research button did not start or explain age requirement");
 	}
 	static void checkOverview(bool open) {

@@ -202,12 +202,13 @@ public:
 		world.create_players();
 		world.create_entities();
 		for (unsigned i = 1; i <= count; ++i) {
-			for (auto type : {EntityType::town_center, EntityType::barracks}) {
-				auto &b = find(world, type, i);
-				for (int y = int(b.y)-1; y <= int(b.y)+1; ++y)
-					for (int x = int(b.x)-1; x <= int(b.x)+1; ++x)
-						require(is_dry_land(Terrain::tile_type(world.t.tile_at(x,y))), "Building on shoreline");
-			}
+			const auto &b = find(world,EntityType::town_center,i);
+			for (int y = int(b.y)-1; y <= int(b.y)+1; ++y)
+				for (int x = int(b.x)-1; x <= int(b.x)+1; ++x)
+					require(is_dry_land(Terrain::tile_type(world.t.tile_at(x,y))), "Building on shoreline");
+			for (const auto &kv : world.entities)
+				require(kv.second.playerid!=i || kv.second.type!=EntityType::barracks,
+				        "Stone Age PC-terrain skirmish does not spawn a free barracks");
 			require(world.population(i) == 3, "Missing starting workers");
 		}
 		unsigned w=16, h=16, edge=world.t.w-1;
@@ -438,9 +439,43 @@ public:
 		     " crocodiles=" << crocs << " trained boarded sailed disembarked, blocked landing kept cargo\n";
 	}
 
+	static void check_classic_opening() {
+		using E = EntityType;
+		for (unsigned map_mode : {0u,1u}) for (auto match_mode : {MatchMode::Offline, MatchMode::Online}) {
+			TestServer s;
+			Server host(match_mode);
+			host.configure_match("",1,0,1,map_mode,3);
+			World &w=host.w;
+			setup(w,s,true);
+			w.create_entities();
+			unsigned barracks[3]{};
+			for (const auto &kv : w.entities) {
+				const auto &e=kv.second;
+				if (e.playerid>0 && e.playerid<=2 && e.type==E::barracks) ++barracks[e.playerid];
+			}
+			const unsigned expected = match_mode==MatchMode::Offline ? 0 : 1;
+			require(barracks[1]==expected && barracks[2]==expected,
+			        "Stone Age offline skirmishes do not grant either side a free barracks");
+		}
+		World w;
+		TestServer s;
+		setup(w,s);
+		w.map_mode=1;
+		w.add_building(E::town_center,1,10,10);
+		w.add_building(E::barracks,1,14,10);
+		w.add_building(E::barracks,1,18,10);
+		w.players[1].res.food=600;
+		require(w.age_buildings(1,1)==1 && !w.research(1,false) && w.players[1].res.food==600,
+		        "Duplicate military buildings neither unlock Tool Age nor consume resources");
+		w.add_building(E::granary,1,22,10);
+		require(w.age_buildings(1,1)==2 && w.research(1,false) && w.development(1).seconds==120,
+		        "Two different eligible buildings unlock the unchanged PC upgrade time");
+	}
+
 	static void run() {
 		check_lion_combat();
 		check_river_and_ferries();
+		check_classic_opening();
 		set_english(false);
 		require(std::string(tr("CHƠI MỚI")) == "CHƠI MỚI", "Vietnamese remains the default");
 		set_english(true);
