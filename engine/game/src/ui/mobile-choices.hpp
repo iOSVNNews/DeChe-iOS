@@ -69,4 +69,42 @@ std::string build_requirement(EntityType type, const Development &dev, unsigned 
 	return {};
 }
 
+struct UnitCardLook { unsigned icon; const char *name; };
+
+// Portrait indices follow the upgrade effect targets in Rise of Rome's
+// empires.dat. EntityType and action ids stay the same after research.
+inline UnitCardLook unit_card_look(EntityType type, const TechMask &tech) {
+	using E = EntityType;
+	using U = Upgrade;
+	struct Variant { E type; U upgrade; unsigned icon; const char *name; };
+	static constexpr Variant variants[] = {
+		{E::melee1,U::axeman,3,"Lính rìu"},
+		{E::swordsman,U::legion,49,"Quân đoàn (Thần)"},
+		{E::swordsman,U::long_sword,27,"Kiếm dài"},
+		{E::swordsman,U::broad_sword,5,"Kiếm rộng"},
+		{E::archer,U::composite_bow,8,"Cung 3"},
+		{E::archer,U::improved_bow,7,"Cung 2"},
+		{E::horse_archer,U::heavy_horse_archer,48,"Cung ngựa 2 (Thần)"},
+		{E::chariot,U::scythe_chariot,59,"Ngựa R2"},
+		{E::cavalry,U::cataphract,54,"Ngựa giáp (Thần)"},
+		{E::cavalry,U::heavy_cavalry,13,"Ngựa chém 2"},
+		{E::war_elephant,U::armored_elephant,58,"Voi điên (Thần)"},
+		{E::hoplite,U::centurion,50,"Xiên thần"},
+		{E::hoplite,U::phalanx,17,"Xiên 2"},
+		{E::catapult,U::heavy_catapult,15,"Cẩu đá 2 (Thần)"},
+		{E::ballista,U::helepolis,53,"Pháo thần"},
+		{E::fishing_boat,U::fishing_ship,20,"Thuyền cá 2"},
+		{E::transport_boat,U::heavy_transport,25,"Thuyền chở 2"},
+		{E::trade_boat,U::merchant_ship,23,"Thuyền buôn 2"},
+		{E::warship,U::juggernaught,52,"Thuyền cẩu đá"},
+		{E::warship,U::trireme,26,"Thuyền 3"},
+		{E::warship,U::war_galley,24,"Thuyền 2"},
+	};
+	for (const auto &variant : variants)
+		if (type == variant.type && tech.has(variant.upgrade))
+			return {variant.icon, tr(variant.name)};
+	const auto &info = entity_info.at(static_cast<unsigned>(type));
+	return {info.icon, type == E::melee1 ? tr("Lính chùy") : tr(info.name.c_str())};
+}
+
 } // namespace aoe::ui

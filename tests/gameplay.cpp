@@ -1,6 +1,7 @@
 #include "../engine/game/src/engine.hpp"
 #include "../engine/game/src/localization.hpp"
 #include "../engine/game/src/ui/mobile-cheats.hpp"
+#include "../engine/game/src/ui/mobile-choices.hpp"
 #include "../engine/game/src/world/pc_random_maps.hpp"
 #include "../engine/game/src/world/techtree.hpp"
 #include "bb_ios.h"
@@ -1221,7 +1222,19 @@ public:
 			ch.apply_cheat(1, "quarry");
 			require(ch.players[1].res.food == start.food + 1000 && ch.players[1].res.wood == start.wood + 1000 &&
 			        ch.players[1].res.gold == start.gold + 1000 && ch.players[1].res.stone == start.stone + 1000, "Resource cheats");
+			const auto unupgraded = ui::unit_card_look(ET::melee1, ch.development(1).completed);
+			require(unupgraded.icon == 2, "Clubman uses its original base portrait before research");
 			ch.apply_cheat(1, "full tech");
+			const auto tech = ch.development(1).completed;
+			const auto axe = ui::unit_card_look(ET::melee1, tech);
+			require(axe.icon == 3 && std::string(axe.name) == tr("Lính rìu"),
+			        "Full tech refreshes the actual barracks Axeman portrait and label");
+			require(ui::unit_card_look(ET::slinger, tech).icon == 56 &&
+			        ui::unit_card_look(ET::swordsman, tech).icon == 49 &&
+			        ui::unit_card_look(ET::archer, tech).icon == 8 &&
+			        ui::unit_card_look(ET::cavalry, tech).icon == 54 &&
+			        ui::unit_card_look(ET::war_elephant, tech).icon == 58,
+			        "Advanced portraits follow highest unlocked variant; Slinger remains unchanged");
 			require(ch.development(1).age == 4 && ch.development(1).learned(Upgrade::legion) &&
 			        ch.development(1).learned(Upgrade::helepolis), "Full tech cheat");
 			for (const char *cu : {"bigdaddy", "big momma", "photon man", "e=mc2 trooper", "pow", "medusa", "stormbilly"})

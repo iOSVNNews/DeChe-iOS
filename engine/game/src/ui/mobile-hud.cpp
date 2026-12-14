@@ -292,24 +292,14 @@ void UICache::show_mobile_hud() {
 		case EntityType::house: name=tr("Nhà ở"); break;
 		case EntityType::granary: name=tr("Kho lương"); break;
 		case EntityType::storage_pit: name=tr("Kho chứa"); break;
-		case EntityType::melee1: name = ent->has(Upgrade::axeman) ? tr("Quân rìu") : tr("Lính chùy"); break;
-		case EntityType::swordsman: name = ent->has(Upgrade::legion) ? tr("Quân đoàn (Thần)") : ent->has(Upgrade::long_sword) ? tr("Kiếm dài") : ent->has(Upgrade::broad_sword) ? tr("Kiếm rộng") : tr("Kiếm sĩ"); break;
-		case EntityType::archer: name = ent->has(Upgrade::composite_bow) ? "Cung 3" : ent->has(Upgrade::improved_bow) ? "Cung 2" : tr("Cung trần"); break;
-		case EntityType::horse_archer: name = ent->has(Upgrade::heavy_horse_archer) ? tr("Cung ngựa 2 (Thần)") : tr("Cung ngựa"); break;
-		case EntityType::chariot: name = ent->has(Upgrade::scythe_chariot) ? tr("Ngựa R2") : tr("Ngựa R"); break;
-		case EntityType::cavalry: name = ent->has(Upgrade::cataphract) ? tr("Ngựa giáp (Thần)") : ent->has(Upgrade::heavy_cavalry) ? tr("Ngựa chém 2") : tr("Ngựa chém"); break;
-		case EntityType::war_elephant: name = ent->has(Upgrade::armored_elephant) ? tr("Voi điên (Thần)") : tr("Voi chiến"); break;
-		case EntityType::hoplite: name = ent->has(Upgrade::centurion) ? tr("Xiên thần") : ent->has(Upgrade::phalanx) ? tr("Xiên 2") : tr("Lính xiên"); break;
-		case EntityType::catapult: name = ent->has(Upgrade::heavy_catapult) ? tr("Cẩu đá 2 (Thần)") : tr("Cẩu đá"); break;
-		case EntityType::ballista: name = ent->has(Upgrade::helepolis) ? tr("Pháo thần") : tr("Pháo bẹt"); break;
-		case EntityType::warship: name = ent->has(Upgrade::juggernaught) ? tr("Thuyền cẩu đá") : ent->has(Upgrade::trireme) ? tr("Thuyền 3") : ent->has(Upgrade::war_galley) ? tr("Thuyền 2") : tr("Thuyền chiến"); break;
+
 		case EntityType::berries: name=tr("Quả"); break;
 		case EntityType::gold: name=tr("Vàng"); break;
 		case EntityType::stone: name=tr("Đá"); break;
 		case EntityType::hunter: name=tr("Thợ săn"); break;
 		default:
 			if (is_tree(ent->type)) name=tr("Cây");
-			else if (!is_worker(ent->type)) name=tr(entity_info.at((unsigned)ent->type).name.c_str());
+			else if (!is_worker(ent->type)) name=unit_card_look(ent->type, ent->upgrades).name;
 			break;
 		}
 		info = std::string(name) + "   " + std::to_string(ent->stats.hp) + "/" + std::to_string(ent->stats.maxhp);
@@ -331,13 +321,20 @@ void UICache::show_mobile_hud() {
 	else info += tr("   ·   Trang bị ") + std::to_string(dev.gear);
 	using ET = EntityType;
 	const auto &models = pc::buildings[pc::architecture(p.init.civilization())][std::min(3u,dev.age-1)];
-	auto portrait = [&](ET type, float x, float y, float w, float h, unsigned owner) {
+	auto portrait = [&](ET type, float x, float y, float w, float h, unsigned owner, const Entity *actual=nullptr) {
 		unsigned pal = owner;
 		if (owner < e->gv.players.size() && e->gv.players[owner].init.color >= 1 && e->gv.players[owner].init.color <= 8)
 			pal = e->gv.players[owner].init.color;
 		const auto &sheet = e->assets->anim_at(is_building(type) ? aoe::io::DrsId::gif_building_icons : aoe::io::DrsId::gif_unit_icons);
-		unsigned bidx = type == ET::gate ? unsigned(ET::wall) : unsigned(type);
-		const auto &img = e->assets->at(sheet.try_at(pal, is_building(type) ? models[bidx].icon : entity_info.at((unsigned)type).icon));
+		const unsigned bidx = type == ET::gate ? unsigned(ET::wall) : unsigned(type);
+		const TechMask learned = actual ? actual->upgrades : (owner == player_index() ? dev.completed : TechMask{});
+		const unsigned frames = unsigned(sheet.imgs.size() / (sheet.dynamic ? MAX_PLAYERS : 1));
+		unsigned index = is_building(type) ? models[bidx].icon : unit_card_look(type, learned).icon;
+		// Older packs can have fewer portrait frames. Do not wrap to an unrelated unit.
+		if (frames == 0) return;
+		if (index >= frames) index = entity_info.at((unsigned)type).icon;
+		if (index >= frames) return;
+		const auto &img = e->assets->at(sheet.try_at(pal, index));
 		float scale = std::min(w/img.bnds.w,h/img.bnds.h);
 		float px=x+(w-img.bnds.w*scale)/2, py=y+(h-img.bnds.h*scale)/2;
 		const auto pa = ImVec2(px,py), pb = ImVec2(px+img.bnds.w*scale,py+img.bnds.h*scale);
@@ -858,7 +855,7 @@ void UICache::show_mobile_hud() {
 						auto cost=p.init.cost(type);
 						bool civ_ok = civ_allows_unit(civ, type);
 						bool available = civ_ok && dev.age >= unlock_age(type);
-						card(j-begin,bb::recruit+int(type),type,town ? tr("Xin dân") : type==ET::melee1 ? tr("Lính chùy") : tr(entity_info.at((unsigned)type).name.c_str()),
+						card(j-begin,bb::recruit+int(type),type,town ? tr("Xin dân") : unit_card_look(type, dev.completed).name,
 							!civ_ok ? tr("Văn minh khóa") : available ? price_label(cost) : tr("Cần đời ")+std::to_string(unlock_age(type)),
 							available && p.res.can_afford(cost));
 					}
@@ -947,7 +944,7 @@ void UICache::show_mobile_hud() {
 			const Entity &unit = e->gv.get(selected[j+portrait_start]);
 			float x=start+j*slot, w=slot-5*u;
 			button(bb::portrait+int(j+portrait_start),x,row,w,52*u,"");
-			portrait(unit.type,x,row+2*u,w,40*u,unit.playerid);
+			portrait(unit.type,x,row+2*u,w,40*u,unit.playerid,&unit);
 			dl->AddRectFilled(ImVec2(x+3*u,row+44*u),ImVec2(x+3*u+(w-6*u)*unit.stats.hp/std::max(1u,unit.stats.maxhp),row+49*u),IM_COL32(145,220,106,255));
 		}
 		if (selected.size()>5) key(3,0,bb::more_units,tr("Nhóm sau"));
