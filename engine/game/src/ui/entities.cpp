@@ -2,6 +2,7 @@
 
 #include "../engine.hpp"
 #include "../world/pc_rules.hpp"
+#include "../world/carcass.hpp"
 #include "../world/cheat_sprites.hpp"
 
 #include <tracy/Tracy.hpp>
@@ -79,6 +80,8 @@ static unsigned safe_unit_frame(const ImageSet &set, const Entity &ent, const En
 		ent.state == EntityState::attack ? info.attack : info.moving;
 	if (info_mult == 0) info_mult = 1;
 	const auto cheat_sheet = cheat_sprite_sheet(ent.type, cheat_pose(ent.state));
+	if (cheat_direction_step(cheat_sheet) > 1 && n == 5 * cheat_sheet.frames)
+		return cheat_sheet_frame(cheat_sheet, raw, info_mult, true);
 	if (cheat_sheet.id && n == cheat_sheet.frames * cheat_sheet.directions)
 		return cheat_sheet_frame(cheat_sheet, raw, info_mult);
 	if (!is_boat(ent.type) && n >= 5 && n % 5 == 0) {
@@ -390,8 +393,9 @@ void UICache::load_entities() {
 			gif = unit_slp(ent, ent.state, info);
 			if (ent.state == EntityState::attack && ent.type == EntityType::hunter) {
 				for (const Entity &other : e->gv.entities) {
+					// The client receives positions quantized to 1/127 tile on each axis.
 					if (other.is_alive() && is_carcass(other.type) &&
-					    std::hypot(other.x - ent.x, other.y - ent.y) <= 1.7f) {
+					    within_meat_reach(other.x - ent.x, other.y - ent.y, .012f)) {
 						gif = (io::DrsId)626;
 						break;
 					}

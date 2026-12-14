@@ -1,3 +1,4 @@
+#include "../world/cheat_sprites.hpp"
 #include "assets.hpp"
 #include "../world/pc_rules.hpp"
 #ifdef BB_IOS
@@ -96,11 +97,17 @@ void Animation::load(io::DRS &drs, const SDL_Palette *pal, io::DrsId id) {
 	bool water=id==DrsId::trn_water || id==DrsId::trn_deepwater;
 	bool shore=id==DrsId::trn_water_desert || id==DrsId::trn_water_overlay;
 	if (water && slp.frames.size()<4) throw std::runtime_error("Missing flat water tiles");
-	images.reset(new Image[all_count = image_count = water ? 4*7 : slp.frames.size()]);
+	const auto compact_sheet = compact_cheat_sheet(static_cast<unsigned>(id));
+	const bool compact = compact_sheet.frames && slp.frames.size() == compact_sheet.frames * compact_sheet.directions;
+	const auto source_frame = [compact, compact_sheet](unsigned i) {
+		return compact ? compact_cheat_source_frame(compact_sheet, i) : i;
+	};
+	const unsigned count = water ? 4*7 : compact ? 5*compact_sheet.frames : slp.frames.size();
+	images.reset(new Image[all_count = image_count = count]);
 	dynamic = false;
 
 	for (unsigned i = 0; i < image_count; ++i) {
-		if (images[i].load(pal, slp, water ? i%4 : i, 0, id)) {
+		if (images[i].load(pal, slp, water ? i%4 : source_frame(i), 0, id)) {
 			dynamic = true;
 			break;
 		}
@@ -124,7 +131,7 @@ void Animation::load(io::DRS &drs, const SDL_Palette *pal, io::DrsId id) {
 
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
 		for (unsigned i = 0; i < image_count; ++i)
-			images[p * image_count + i].load(pal, slp, i, p, id);
+			images[p * image_count + i].load(pal, slp, source_frame(i), p, id);
 }
 
 Image &Animation::subimage(unsigned index, unsigned player) {

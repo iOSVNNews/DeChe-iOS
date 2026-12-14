@@ -129,7 +129,7 @@ struct SettingsPanel {
 		if (!stacked) ImGui::SameLine();
 	}
 
-	int choices(const char *id, const char *title, const char **labels, int n, int value) const {
+	int choices(const char *id, const char *title, const char **labels, int n, int value, bool *picked = nullptr) const {
 		ImGui::PushID(id);
 		row(title);
 		float available = ImGui::GetContentRegionAvail().x;
@@ -152,7 +152,10 @@ struct SettingsPanel {
 			}
 			ImGui::PushID(i);
 			if (button("##choice", labels[i], available / cols, 44*u,
-			           i == value ? selected : clear, i == value ? mint : muted)) value = i;
+			           i == value ? selected : clear, i == value ? mint : muted)) {
+				value = i;
+				if (picked) *picked = true;
+			}
 			ImGui::PopID();
 		}
 		ImGui::PopID();
@@ -928,9 +931,12 @@ void Engine::show_mobile_home() {
 				const char *rivals[] = {"1", "2", "3", "4", "5", "6", "7"};
 				const char *teams[] = {tr("Tự do"), tr("2 Đội"), tr("3 Đội"), tr("4 Đội"), tr("Ngẫu nhiên"), tr("Tùy chỉnh")};
 				const char *levels[] = {tr("Dễ"), tr("Vừa"), tr("Khó")};
-				const char *map_modes[] = {tr("Địa hình (64)"), tr("Ngẫu nhiên (10)"), tr("Chiến dịch (64)")};
+				const char *map_modes[] = {tr("Địa hình PC"), tr("Ngẫu nhiên"), tr("Chiến dịch")};
 				const char *rmap_sizes[] = {"72×72", "120×120", "168×168", "250×250"};
-				int mode = panel.choices("mode", tr("Kiểu bản đồ"), map_modes, 3, cfg.map_mode);
+				bool open_maps = false;
+				int mode = panel.choices("mode", tr("Kiểu bản đồ"), map_modes, 3, cfg.map_mode, &open_maps);
+				const char *map_action = mode == 1 ? tr("Chọn mẫu bản đồ") :
+					mode == 2 ? tr("Chọn màn chiến dịch") : tr("Chọn bản đồ");
 				int rmap = cfg.random_map, rsize = cfg.random_size, size = cfg.map_size;
 				const auto &names = old_lang.civ_names;
 				const float available = ImGui::GetContentRegionAvail().x;
@@ -942,7 +948,14 @@ void Engine::show_mobile_home() {
 					? std::string(tr(rm.title)) + "  ·  " + rmap_sizes[unsigned(rsize) % 4]
 					: std::string(map.title) + "  ·  " + std::to_string(map.size) + "×" + std::to_string(map.size);
 				static int page = 0;
-				if (panel.button("##pick-map", title.c_str(), map_w, 44*u, field, ivory, true)) {
+				// A mode is not a map. Tapping even the active mode opens its named
+				// choices. The selected name and size remain visible after closing.
+				const auto map_pos = ImGui::GetCursorScreenPos();
+				const float map_h = 62*u;
+				const bool pick = panel.button("##pick-map", "", map_w, map_h, field, ivory, true);
+				panel.label(map_action, {map_pos.x+16*u, map_pos.y+5*u}, map_w-50*u, 22*u, 16, amber, true);
+				panel.label(title.c_str(), {map_pos.x+16*u, map_pos.y+26*u}, map_w-50*u, 30*u, 20, ivory, true);
+				if (pick || open_maps) {
 					page = size / 8;
 					ImGui::OpenPopup("###maps");
 				}
@@ -950,7 +963,7 @@ void Engine::show_mobile_home() {
 					if (paired) ImGui::SameLine();
 					cfg.civilization %= int(names.size());
 					std::string civ = tr("Văn minh  ·  ") + names[cfg.civilization];
-					if (panel.button("##pick-civ", civ.c_str(), map_w, 44*u, field, ivory, true))
+					if (panel.button("##pick-civ", civ.c_str(), map_w, paired ? map_h : 44*u, field, ivory, true))
 						ImGui::OpenPopup("###civilizations");
 				}
 				// Nested selectors share a bounded list and a reachable close action.
@@ -995,14 +1008,14 @@ void Engine::show_mobile_home() {
 					ImGui::EndPopup();
 				};
 				if (mode == 1) {
-					picker("###maps", tr("Bản đồ"), compact ? 1 : 2, pc_random_map_count, rmap,
+					picker("###maps", map_action, compact ? 1 : 2, pc_random_map_count, rmap,
 						[](int i) { return tr(pc_random_maps[i].title); }, [&](int i) { rmap = i; }, false);
 					rsize = panel.choices("size", tr("Kích thước"), rmap_sizes, 4, rsize);
 				} else {
-					picker("###maps", tr("Bản đồ PC"), 1, std::min(8, pc_map_count - page*8), size - page*8,
+					picker("###maps", map_action, 1, std::min(8, pc_map_count - page*8), size - page*8,
 						[](int i) {
 							const auto &m = pc_maps[page*8+i];
-							return std::string(m.title) + "   ·   " + std::to_string(m.size) + tr("   ·   Nước ") +
+							return std::string(m.title) + "   ·   " + std::to_string(m.size) + "×" + std::to_string(m.size) + tr("   ·   Nước ") +
 								std::to_string(m.water_percent) + tr("%   Rừng ") + std::to_string(m.forest_percent) + "%";
 						}, [&](int i) { size = page*8+i; }, true);
 				}

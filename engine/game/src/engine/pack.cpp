@@ -3,11 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <map>
 #include <memory>
 #endif
 
 #include <climits>
+#include <string>
 
 #define STB_RECT_PACK_IMPLEMENTATION
 #include "stb_rect_pack.h"
@@ -81,27 +81,19 @@ Tileset ImagePacker::collect(int w, int h) {
 		id_to_ref.emplace_back(kv.first);
 	}
 #ifdef BB_IOS
-	std::map<SDL_Surface*, std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)>> bb_scaled;
 	{
 		long long total = 0, big = 0;
 		auto is_big = [](const stbrp_rect &r) { return r.w >= 600 || r.h >= 400; };
 		for (auto &r : rects) { long long a = (long long)r.w * r.h; total += a; if (is_big(r)) big += a; }
-		long long budget = (long long)(0.7 * (double)w * (double)h);
+		const long long budget = (long long)(0.7 * (double)w * (double)h);
 		if (total > budget && big > 0) {
 			double f = std::sqrt(std::max(0.02, (double)(budget - (total - big)) / (double)big));
 			f = std::min(1.0, std::max(0.2, f));
-			fprintf(stderr, "[ios] atlas %dx%d: %lld px > %lld, large images scaled by %.2f\n", w, h, total, budget, f);
-			for (auto &r : rects) {
-				if (!is_big(r)) continue;
-				SDL_Surface *src = images.at(id_to_ref[r.id]).surf;
-				int nw = std::max(1, (int)(src->w * f)), nh = std::max(1, (int)(src->h * f));
-				std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> conv(SDL_ConvertSurfaceFormat(src, SDL_PIXELFORMAT_RGBA32, 0), SDL_FreeSurface);
-				std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> dst(SDL_CreateRGBSurfaceWithFormat(0, nw, nh, 32, SDL_PIXELFORMAT_RGBA32), SDL_FreeSurface);
-				if (!conv || !dst) continue;
-				SDL_SetSurfaceBlendMode(conv.get(), SDL_BLENDMODE_NONE);
-				SDL_BlitScaled(conv.get(), nullptr, dst.get(), nullptr);
-				r.w = nw; r.h = nh;
-				bb_scaled.emplace(src, std::move(dst));
+			fprintf(stderr, "[ios] atlas sheet %u %dx%d: %lld px > %lld, large images scaled by %.2f\n",
+			        sheet, w, h, total, budget, f);
+			for (auto &r : rects) if (is_big(r)) {
+				r.w = std::max(1, int(r.w * f));
+				r.h = std::max(1, int(r.h * f));
 			}
 		}
 	}
@@ -110,14 +102,33 @@ Tileset ImagePacker::collect(int w, int h) {
 	{
 		ZoneScopedN("pack");
 		std::vector<stbrp_node> nodes(w);
-		stbrp_init_target(&ctx, w, h, nodes.data(), nodes.size());
-
-		stbrp_setup_heuristic(&ctx, STBRP_HEURISTIC_Skyline_BF_sortHeight);
-		stbrp_setup_allow_out_of_mem(&ctx, 0);
-
-		// do pack magic
-		if (!stbrp_pack_rects(&ctx, rects.data(), rects.size()))
-			throw std::runtime_error("cannot fit images in texture");
+		auto try_pack = [&] {
+			stbrp_init_target(&ctx, w, h, nodes.data(), nodes.size());
+			stbrp_setup_heuristic(&ctx, STBRP_HEURISTIC_Skyline_BF_sortHeight);
+			stbrp_setup_allow_out_of_mem(&ctx, 0);
+			return stbrp_pack_rects(&ctx, rects.data(), rects.size()) != 0;
+		};
+		bool packed = try_pack();
+#ifdef BB_IOS
+		if (!packed) {
+			// A sheet can fail from rectangle fragmentation even if its total
+			// area fits. Retry below the same GPU size/memory ceiling.
+			const auto native_rects = rects;
+			for (double f : {0.94, 0.87, 0.79, 0.70, 0.60}) {
+				rects = native_rects;
+				for (auto &r : rects) {
+					r.w = r.w ? std::max(1, int(r.w * f)) : 0;
+					r.h = r.h ? std::max(1, int(r.h * f)) : 0;
+				}
+				if ((packed = try_pack())) {
+					fprintf(stderr, "[ios] atlas sheet %u packed after scaling by %.2f\n", sheet, f);
+					break;
+				}
+			}
+		}
+#endif
+		if (!packed)
+			throw std::runtime_error("cannot fit images in texture (sheet " + std::to_string(sheet) + ")");
 	}
 
 	Tileset ts;
@@ -160,30 +171,33 @@ Tileset ImagePacker::collect(int w, int h) {
 		ZoneScopedN("copy");
 		ts.surf.reset(SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32));
 
+		if (!ts.surf) throw std::runtime_error("cannot allocate texture atlas");
 		std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> tmp(nullptr, SDL_FreeSurface);
-
-		// traverse again to copy data to big surface
-		for (const ImageRef &r : ts.imgs) {
-			IdPoolRef key=r.ref;
-			key.first&=~sheet;
-			SDL_Surface *surf = images.at(key).surf;
 #ifdef BB_IOS
-			auto bb_it = bb_scaled.find(surf);
-			if (bb_it != bb_scaled.end())
-				surf = bb_it->second.get();
+		std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> scaled(nullptr, SDL_FreeSurface);
 #endif
+
+		for (const auto &rect : rects) {
+			if (!rect.w || !rect.h) continue;
+			SDL_Surface *surf = images.at(id_to_ref[rect.id]).surf;
 			tmp.reset(SDL_ConvertSurfaceFormat(surf, SDL_PIXELFORMAT_RGBA32, 0));
 			if (!tmp)
 				throw std::runtime_error("cannot convert image");
-
+			SDL_Surface *pixels = tmp.get();
+#ifdef BB_IOS
+			if (pixels->w != rect.w || pixels->h != rect.h) {
+				scaled.reset(SDL_CreateRGBSurfaceWithFormat(0, rect.w, rect.h, 32, SDL_PIXELFORMAT_RGBA32));
+				if (!scaled || SDL_SetSurfaceBlendMode(pixels, SDL_BLENDMODE_NONE) != 0 ||
+				    SDL_BlitScaled(pixels, nullptr, scaled.get(), nullptr) != 0)
+					throw std::runtime_error("cannot scale image for atlas");
+				pixels = scaled.get();
+			}
+#endif
 			uint32_t *pixels1 = (uint32_t*)ts.surf->pixels;
-			const uint32_t *pixels0 = (const uint32_t*)tmp->pixels;
-
-			int p1 = ts.surf->pitch >> 2, p0 = tmp->pitch >> 2;
-
-			// copy data
-			for (int y0 = 0, y1 = r.bnds.y, h = tmp->h; y0 < h; ++y0, ++y1)
-				memcpy(&pixels1[y1 * p1 + r.bnds.x], &pixels0[y0 * p0], 4 * tmp->w);
+			const uint32_t *pixels0 = (const uint32_t*)pixels->pixels;
+			int p1 = ts.surf->pitch >> 2, p0 = pixels->pitch >> 2;
+			for (int y = 0; y < pixels->h; ++y)
+				memcpy(&pixels1[(rect.y + y) * p1 + rect.x], &pixels0[y * p0], 4 * pixels->w);
 		}
 	}
 

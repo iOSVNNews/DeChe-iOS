@@ -88,6 +88,32 @@ class GameplayTest {
 			if (kv.second.type == type && kv.second.playerid == pid && kv.second.is_alive()) return kv.second;
 		throw std::runtime_error("Entity not found");
 	}
+	static void check_carcass_contact() {
+		using E = EntityType;
+		for (auto meat : {E::dead_gazelle, E::dead_elephant, E::dead_lion, E::dead_crocodile}) {
+			World w; TestServer server;
+			setup(w, server);
+			w.add_building(E::town_center, 1, 10, 10);
+			w.add_unit(E::villager, 1, 14, 10);
+			// The diagonal projection used to show a large gap while already collecting.
+			w.add_resource(meat, 15, 11, 0);
+			auto &worker = find(w, E::villager, 1);
+			auto &body = find(w, meat, 0);
+			require(worker.task_attack(body) && worker.state == EntityState::attack_follow,
+			        "Walk up to a carcass instead of harvesting across a diagonal");
+			const int food = w.players[1].res.food;
+			unsigned hp = body.stats.hp;
+			for (int i = 0; i < 32 * DEFAULT_TICKS_PER_SECOND; ++i) {
+				w.tick_entities();
+				if (body.stats.hp != hp || worker.state == EntityState::attack)
+					require(std::hypot(worker.x - body.x, worker.y - body.y) <= .751f,
+					        "Only gather meat within physical contact, including after a return trip");
+				hp = body.stats.hp;
+			}
+			require(w.players[1].res.food >= food + 10 && worker.cargo.food > 0,
+			        "Gather, deliver and resume close to the same carcass");
+		}
+	}
 	static void check_starting_ages() {
 		using E = EntityType;
 		for (unsigned mode : {0u, 1u}) {
@@ -547,6 +573,7 @@ public:
 		for (int i = 0; i < 25 * DEFAULT_TICKS_PER_SECOND; ++i) hunt.tick_entities();
 		require(hunt.players[1].res.food >= before_hunt + 10, "Hunter delivers meat from carcass");
 
+		check_carcass_contact();
 		World edge; TestServer edgeServer;
 		setup(edge,edgeServer);
 		edge.add_building(ET::town_center,1,10,10);
@@ -559,6 +586,7 @@ public:
 		edgeWorker.stats.maxhp=40; edgeWorker.stats.hp=37;
 		auto *prey=WorldView(edge).nearest_prey(14,10,1,32);
 		require(prey && prey->x<16 && edgeWorker.task_attack(*prey), "Choose visible nearby prey");
+		require(edgeWorker.state==EntityState::attack_follow, "Approach a carcass between cells before working");
 		require(edgeWorker.stats.maxhp==40 && edgeWorker.stats.hp==37, "Worker job change preserves current and max HP");
 		for (int i=0;i<32*DEFAULT_TICKS_PER_SECOND;++i) edge.tick_entities();
 		require(edge.players[1].res.food>=10, "Collect meat between cells and deliver it");
@@ -1263,8 +1291,14 @@ public:
 			require(sv.task_attack(near_deer), "Hunter targets nearby gazelle");
 			require(sv.stats.maxhp == 40 && sv.stats.hp == 40, "Sumerian villager keeps 40 max HP when switching to hunter");
 			int start_food = hw.players[1].res.food;
-			for (unsigned i = 0; i < 600 && hw.players[1].res.food == start_food; ++i) hw.tick();
-			require(hw.players[1].res.food > start_food, "Hunter kills gazelle and gathers meat from carcass");
+			// Time the hunt and full load separately from the longer walk back to town.
+			for (unsigned i = 0; i < 600 && !sv.delivering(); ++i) hw.tick();
+			require(near_deer.type == EntityType::dead_gazelle && sv.delivering() && sv.cargo.food == 10 &&
+			        std::hypot(sv.x - near_deer.x, sv.y - near_deer.y) <= .751f,
+			        "Hunter kills gazelle and gathers meat from carcass");
+			for (unsigned i = 0; i < 4 * DEFAULT_TICKS_PER_SECOND && sv.delivering(); ++i) hw.tick();
+			require(hw.players[1].res.food == start_food + 10 && sv.cargo.food == 0 && !sv.delivering(),
+			        "Hunter delivers the entire load to the town center");
 			// Verify hunter autotask picks close gazelle rather than far dead elephant
 			Entity &far_dead = find(hw, EntityType::dead_elephant, 0);
 			hw.add_resource(EntityType::gazelle, 12.f, 12.f, 0);
@@ -1321,16 +1355,19 @@ public:
 		}
 
 		// Validate actual spawn tiles, not just the random group's anchor.
-		for (unsigned script : {0u, 5u}) {
+		for (unsigned script : {0u, 5u, 9u}) {
+			// Eight-player Rivers seed 5 previously dropped every elephant
+			// group and left the first player's whole starting herd out of sight.
+			const unsigned count = script == 9 ? 8 : 2;
 			TestServer server;
 			World w;
 			w.s = &server;
 			w.map_mode = 1;
 			w.random_map = script;
 			w.scn.width = w.scn.height = 72;
-			w.scn.seed = 1;
+			w.scn.seed = script == 9 ? 5 : 1;
 			w.scn.villagers = 3;
-			for (unsigned pid : {1u, 2u}) w.scn.players.emplace_back("P", 0, pid, Resources());
+			for (unsigned pid = 1; pid <= count; ++pid) w.scn.players.emplace_back("P", 0, pid, Resources());
 			w.create_terrain();
 			w.create_players();
 			w.create_entities();
@@ -1341,7 +1378,7 @@ public:
 			}
 			auto tile = [&](int x, int y) { return Terrain::tile_type(w.t.tile_at(x,y)); };
 			auto coast = [&](int x, int y) { return is_water(tile(x,y)) || tile(x,y) == TileType::water_desert; };
-			unsigned starters[3]{};
+			unsigned starters[MAX_PLAYERS]{}, elephants = 0;
 			for (const auto &kv : w.entities) {
 				const auto &e = kv.second;
 				if (!is_live_animal(e.type) && e.type != EntityType::fish) continue;
@@ -1353,16 +1390,20 @@ public:
 					continue;
 				}
 				require(is_dry_land(tile(x,y)), "All animals in the group spawn on dry land");
+				if (e.type == EntityType::elephant) ++elephants;
 				if (e.type == EntityType::crocodile)
 					require(coast(x-1,y) || coast(x+1,y) || coast(x,y-1) || coast(x,y+1), "Crocodiles spawn by water");
-				for (unsigned pid : {1u, 2u}) {
+				for (unsigned pid = 1; pid <= count; ++pid) {
 					const auto &b = find(w, EntityType::town_center, pid);
 					if (std::hypot(e.x-b.x, e.y-b.y) >= 10.f) continue;
 					require(e.type == EntityType::gazelle, "No other wildlife in starting clearings");
+					require(w.player_fog.at(pid).at(y*w.t.w+x) == 2, "All starting gazelles are in sight");
 					++starters[pid];
 				}
 			}
-			require(starters[1] == 3 && starters[2] == 3, "Each player gets one starting herd");
+			for (unsigned pid = 1; pid <= count; ++pid)
+				require(starters[pid] == 3, "Each player gets one starting herd");
+			if (script == 9) require(elephants >= 2, "Rivers has room for an elephant pair");
 		}
 
 		// 2d. PC Random Map 8-player spawns + randomized corners + complete wildlife

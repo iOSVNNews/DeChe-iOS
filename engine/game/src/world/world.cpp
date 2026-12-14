@@ -1852,6 +1852,7 @@ void World::create_entities() {
 
 	const double villager_radius = 4.0;
 	std::vector<std::pair<int,int>> bases;
+	const bool local_random = match_mode == MatchMode::Offline && map_mode == 1;
 	bool changed_coast = false;
 
 	std::array<unsigned,8> slots{0,1,2,3,4,5,6,7};
@@ -1928,7 +1929,12 @@ void World::create_entities() {
 		// Give every base distinct gathering sites outside the starting buildings.
 		// Vary which side has fruit without changing the distance to a first meal.
 		int side = re()%2 ? 1 : -1;
-		for (int i=0; i<3; ++i) add_resource(EntityType::gazelle, t_x+3+i, t_y+6, 0);
+		// The center is (t_x-1,t_y-1). Keep the local opening herd within
+		// its radius-7 vision, clear of the villager ring and resource patches.
+		for (int i=0; i<3; ++i) {
+			if (local_random) add_resource(EntityType::gazelle, t_x+2+i, t_y+5-i, 0);
+			else add_resource(EntityType::gazelle, t_x+3+i, t_y+6, 0);
+		}
 		add_unit(EntityType::bird1, Player::gaia, float(t_x + side * 4), float(t_y - 4), float(unif(re)));
 		for (int i=0; i<6; ++i) add_berries(t_x+side*6+i%3-1, t_y+i/3);
 		for (int i=0; i<4; ++i) {
@@ -1986,6 +1992,7 @@ void World::create_entities() {
 	}
 	// Scatter small, contested gathering sites and wildlife. can_place centers
 	// a 2x2 footprint on its bottom-right tile, not its top-left tile.
+	bool has_elephants = false;
 	std::minstd_rand relocate(scn.seed ^ 0x5a17u);
 	for (unsigned i = 0; i < t.w * t.h / 180; ++i) {
 		int x = 3 + re() % (t.w - 6), y = 3 + re() % (t.h - 6);
@@ -2011,6 +2018,7 @@ void World::create_entities() {
 			continue;
 		}
 		if (i % 10 == 7) {
+			has_elephants = true;
 			for (int j = 0; j < 2; ++j)
 				add_resource(EntityType::elephant, float(x + j * 2), float(y), 0);
 			continue;
@@ -2042,6 +2050,19 @@ void World::create_entities() {
 		if (!can_place(EntityType::house, ox, oy)) continue;
 		add_objective(obj_placed < 2 ? EntityType::artifact : EntityType::ruins, Player::gaia, float(ox), float(oy));
 		++obj_placed;
+	}
+	// An initial water/forest roll can skip every elephant slot. Only
+	// recover one pair when a clear strip exists, without consuming the
+	// main RNG or forcing wildlife inside a base on small islands.
+	if (local_random && !has_elephants) {
+		for (int attempt = 0; attempt < 96; ++attempt) {
+			int x = 3 + relocate() % (t.w - 6), y = 3 + relocate() % (t.h - 6);
+			if (near_base(x,y) || near_base(x+2,y) || !can_place(EntityType::wall,x,y) ||
+			    !can_place(EntityType::wall,x+1,y) || !can_place(EntityType::wall,x+2,y)) continue;
+			add_resource(EntityType::elephant, x, y, 0);
+			add_resource(EntityType::elephant, x+2, y, 0);
+			break;
+		}
 	}
 	update_fog();
 }

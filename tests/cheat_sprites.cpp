@@ -50,11 +50,20 @@ int main() {
 					const unsigned next = cheat_sheet_frame(sheet, face * stride + f, stride);
 					assert(next >= prev && next < (face * direction_stride + 1) * sheet.frames);
 					assert(next < sheet.frames * sheet.directions);
+					if (cheat_direction_step(sheet) > 1) {
+						assert(compact_cheat_sheet(sheet.id).id == sheet.id);
+						const auto compact = cheat_sheet_frame(sheet, face * stride + f, stride, true);
+						assert(compact < 5 * sheet.frames);
+						assert(compact_cheat_source_frame(sheet, compact) == next);
+					}
 					prev = next;
 				}
 			}
 		}
 	}
+	assert(!compact_cheat_sheet(785).id); // Keep every frame of the Mech explosion.
+	assert(!compact_cheat_sheet(496).id); // Keep every frame of the car explosion.
+	assert(!compact_cheat_sheet(807).id); // Baby POW is not a Mech sheet.
 	assert(!cheat_sprite_sheet(T::scout, P::idle).id);
 	assert(!cheat_sprite_sheet(T::chariot, P::idle).id);
 	std::cout << "PASS: four cheat units, authentic art and frame bounds in every pose/facing\n";

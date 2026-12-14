@@ -1,4 +1,5 @@
 #include "../server.hpp"
+#include "carcass.hpp"
 #include <algorithm>
 #include <cmath>
 #include <queue>
@@ -66,7 +67,14 @@ bool WorldView::reachable(float x, float y, const Entity &target) {
 		return false;
 	}
 	if (!target.is_building() && !is_resource(target.type)) return same(left,top);
-	if ((is_live_animal(target.type) || is_carcass(target.type)) && same(left, top)) return true;
+	if (is_carcass(target.type)) {
+		if (within_meat_reach(x-target.x, y-target.y)) return true;
+		for (int yy=top-1; yy<=top+1; ++yy)
+			for (int xx=left-1; xx<=left+1; ++xx)
+				if (within_meat_reach(xx-target.x, yy-target.y) && same(xx,yy)) return true;
+		return false;
+	}
+	if (is_live_animal(target.type) && same(left, top)) return true;
 	for (int i=0;i<size;++i)
 		if (same(left+i,top-1) || same(left+i,top+size) || same(left-1,top+i) || same(left+size,top+i)) return true;
 	if (!target.is_building() && is_resource(target.type)) {
@@ -119,9 +127,12 @@ bool WorldView::route(Entity &u, const Entity *target) {
 		int dx=std::max({left-x, x-left-size+1,0}), dy=std::max({top-y,y-top-size+1,0});
 		// A fleeing animal may die between tiles. A rounded perimeter
 		// is not necessarily close enough to collect meat.
-		if (target && is_huntable(target->type))
-			return std::hypot(x-target->x, y-target->y) <= std::max(1.01f,float(reach)) ? 0 :
-				std::max(1,10*std::max(dx,dy)+4*std::min(dx,dy)-10*reach);
+		if (target && is_huntable(target->type)) {
+			const bool close = is_carcass(target->type) && is_worker(u.type)
+				? within_meat_reach(x-target->x, y-target->y)
+				: std::hypot(x-target->x, y-target->y) <= std::max(1.01f,float(reach));
+			return close ? 0 : std::max(1,10*std::max(dx,dy)+4*std::min(dx,dy)-10*reach);
+		}
 		if (target && u.can_trade(*target) && std::max(dx, dy) <= 1) return 0;
 		return dx+dy<=reach ? 0 : std::max(1,10*std::max(dx,dy)+4*std::min(dx,dy)-10*reach);
 	};
