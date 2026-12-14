@@ -275,6 +275,10 @@ bool Entity::attack(WorldView &wv) noexcept {
 		return set_state(EntityState::moving);
 	}
 
+	// A hunted animal keeps its reference when it becomes food. Only a
+	// worker may continue the order, even if another unit got the kill.
+	if (is_carcass(t->type) && !is_worker(type)) return task_cancel();
+
 	// stop attacking if dead or same player (except building/farming/boarding/healing/trading)
 	bool trade_visit = can_trade(*t) && wv.is_allied(playerid, t->playerid);
 	if ((type == EntityType::trade_boat && !trade_visit) || !t->is_alive() || t->is_garrisoned() || (t->playerid == playerid && !can_build(*t) && !can_farm(*t) && !can_board(*t) && !can_heal(*t) && !trade_visit)) {
@@ -694,8 +698,9 @@ bool Entity::task_attack(Entity &e) noexcept {
 		}
 
 		set_type(newtype);
-	} else if (is_resource(e.type) && type!=EntityType::fishing_boat) {
-		// don't try to attack resources when we're not a villager
+	} else if (is_resource(e.type) && type != EntityType::fishing_boat &&
+	           !(is_soldier(type) && is_live_animal(e.type))) {
+		// Living animals can be fought, but soldiers cannot gather resources.
 		return task_move(e.x, e.y);
 	}
 

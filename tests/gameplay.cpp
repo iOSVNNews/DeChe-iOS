@@ -308,7 +308,51 @@ public:
 		require(dev.age == 3 && !dev.gear, "Age-up completes without free gear");
 	}
 
+	static void check_lion_combat() {
+		using E = EntityType;
+		for (auto type : {E::villager, E::melee1, E::archer, E::pow}) {
+			World w; TestServer server;
+			setup(w, server);
+			w.add_unit(type, 1, 15, 15);
+			w.add_resource(E::lion, 20, 15, 0);
+			auto &unit = find(w, type, 1);
+			auto &lion = find(w, E::lion, 0);
+			// Same inferred order as a tap with one or more units selected.
+			NetPkg tap;
+			tap.entity_task(unit.ref, lion.ref);
+			WorldEvent order(invalid_ref, WorldEventType::entity_task,
+			                 std::get<EntityTask>(tap.get_entity_mod().data));
+			w.entity_task(order);
+			require(unit.target_ref == lion.ref &&
+			        (unit.state == EntityState::attack || unit.state == EntityState::attack_follow),
+			        "Tapping a live lion orders an attack, not a move");
+			for (int i = 0; i < 18 * DEFAULT_TICKS_PER_SECOND && lion.type == E::lion; ++i)
+				w.tick_entities();
+			require(unit.is_alive() && lion.type == E::dead_lion && lion.target_ref == invalid_ref,
+			        "A lion can be killed and stops fighting when it becomes a carcass");
+			for (int i = 0; i < 6 * DEFAULT_TICKS_PER_SECOND; ++i) w.tick_entities();
+			if (type == E::villager) {
+				require(unit.type == E::hunter && unit.cargo.food > 0, "Villagers can still hunt and gather lion meat");
+			} else {
+				require(unit.state == EntityState::alive && unit.target_ref == invalid_ref &&
+				        unit.cargo.food == 0 && lion.stats.hp == lion.stats.maxhp,
+				        "Soldiers stop on the kill without harvesting or damaging the carcass");
+			}
+		}
+		World w; TestServer server;
+		setup(w, server);
+		w.add_unit(E::scout, 1, 15, 15);
+		w.add_resource(E::lion, 15.5f, 15, 0);
+		auto &scout = find(w, E::scout, 1);
+		auto &lion = find(w, E::lion, 0);
+		require(lion.task_attack(scout), "Lion can attack an idle scout");
+		for (int i = 0; i < 12 * DEFAULT_TICKS_PER_SECOND; ++i) w.tick_entities();
+		require(scout.is_alive() && scout.stats.hp < scout.stats.maxhp && lion.type == E::dead_lion,
+		        "An idle scout fights back against a lion");
+	}
+
 	static void run() {
+		check_lion_combat();
 		set_english(false);
 		require(std::string(tr("CHƠI MỚI")) == "CHƠI MỚI", "Vietnamese remains the default");
 		set_english(true);
