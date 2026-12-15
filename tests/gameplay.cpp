@@ -300,6 +300,113 @@ class GameplayTest {
 		require(host.development(1).age == 1 && host.development(2).age == 4, "Valid starting age bounds");
 	}
 public:
+	static void check_campaign_rosters(const std::string &root) {
+		// Independent inventory of the original 64 mission object blocks:
+		// highest owner with an authored piece, excluding scenario markers.
+		constexpr unsigned last_owner[] = {
+			1,1,2,1,2,2,4,2,2,2,4,2,7,2,4,3,2,5,4,5,5,3,4,4,5,4,5,4,4,3,2,4,
+			2,3,3,4,4,5,4,3,4,4,2,8,5,3,7,2,2,4,4,2,3,3,2,2,2,3,4,1,2,3,2,3,
+		};
+		static_assert(std::size(last_owner) == pc_map_count);
+		for (unsigned map = 0; map < pc_map_count; ++map) {
+			for (unsigned lobby_count : {3u, MAX_PLAYERS}) {
+				TestServer host;
+				World w;
+				w.s = &host;
+				w.game_root = root;
+				w.map_mode = 2;
+				w.map_index = map;
+				w.scn.width = w.scn.height = pc_maps[map].size;
+				for (unsigned i = 1; i < lobby_count; ++i)
+					w.scn.players.emplace_back("Lobby", 0, i == 1 ? 3u : i, Resources());
+				w.create_terrain();
+				require(w.campaign_loaded && w.campaign_data.roster_complete, pc_maps[map].title);
+				w.create_players();
+				w.create_entities();
+				require(w.campaign_loaded && w.players.size() == last_owner[map] + 1 &&
+				        w.scn.players.size() == w.players.size() && w.player_fog.size() == w.players.size(),
+				        pc_maps[map].title);
+				for (unsigned pid = 1; pid < w.players.size(); ++pid) {
+					require(w.players[pid].has_entities(), pc_maps[map].title);
+					const bool ally = pid == 1 || w.campaign_data.players[0].diplomacy[pid - 1] == 0;
+					require(w.players[pid].init.team == (ally ? 1u : pid) &&
+					        w.scn.players[pid].team == w.players[pid].init.team, pc_maps[map].title);
+				}
+			}
+		}
+		{
+			// A future mission can leave an interior gap. Never renumber its owners.
+			TestServer host;
+			World w;
+			w.s = &host;
+			w.map_mode = 2;
+			w.campaign_loaded = w.campaign_data.roster_complete = true;
+			w.campaign_data.objects = {{1, 83, 5, 5, 0}, {4, 83, 8, 8, 0}, {8, 112, 10, 10, 0}};
+			w.scn.players.emplace_back("Player", 0, 1, Resources());
+			w.scn.players.emplace_back("Lobby CPU", 0, 2, Resources());
+			w.create_players();
+			require(w.players.size() == 5 && w.players[4].type == PlayerType::cpu,
+			        "Sparse campaign roster preserves original owner 4");
+			w.campaign_data.roster_complete = false;
+			w.scn.players.resize(3);
+			w.create_players();
+			require(w.players.size() == 3, "Incomplete campaign metadata does not rewrite lobby slots");
+		}
+		{
+			TestServer host;
+			World w(MatchMode::Online);
+			w.s = &host;
+			w.map_mode = 2;
+			w.campaign_loaded = w.campaign_data.roster_complete = true;
+			w.campaign_data.objects = {{1, 83, 5, 5, 0}, {8, 83, 8, 8, 0}};
+			w.scn.players.emplace_back("Player", 0, 1, Resources());
+			w.scn.players.emplace_back("Guest", 0, 2, Resources());
+			w.create_players();
+			require(w.players.size() == 3, "Campaign roster never overrides an online lobby");
+		}
+		{
+			// Same TCP pathway as the mobile quick game: start with a two-seat
+			// lobby, then receive Birth of Rome's seven authored players.
+			Server host(MatchMode::Offline);
+			constexpr unsigned mission = 12, port = 39874;
+			host.configure_match(root, 1, mission, 1, 2);
+			struct Guard {
+				Server &host;
+				std::thread worker;
+				~Guard() {host.close(); if (worker.joinable()) worker.join();}
+			} guard{host, std::thread([&] {host.mainloop(port, 1, true);})};
+			host.wait_active(true);
+			Client client("Campaign player");
+			client.start("127.0.0.1", port);
+			for (int i = 0; i < 200 && !client.is_joined(); ++i)
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			require(client.is_joined(), "Campaign client joins offline host");
+			client.send_players_resize(3);
+			ScenarioSettings config;
+			config.width = config.height = pc_maps[mission].size;
+			client.send_scn_vars(config);
+			client.claim_player(1);
+			client.send_ready(true);
+			std::this_thread::sleep_for(std::chrono::milliseconds(80));
+			client.send_start_game();
+			GameView view;
+			for (int i = 0; i < 200; ++i) {
+				view.try_read(client.g);
+				if (client.is_running() && view.players.size() == 8 && !view.entities.empty()) break;
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			}
+			require(client.is_running() && view.players.size() == 8 && !view.entities.empty(),
+			        "Offline client receives full campaign roster and entities");
+			{
+				std::lock_guard<std::mutex> lk(host.w.m);
+				require(host.w.players.size() == 8 && host.w.players[7].has_entities() &&
+				        host.w.players[1].type == PlayerType::human && !host.match_failed(),
+				        "Original faction at slot 7 survives, player keeps control of slot 1");
+			}
+			client.stop();
+		}
+		std::cout << "PASS: all 64 PC campaign rosters at minimum and maximum lobby seats; offline TCP roster sync\n";
+	}
 	static void check_map(const std::string &root, unsigned id, unsigned count) {
 		TestServer server;
 		World world;
@@ -500,6 +607,49 @@ public:
 			place(w, E::tower, 1,1,118,118).state = EntityState::alive;
 			pulse(w);
 			require(w.gameover && server.winner == 1, "Citadel needs the ruin and both towers");
+		}
+		{
+			TestServer server; World w; load(w, server, 9);
+			capture(w, E::artifact);
+			auto &artifact = find(w, E::artifact, 1);
+			require(!w.gameover && !w.objective_ticks, "Capturing the Naval Battle artifact abroad is not enough");
+			artifact.x = 18.f; artifact.y = 48.f; artifact.state = EntityState::garrisoned;
+			pulse(w);
+			require(!w.gameover, "An embarked artifact does not count in the goal zone");
+			artifact.state = EntityState::alive;
+			pulse(w);
+			require(w.gameover && server.winner == 1, "Naval Battle requires the artifact ashore in the home zone");
+		}
+		{
+			TestServer server; World w; load(w, server, 57);
+			std::vector<IdPoolRef> artifacts;
+			for (const auto &kv : w.entities)
+				if (kv.second.type == E::artifact) artifacts.push_back(kv.first);
+			require(artifacts.size() == 2 && w.players[2].alive && w.players[3].alive,
+			        "Mylae starts with its actual two artifacts and enemy factions");
+			for (const auto ref : artifacts) {
+				const auto &a = w.entities.at(ref);
+				w.add_unit(E::villager, 1, a.x, a.y);
+			}
+			pulse(w);
+			auto &a = w.entities.at(artifacts[0]);
+			auto &b = w.entities.at(artifacts[1]);
+			require(a.playerid == 1 && b.playerid == 1 && !w.gameover, "Capture both artifacts without winning abroad");
+			a.x = 41.f; a.y = 36.f;
+			pulse(w);
+			require(!w.gameover, "One artifact in both rectangles cannot win Mylae");
+			b.x = 42.f; b.y = 36.f;
+			pulse(w);
+			require(w.gameover && server.winner == 1, "Two distinct artifacts ashore win Mylae");
+		}
+		{
+			TestServer server; World w; load(w, server, 57);
+			w.players[2].alive = false;
+			pulse(w);
+			require(!w.gameover, "Eliminating just one Mylae opponent is insufficient");
+			w.players[3].alive = false;
+			pulse(w);
+			require(w.gameover && server.winner == 1, "Eliminating both Mylae opponents wins without artifacts");
 		}
 		for (unsigned id : {44u, 62u}) {
 			TestServer server; World w; load(w, server, id);
@@ -998,6 +1148,54 @@ public:
 		navy.entity_task(sail);
 		for (int i = 0; i < 15 * DEFAULT_TICKS_PER_SECOND && passenger.is_garrisoned(); ++i) navy.tick_entities();
 		require(!passenger.is_garrisoned() && passenger.x >= 20.f, "Transport ship unloads passenger onto distant island");
+
+		const auto relic_id = navy.add_objective(ET::artifact, 1, 23.f, 14.f);
+		const auto ruin_id = navy.add_objective(ET::ruins, 1, 23.f, 13.f);
+		const auto enemy_id = navy.add_objective(ET::artifact, 2, 23.f, 15.f);
+		auto &relic = navy.entities.at(relic_id);
+		require(!navy.entities.at(ruin_id).can_board(ship) && !navy.entities.at(enemy_id).can_board(ship),
+		        "Only an owned movable artifact can board; ruins and enemy artifacts cannot");
+		WorldView sea(navy);
+		require(!relic.hit(sea, passenger) && relic.is_alive(), "Artifacts cannot be destroyed by attacks");
+		auto order_board = [&] {
+			WorldEvent board(invalid_ref, WorldEventType::entity_task, EntityTask(EntityTaskType::infer, relic_id, ship.ref));
+			navy.entity_task(board);
+			for (int i = 0; i < 18 * DEFAULT_TICKS_PER_SECOND && !relic.is_garrisoned(); ++i) navy.tick_entities();
+			require(relic.is_garrisoned() && relic.boarded_in == ship.ref &&
+			        std::count(ship.passengers.begin(), ship.passengers.end(), relic_id) == 1,
+			        "Artifact boards using the normal command and occupies one seat");
+		};
+		order_board();
+		navy.add_unit(ET::villager, 2, relic.x, relic.y);
+		navy.update_objectives();
+		require(relic.playerid == 1, "Passengers cannot be recaptured at their former tile");
+		const auto afloat = (std::filesystem::temp_directory_path() / "deche-artifact-afloat.deche").string();
+		require(navy.save_game(afloat), "Save an embarked artifact");
+		World reloaded; TestServer reloadServer; reloaded.s = &reloadServer;
+		require(reloaded.load_game(afloat), "Load an embarked artifact using the existing save format");
+		std::filesystem::remove(afloat);
+		const auto &loaded_ship = find(reloaded, ET::transport_boat, 1);
+		const auto &loaded_relic = find(reloaded, ET::artifact, 1);
+		require(loaded_relic.is_garrisoned() && loaded_relic.boarded_in == loaded_ship.ref &&
+		        std::count(loaded_ship.passengers.begin(), loaded_ship.passengers.end(), loaded_relic.ref) == 1,
+		        "Save preserves both remapped ship and artifact references");
+		WorldEvent return_home(invalid_ref, WorldEventType::entity_task, EntityTask(ship.ref, 14u, 16u));
+		navy.entity_task(return_home);
+		for (int i = 0; i < 24 * DEFAULT_TICKS_PER_SECOND && relic.is_garrisoned(); ++i) navy.tick_entities();
+		require(!relic.is_garrisoned() && relic.boarded_in == invalid_ref && relic.x <= 14.f &&
+		        sea.walkable(int(relic.x), int(relic.y)) && ship.passengers.empty(),
+		        "Unload the same owned artifact onto the destination shore");
+		order_board();
+		WorldEvent to_island(invalid_ref, WorldEventType::entity_task, EntityTask(ship.ref, 20u, 14u));
+		navy.entity_task(to_island);
+		for (int i = 0; i < 24 * DEFAULT_TICKS_PER_SECOND && ship.state == EntityState::moving; ++i) navy.tick_entities();
+		require(relic.is_garrisoned() && ship.x >= 19.f, "Artifact sails into deep water before sinking");
+		require(passenger.x >= 20.f, "Ordinary soldier is still unloaded on the island");
+		ship.stats.hp = 0;
+		navy.tick_entities();
+		require(relic.is_alive() && !relic.is_garrisoned() && relic.playerid == 1 && relic.x == 22.f &&
+		        sea.walkable(int(relic.x), int(relic.y)) && ship.passengers.empty(),
+		        "Sinking preserves an artifact and returns it to the nearest shore");
 
 		// A boat must finish a round trip, not just accept a target.
 		navy.add_resource(ET::fish,20,7,0);
@@ -2100,6 +2298,7 @@ int main(int argc, char **argv) {
 				for (unsigned count : {2u, 8u}) aoe::GameplayTest::check_map(out.string(),i,count);
 			}
 			aoe::GameplayTest::check_campaign(out.string());
+			aoe::GameplayTest::check_campaign_rosters(out.string());
 			std::cout << "PASS: " << aoe::pc_map_count << " PC maps with 2 and 8 players" << std::endl;
 			aoe::io::DRS graphics((out / "data/graphics.drs").string());
 			auto villager = graphics.open_slp(aoe::io::DrsId::gif_villager_stand);

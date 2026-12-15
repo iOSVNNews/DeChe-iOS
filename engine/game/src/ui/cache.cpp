@@ -133,7 +133,7 @@ void UICache::select_at(float mx, float my, bool select_area) {
 			bool board_tap = direct && own_units_selected && has_land_unit && direct->playerid == player_index() && direct->type == EntityType::transport_boat;
 			bool heal_tap = direct && own_units_selected && only_priests && direct->playerid == player_index() &&
 				!is_building(direct->type) && !is_boat(direct->type) && direct->stats.hp < direct->stats.maxhp;
-			if (direct && !board_tap && !heal_tap && direct->playerid == player_index() && (is_worker(direct->type) || is_soldier(direct->type) || is_boat(direct->type))) {
+			if (direct && !board_tap && !heal_tap && direct->playerid == player_index() && (is_worker(direct->type) || is_soldier(direct->type) || is_boat(direct->type) || direct->type == EntityType::artifact)) {
 				nearest = direct;
 			} else if (!direct) {
 				if (own_units_selected) {
@@ -153,7 +153,7 @@ void UICache::select_at(float mx, float my, bool select_area) {
 					if (d >= best) continue;
 					const Entity *unit = e->gv.try_get(v.ref);
 					if (!unit || !unit->is_alive() || unit->is_garrisoned() || unit->playerid != player_index() ||
-					    (!is_worker(unit->type) && !is_soldier(unit->type) && !is_boat(unit->type))) continue;
+					    (!is_worker(unit->type) && !is_soldier(unit->type) && !is_boat(unit->type) && unit->type != EntityType::artifact)) continue;
 					best = d;
 					nearest = unit;
 				}

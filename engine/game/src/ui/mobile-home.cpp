@@ -1056,9 +1056,14 @@ void Engine::show_mobile_home() {
 					ImGui::PopID();
 				}
 				int level = panel.choices("level", tr("Độ khó AI"), levels, 3, cfg.difficulty);
-				int count = 1 + panel.choices("rivals", tr("Đối thủ"), rivals, 7, cfg.opponents-1);
-				int tmode = panel.choices("teams", tr("Chia đội"), teams, 6, cfg.team_mode);
-				if (tmode == 5) {
+				int count = cfg.opponents, tmode = cfg.team_mode;
+				if (mode == 2) {
+					panel.paragraph(tr("Số phe và liên minh do màn chiến dịch quy định."), amber);
+				} else {
+					count = 1 + panel.choices("rivals", tr("Đối thủ"), rivals, 7, count-1);
+					tmode = panel.choices("teams", tr("Chia đội"), teams, 6, tmode);
+				}
+				if (mode != 2 && tmode == 5) {
 					panel.row(tr("Chạm đổi đội:"));
 					const int slots = std::min(count+1, 8);
 					float total = ImGui::GetContentRegionAvail().x;

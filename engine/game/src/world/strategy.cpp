@@ -117,7 +117,7 @@ void World::update_objectives() {
 		}
 		unsigned cap_pid = 0;
 		bool contested = false;
-		for (const auto &ukv : entities) {
+		if (!e.is_garrisoned()) for (const auto &ukv : entities) {
 			const Entity &u = ukv.second;
 			if (u.playerid < first_player_idx || !u.is_alive() || u.is_garrisoned() ||
 			    u.is_building() || is_resource(u.type) || is_objective(u.type)) continue;
@@ -126,7 +126,7 @@ void World::update_objectives() {
 			if (!cap_pid) cap_pid = u.playerid;
 			else if (players.at(cap_pid).init.team != tm) { contested = true; break; }
 		}
-		if (!contested && cap_pid && cap_pid != e.playerid) {
+		if (!e.is_garrisoned() && !contested && cap_pid && cap_pid != e.playerid) {
 			players[e.playerid].lost_entity(e.ref, false);
 			e.playerid = cap_pid;
 			players[cap_pid].new_entity(e);

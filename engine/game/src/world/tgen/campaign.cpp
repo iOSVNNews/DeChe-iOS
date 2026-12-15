@@ -92,7 +92,8 @@ bool Terrain::campaign_scenario(const std::string &root, unsigned map, std::vect
 					out.players[i].stone = int(std::max(0.f, std::min(50000.f, st)));
 				}
 				q += 128;
-				for (unsigned pid = 0; pid < np && q + 4 <= size; ++pid) {
+				unsigned pid = 0;
+				for (; pid < np && q + 4 <= size; ++pid) {
 					uint32_t cnt = word(&data[q]);
 					q += 4;
 					if (cnt > 25000 || q + size_t(cnt) * 23 > size) break;
@@ -106,8 +107,10 @@ bool Terrain::campaign_scenario(const std::string &root, unsigned map, std::vect
 						q += 23;
 					}
 				}
+				// Only use the object roster if every owner block was read.
+				out.roster_complete = pid == np;
 				// Parse diplomacy / player names after objects.
-				if (q + 4 <= size) {
+				if (out.roster_complete && q + 4 <= size) {
 					uint32_t tail_np = word(&data[q]);
 					q += 4;
 					for (unsigned i = 0; i < 8 && i + 1 < tail_np && q + 2 <= size; ++i) {

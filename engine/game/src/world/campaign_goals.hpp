@@ -60,6 +60,10 @@ inline const Rule *rule(unsigned map) {
 		{8, "Xây 1 nhà chính và 2 chòi tại tiền đồn.", "Complete a Town Center and two towers at the outpost.", [](const State &s) {
 			return s.count(E::town_center, 1, 21,39,59,65) && s.count(E::tower, 1, 22,39,58,69) >= 2 ? 1u : 0u;
 		}},
+		{9, "Thu hồi di vật và đưa về vùng nhà chính.", "Recover the artifact and return it to the Town Center area.", [](const State &s) {
+			// Naval Battle's original objective ends at (21, 71).
+			return s.count(E::artifact, 1, 0,30,21,71) ? 1u : 0u;
+		}},
 		{10, "Hoàn thành một kỳ quan.", "Complete a Wonder.", [](const State &s) {
 			return s.count(E::wonder) ? 1u : 0u;
 		}},
@@ -81,6 +85,14 @@ inline const Rule *rule(unsigned map) {
 		}},
 		{55, "Phá nhà chính phủ của đối phương.", "Destroy the enemy Government Center.", [](const State &s) {
 			return !s.standing(E::government, 136, 9) ? 1u : 0u;
+		}},
+		{57, "Đưa hai di vật về vùng cờ xanh hoặc đánh bại các đối thủ.", "Return both artifacts to the blue flags or defeat your opponents.", [](const State &s) {
+			if (!s.active(2) && !s.active(3)) return 1u;
+			// Two overlapping PC goal rectangles; a single object cannot satisfy both.
+			const unsigned a = s.count(E::artifact, 1, 39,29,53,45);
+			const unsigned b = s.count(E::artifact, 1, 40,27,52,45);
+			const unsigned overlap = s.count(E::artifact, 1, 40,29,52,45);
+			return a && b && a + b >= overlap + 2 ? 1u : 0u;
 		}},
 		{58, "Phá kỳ quan địch và xây kỳ quan trong vùng cờ.", "Destroy the enemy Wonder and build one inside the flags.", [](const State &s) {
 			return !s.standing(E::wonder, 27, 7, 2) && s.count(E::wonder, 1, 107,186,113,195) ? 1u : 0u;

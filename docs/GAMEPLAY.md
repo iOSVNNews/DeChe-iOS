@@ -14,6 +14,7 @@
 | Xin dân hoặc lên đời | Chạm **Nhà chính** rồi chọn **Xin dân** hoặc **Lên đời**. |
 | Xin lính và nâng cấp | Chạm nhà huấn luyện, chọn hình quân ở dưới màn hình. Hàng đợi chứa tối đa 5 quân. |
 | Điều quân | Giữ một chút rồi kéo khung để chọn nhóm. Chạm đất để đi, chạm địch để đánh. Chạm một chân dung bên dưới để chọn riêng. |
+| Chở di vật qua sông | Cho quân áp sát để chiếm di vật. Chạm di vật, rồi chạm thuyền chở quân của mình để lên thuyền. Chọn thuyền, chạm bờ đích để đổ bộ, rồi đưa di vật vào vùng nhiệm vụ. Di vật còn trên thuyền chưa tính điểm giao. |
 | Xem bản đồ | Vuốt một ngón để di chuyển, dùng hai ngón để thu phóng. Chạm bản đồ nhỏ để đi nhanh tới một vị trí. |
 | Bật hoặc tắt nhạc | Vào **Menu** trong trận, chọn **Tắt nhạc** hoặc **Bật nhạc**. |
 | Thoát trận | Bấm **Menu → Về menu chính**. Muốn chơi tiếp, hãy lưu trước khi thoát. |

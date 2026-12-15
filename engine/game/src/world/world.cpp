@@ -278,36 +278,50 @@ void WorldView::collect(unsigned player, const Resources &res) {
 	w.resources_out.emplace(player);
 }
 
+// Use the closest shore on sinking, not the artifact's old boarding
+// tile. For normal orders, limit searches to the boat's current coast.
+static bool find_landing(WorldView &wv, int ox, int oy, int radius, int &lx, int &ly) {
+	auto land = [&](int dx, int dy) {
+		if (!wv.walkable(ox + dx, oy + dy, false)) return false;
+		lx = ox + dx;
+		ly = oy + dy;
+		return true;
+	};
+	if (land(0, 0)) return true;
+	for (int r = 1; r <= radius; ++r) {
+		for (int dx = -r; dx <= r; ++dx) if (land(dx, -r)) return true;
+		for (int dy = 1 - r; dy < r; ++dy)
+			if (land(-r, dy) || land(r, dy)) return true;
+		for (int dx = -r; dx <= r; ++dx) if (land(dx, r)) return true;
+	}
+	return false;
+}
+
+static void place_passenger(Entity &u, int x, int y) {
+	u.x = float(x);
+	u.y = float(y);
+	u.state = EntityState::alive;
+	u.boarded_in = invalid_ref;
+	u.target_ref = invalid_ref;
+}
+
 void World::unload_transport(Entity &ship) {
 	WorldView wv(*this);
-	int cx = int(std::round(ship.unload_x)), cy = int(std::round(ship.unload_y));
-	auto find_land = [&](int ox, int oy, int &lx, int &ly) {
-		for (int r = 0; r <= 6; ++r) {
-			for (int dy = -r; dy <= r; ++dy) {
-				for (int dx = -r; dx <= r; ++dx) {
-					if (std::abs(dx) != r && std::abs(dy) != r) continue;
-					int tx = ox + dx, ty = oy + dy;
-					if (wv.walkable(tx, ty, false)) { lx = tx; ly = ty; return true; }
-				}
-			}
-		}
-		return false;
-	};
+	const int x = int(std::round(ship.x)), y = int(std::round(ship.y));
+	const int cx = int(std::round(ship.unload_x)), cy = int(std::round(ship.unload_y));
+	int lx = cx, ly = cy;
+	ship.unload_pending = false;
+	// A blocked route or stale order cannot unload on a distant shore.
+	if (std::hypot(ship.target_x - ship.x, ship.target_y - ship.y) > 1.8f) return;
+	if ((!wv.walkable(cx, cy, false) || std::max(std::abs(cx - x), std::abs(cy - y)) > 6) &&
+	    !find_landing(wv, x, y, 6, lx, ly)) return;
 	for (IdPoolRef ref : ship.passengers) {
 		Entity *u = entities.try_get(ref);
-		if (!u || !u->is_alive()) continue;
-		int lx = cx, ly = cy;
-		if (!find_land(cx, cy, lx, ly) && !find_land(int(std::round(ship.x)), int(std::round(ship.y)), lx, ly))
-			continue;
-		u->x = float(lx);
-		u->y = float(ly);
-		u->state = EntityState::alive;
-		u->boarded_in = invalid_ref;
-		u->target_ref = invalid_ref;
+		if (!u || !u->is_alive() || u->boarded_in != ship.ref) continue;
+		place_passenger(*u, lx, ly);
 		dirty_entities.emplace(ref);
 	}
 	ship.passengers.clear();
-	ship.unload_pending = false;
 }
 
 void World::separate_units() {
@@ -544,8 +558,21 @@ void World::tick_entities() {
 	for (IdPoolRef ref : died_entities) {
 		Entity &ent = entities.at(ref);
 		if (ent.type == EntityType::transport_boat && !ent.passengers.empty()) {
+			int shore_x = 0, shore_y = 0;
+			std::optional<bool> found_shore;
 			for (IdPoolRef pref : ent.passengers) {
-				if (Entity *pu = entities.try_get(pref); pu && pu->is_alive()) {
+				if (Entity *pu = entities.try_get(pref); pu && pu->is_alive() && pu->boarded_in == ent.ref) {
+					if (pu->type == EntityType::artifact) {
+						int lx = int(std::round(pu->x)), ly = int(std::round(pu->y));
+						// The authored PC briefing explicitly keeps artifacts
+						// alive on the nearest shore when a ship sinks.
+						if (!found_shore.has_value())
+							found_shore = find_landing(wv, int(std::round(ent.x)), int(std::round(ent.y)),
+							                           std::max(t.w, t.h), shore_x, shore_y);
+						place_passenger(*pu, *found_shore ? shore_x : lx, *found_shore ? shore_y : ly);
+						dirty_entities.emplace(pref);
+						continue;
+					}
 					pu->boarded_in = invalid_ref;
 					pu->die();
 					players[pu->playerid].lost_entity(pref);
@@ -600,8 +627,9 @@ void World::tick_players() {
 		s->broadcast(pkg);
 	}
 
-	if (players.size() <= first_player_idx + 1u)
-		return; // no game over condition
+	if (players.size() <= first_player_idx ||
+	    (players.size() == first_player_idx + 1u && !(map_mode == 2 && campaign_loaded)))
+		return; // A lone campaign player can still complete a scripted objective.
 
 	std::set<unsigned> alive_teams;
 	WorldView wv(*this);
@@ -1327,6 +1355,49 @@ void World::sanitize_player_settings(Server &ss) {
 void World::create_players() {
 	ZoneScoped;
 
+	// The PC files reserve eight player blocks even for a solo tutorial.
+	// Keep original owner IDs (and empty interior slots), but size the roster
+	// from the last player with placed objects, not the skirmish opponent slider.
+	bool authored_roster = false;
+	if (match_mode == MatchMode::Offline && map_mode == 2 &&
+	    campaign_loaded && campaign_data.roster_complete) {
+		unsigned count = first_player_idx + 1;
+		bool has_human_slot = false;
+		for (const auto &obj : campaign_data.objects) {
+			// Rise of Rome DAT: flare (112), flag (162) and blue flag
+			// (330) mark locations, not factions (e.g. Alesia's slot 6).
+			if (obj.type == 112 || obj.type == 162 || obj.type == 330) continue;
+			if (obj.player == first_player_idx) has_human_slot = true;
+			if (obj.player < MAX_PLAYERS) count = std::max(count, obj.player + 1);
+		}
+		if (has_human_slot && std::all_of(scn.owners.begin(), scn.owners.end(),
+		    [count](const auto &owner) { return owner.second < count; })) {
+			const auto previous_count = scn.players.size();
+			scn.players.resize(count);
+			std::array<bool, MAX_PLAYERS> used_colors{};
+			for (unsigned i = first_player_idx; i < std::min<size_t>(previous_count, count); ++i) {
+				const auto color = scn.players[i].color;
+				if (color < MAX_PLAYERS) used_colors[color] = true;
+			}
+			for (unsigned i = std::max<size_t>(first_player_idx + 1, previous_count); i < count; ++i) {
+				auto &p = scn.players[i];
+				p.type = PlayerType::cpu;
+				p.team = i;
+				for (unsigned color = 1; color < MAX_PLAYERS; ++color) {
+					if (used_colors[color]) continue;
+					p.color = color;
+					used_colors[color] = true;
+					break;
+				}
+			}
+			// The game client needs the new roster before indexed player packets.
+			NetPkg pkg;
+			pkg.set_player_resize(count);
+			s->broadcast(pkg);
+			authored_roster = true;
+		}
+	}
+
 	// force Gaia as special player
 	PlayerSetting &gaia = scn.players.at(0);
 	gaia.type = PlayerType::cpu;
@@ -1374,12 +1445,19 @@ void World::create_players() {
 			if (!cp.name.empty()) players[i].init.name = cp.name;
 			players[i].res = Resources(cp.wood, cp.food, cp.gold, cp.stone);
 			players[i].development.age = 1;
-			// Map Player 1's diplomacy (0 = allied -> team 1; enemy -> separate team i).
+			// A skirmish team choice must not collide with an authored enemy's player ID.
+			if (authored_roster && i == first_player_idx)
+				players[i].init.team = scn.players[i].team = first_team_idx;
+			// Map Player 1's diplomacy (0 = allied; enemy or neutral -> separate team).
 			uint8_t rel = campaign_data.players[0].diplomacy[i - 1];
 			if (i > 1) {
 				unsigned tm = rel == 0 ? players[1].init.team : i;
 				players[i].init.team = tm;
-				if (i < scn.players.size()) scn.players[i].team = tm;
+				scn.players[i].team = tm;
+			}
+			if (authored_roster) {
+				scn.players[i].name = players[i].init.name;
+				send_initial_player_data(i, scn.players[i]);
 			}
 		}
 	}

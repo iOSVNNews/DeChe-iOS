@@ -153,7 +153,8 @@ public:
 	}
 	bool can_board(const Entity &ship) const noexcept {
 		return is_alive() && !is_garrisoned() && !is_building() && !is_resource(type) && !is_boat(type) &&
-		       type!=EntityType::bird1 && !is_objective(type) && ship.type==EntityType::transport_boat &&
+		       type!=EntityType::bird1 && (!is_objective(type) || (type==EntityType::artifact && playerid!=0)) &&
+		       ship.type==EntityType::transport_boat &&
 		       ship.playerid==playerid && ship.is_alive();
 	}
 	bool can_heal(const Entity &mate) const noexcept {

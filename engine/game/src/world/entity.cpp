@@ -519,6 +519,7 @@ unsigned Entity::get_atk(const EntityStats &stats) noexcept {
 
 bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 	ZoneScoped;
+	if (type == EntityType::artifact) return false;
 
 	// villagers finishing one of their own buildings
 	if (aggressor.can_build(*this)) {
@@ -701,7 +702,7 @@ bool Entity::task_cancel(bool user) noexcept {
 }
 
 bool Entity::task_move(float x, float y) noexcept {
-	if (!is_alive() || is_garrisoned() || is_building() || (is_resource(type) && !is_live_animal(type)))
+	if (!is_alive() || is_garrisoned() || is_building() || type == EntityType::ruins || (is_resource(type) && !is_live_animal(type)))
 		return false;
 	unload_pending = false;
 
@@ -727,7 +728,8 @@ bool Entity::task_attack(Entity &e) noexcept {
 	    !e.is_alive() || e.is_garrisoned() || (playerid == e.playerid && !can_build(e) && !can_farm(e) && !can_board(e) && !can_heal(e) && type != EntityType::trade_boat))
 		return false;
 
-	if (e.type==EntityType::bird1) return false;
+	if (e.type==EntityType::bird1 || e.type==EntityType::artifact) return false;
+	if (type==EntityType::artifact && !can_board(e)) return false;
 	if ((e.type==EntityType::fish) != (type==EntityType::fishing_boat)) return false;
 	if (type==EntityType::trade_boat) {
 		if (!can_trade(e)) return false;

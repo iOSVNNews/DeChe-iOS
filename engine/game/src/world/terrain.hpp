@@ -82,6 +82,7 @@ public:
 	struct CampaignData {
 		std::string instructions;
 		unsigned num_players = 0;
+		bool roster_complete = false;
 		CampaignPlayer players[8];
 		std::vector<CampaignObject> objects;
 	};

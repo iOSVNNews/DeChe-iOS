@@ -151,6 +151,7 @@ const char *tr(const char *source) {
         {"III · Đồng", "III · Bronze"},
         {"IV · Sắt", "IV · Iron"},
         {"Chiến dịch quy định đời khởi đầu và tài nguyên.", "The campaign sets the starting ages and resources."},
+        {"Số phe và liên minh do màn chiến dịch quy định.", "The scenario sets its factions and alliances."},
         {"Đấu sinh tử", "Death Match"},
         {"Giới thiệu", "About"},
         {"Ghi công", "Credits"},

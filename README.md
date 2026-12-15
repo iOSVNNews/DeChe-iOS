@@ -19,6 +19,7 @@ Nếu đang dùng bản cũ, **sao lưu file trận trước khi cập nhật**.
 ## Vào trận
 
 - **Chơi một mình:** Bấm **Chơi mới → Bản đồ & người chơi** để chọn bản đồ, quân, số đối thủ và độ khó, rồi bấm **Bắt đầu trận**. Muốn thử trận 8 bên như trong ảnh, chọn **Birth of Rome** và đặt **7 đối thủ**.
+- **Chiến dịch:** Trận mới dùng số phe và liên minh của kịch bản PC, không lấy số đối thủ đặt cho chơi đơn. Nếu bản lưu cũ đã thiếu phe, hãy bắt đầu lại màn đó; cập nhật không tự thêm phe vào trận đang chơi.
 - **Đời khởi đầu:** Trong **Chơi mới → Luật chơi & đời khởi đầu**, chọn riêng đời I–IV cho bạn và cho các đối thủ AI. Mặc định cả hai bắt đầu ở đời I. Các công nghệ vẫn cần nghiên cứu. Chiến dịch, phòng online và trận đã lưu giữ nguyên đời riêng.
 - **Bản đồ và đội:** Chọn **Random** để đổi địa hình và khu vực xuất phát mỗi trận. Với 3 đối thủ, chọn **Chia đội → Tùy chỉnh** rồi xếp **1, 1, 2, 2** để chơi 2 đấu 2. Có 10 kiểu Random và kích thước từ 72 đến 250 ô mỗi cạnh.
 - **Chọn ngôn ngữ:** Mở **Cài đặt → Ngôn ngữ**. Giao diện đổi ngay và nhớ lựa chọn. Một số câu ở tiếng Bồ Đào Nha và Indonesia còn dùng tiếng Anh. Tên bản đồ, lời dẫn chiến dịch và tin nhắn người chơi vẫn giữ nguyên nội dung gốc.
