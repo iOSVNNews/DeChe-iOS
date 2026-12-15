@@ -76,8 +76,8 @@ enum Action {
 	house, barracks, wood, food, gold, stone, granary, storage, advance, equip,
 	box_workers, build_menu, gather_menu, overview, leave_menu, back, find_barracks, more_units, more_buildings, music_toggle,
 	market, farm, range, stable, temple, academy, siege, government, dock, tower, wall, extra_center, wonder, hunt, more_recruits, save_game, gate, more_techs,
-	diplomacy_menu, scores_menu, cycle_speed, cycle_stance, delete_ent, cheat_menu, chat_menu,
-	build_page_0 = 60, save_slot_1 = 70,
+	diplomacy_menu, scores_menu, cycle_speed, cycle_stance, delete_ent, cheat_menu, chat_menu, repair,
+	build_page_0 = 60, save_slot_1 = 70, trade_wood = 85, trade_food, trade_stone,
 	recruit = 100, research_tech = 200, ally_toggle = 300, tribute = 320, play_taunt = 360, portrait = 400,
 	cheat_choice_0 = 900, cheat_prev = 940, cheat_next, cheat_close, cheat_focus, cheat_run
 };

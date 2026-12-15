@@ -54,6 +54,11 @@ public:
 		return it != values.end() ? &it->second : nullptr;
 	}
 
+	const T *try_get(const IdPoolRef &r) const noexcept {
+		auto it = values.find(r);
+		return it != values.end() ? &it->second : nullptr;
+	}
+
 	T &at(const IdPoolRef &r) {
 		return values.at(r);
 	}

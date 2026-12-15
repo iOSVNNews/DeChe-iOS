@@ -725,6 +725,10 @@ void Engine::start_server(uint16_t port, MatchMode mode, int save_slot) {
 					path = host->online() ? bb::online_save_game_path(save_slot) : bb::save_game_path(save_slot, true);
 				host->configure_match(game_dir, cfg.difficulty, cfg.map_size, cfg.pace,
 					(unsigned)cfg.map_mode, (unsigned)cfg.random_map, path);
+				if (!host->online() && !save_slot && cfg.map_mode != 2 && cfg.victory_mode) {
+					const auto kind = ScoreMode(cfg.victory_mode);
+					host->set_offline_score_goal({kind, unsigned(kind == ScoreMode::time ? cfg.time_years : cfg.score_target)});
+				}
 #endif
 			}
 
@@ -908,8 +912,19 @@ void Engine::idle() {
 #endif
 	IClient *c = client.get();
 
+#ifdef BB_IOS
+	// The TCP reader leaves only zero-winner sounds to this first completed
+	// snapshot. Never inspect the host while the client mutex is held.
+	const bool was_over = cv.gameover;
+	if (c && cv.try_read(*c) && !was_over && cv.gameover && !c->g.winning_team()) {
+		auto *host = dynamic_cast<Server *>(server.get());
+		if (!host || host->online() || !host->score_status(0).draw)
+			sfx.play_sfx(cv.victory ? SfxId::gameover_victory : SfxId::gameover_defeat);
+	}
+#else
 	if (c)
 		cv.try_read(*c);
+#endif
 
 	if (capture_keys())
 		idle_game();

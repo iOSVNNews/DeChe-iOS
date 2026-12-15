@@ -8,6 +8,13 @@
 
 namespace aoe {
 
+// Original scenario editor / compact player-table values. Direction matters.
+enum class CampaignStance : uint8_t { ally = 0, neutral = 1, enemy = 3 };
+
+inline constexpr bool valid_campaign_stance(uint8_t v) {
+	return v == 0 || v == 1 || v == 3;
+}
+
 enum class TileType {
 	unexplored,
 	desert,
@@ -73,6 +80,7 @@ public:
 		unsigned player;
 		uint16_t type;
 		float x, y, angle;
+		uint32_t uid;
 	};
 	struct CampaignPlayer {
 		std::string name;
@@ -82,11 +90,12 @@ public:
 	struct CampaignData {
 		std::string instructions;
 		unsigned num_players = 0;
-		bool roster_complete = false;
+		bool roster_complete = false, diplomacy_complete = false;
 		CampaignPlayer players[8];
 		std::vector<CampaignObject> objects;
 	};
-	bool campaign_scenario(const std::string &root, unsigned map, std::vector<unsigned char> &raw, CampaignData &out);
+	bool campaign_scenario(const std::string &root, unsigned map, std::vector<unsigned char> &raw,
+	                       CampaignData &out, bool align_with_objects = false);
 	bool random_map_pc(unsigned script_index, unsigned player_count, std::vector<unsigned char> &raw);
 
 	static constexpr tile_t tile_id(TileType type, unsigned subimage) noexcept {

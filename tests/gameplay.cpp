@@ -3,6 +3,11 @@
 #include "../engine/game/src/ui/mobile-cheats.hpp"
 #include "../engine/game/src/ui/mobile-choices.hpp"
 #include "../engine/game/src/world/pc_random_maps.hpp"
+#include "../engine/game/src/world/campaign_goals.hpp"
+#include "../engine/game/src/world/campaign_identity.hpp"
+#include "../engine/game/src/world/pc_clock.hpp"
+#include "../engine/game/src/world/pc_campaign_heroes.hpp"
+#include "../engine/game/src/world/repair.hpp"
 #include "../engine/game/src/world/techtree.hpp"
 #include "bb_ios.h"
 #include "bb_save_files.hpp"
@@ -18,6 +23,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <sstream>
 
 namespace aoe {
 
@@ -56,6 +62,11 @@ static void check_cheat_touch_route() {
 	touch(SDL_FINGERDOWN, 220, 180+h/2);
 	touch(SDL_FINGERUP, 220, 180+h+15);
 	require(bb::take_action() == 0, "Release outside does not trigger a cheat preset");
+	bb::begin_controls();
+	bb::touch_target(bb::repair, 120, 180, 200, h);
+	touch(SDL_FINGERDOWN, 220, 180+h/2);
+	touch(SDL_FINGERUP, 220, 180+h/2);
+	require(bb::take_action() == bb::repair && bb::take_action() == 0, "Repair tap dispatches once");
 	bb::reset_game_controls();
 	ImGui::DestroyContext();
 	SDL_DestroyWindow(win);
@@ -89,6 +100,391 @@ class GameplayTest {
 		for (auto &kv : w.entities)
 			if (kv.second.type == type && kv.second.playerid == pid && kv.second.is_alive()) return kv.second;
 		throw std::runtime_error("Entity not found");
+	}
+	static void check_age_building_types() {
+		using E = EntityType;
+		struct Gate { E primary, secondary, wrong_age; };
+		const Gate gates[] = {
+			{E::dock, E::storage_pit, E::house},
+			{E::market, E::range, E::dock},
+			{E::temple, E::government, E::stable},
+		};
+		for (auto mode : {MatchMode::Offline, MatchMode::Online}) {
+			for (unsigned age = 1; age <= 3; ++age) {
+				World w(mode); TestServer server;
+				setup(w, server);
+				auto &p = w.players[1];
+				p.development.age = age;
+				p.res = Resources(5000, 5000, 5000, 5000);
+				const auto gate = gates[age - 1];
+				w.add_building(gate.primary, 1, 8, 8);
+				w.add_building(gate.primary, 1, 14, 8);
+				w.add_building(gate.wrong_age, 1, 20, 8);
+				w.add_building(gate.secondary, 2, 26, 8);
+				require(w.age_buildings(1, age) == 1 && !w.can_advance(1) && !w.research(1, false),
+				        "Duplicate, wrong-age and another player's buildings cannot start an age upgrade");
+				w.add_building(E::town_center, 1, 32, 8);
+				const auto pending = w.spawn_building(gate.secondary, 1, 38, 8);
+				require(w.age_buildings(1, age) == 1 && !w.research(1, false) && p.res.food == 5000,
+				        "Foundation cannot count and a rejected order does not charge food");
+				w.entities.at(pending).state = EntityState::alive;
+				auto &center = find(w, E::town_center, 1);
+				center.die();
+				require(w.age_buildings(1, age) == 2 && !w.research(1, false),
+				        "Two distinct types still need a completed live Town Center");
+				w.add_building(E::town_center, 1, 44, 8);
+				require(w.can_advance(1) && w.research(1, false) &&
+				        p.res.food == 5000 - p.development.cost(false).food,
+				        "Two valid distinct types and Town Center advance exactly once");
+			}
+		}
+	}
+	static void check_parallel_research() {
+		using E = EntityType;
+		using U = Upgrade;
+		const auto file = [](MatchMode mode) {
+			return (std::filesystem::temp_directory_path() /
+			        (mode == MatchMode::Online ? "deche-parallel-dco.save" : "deche-parallel-dch.save")).string();
+		};
+		const auto order = [](World &w, IdPoolRef lab, U upgrade) {
+			EntityTask task(EntityTaskType::upgrade, lab, invalid_ref);
+			task.info_value = unsigned(upgrade);
+			WorldEvent ev(invalid_ref, WorldEventType::entity_task, task);
+			w.entity_task(ev);
+		};
+		auto seconds = [](World &w, unsigned n) {
+			for (unsigned i = 0; i < n * DEFAULT_TICKS_PER_SECOND; ++i) w.tick_strategy();
+		};
+		TestServer host;
+		for (auto mode : {MatchMode::Offline, MatchMode::Online}) {
+			World w(mode);
+			setup(w, host);
+			auto &p = w.players[1];
+			p.development.age = 2;
+			p.res = Resources(5000, 5000, 5000, 5000);
+			w.add_building(E::granary, 1, 10, 10);
+			const auto g1 = find(w, E::granary, 1).ref;
+			w.add_building(E::granary, 1, 16, 10);
+			w.add_building(E::barracks, 1, 22, 10);
+			const auto b1 = find(w, E::barracks, 1).ref;
+			w.add_building(E::storage_pit, 1, 28, 10);
+			IdPoolRef g2 = invalid_ref;
+			for (const auto &entry : w.entities)
+				if (entry.second.type == E::granary && entry.first != g1) g2 = entry.first;
+			require(g2 != invalid_ref, "Distinct matching labs");
+			const auto food = p.res.food;
+			order(w, b1, U::tower);
+			order(w, g1, U::tower);
+			order(w, g1, U::wall);
+			order(w, g2, U::tower);
+			order(w, b1, U::axeman);
+			require(p.development.jobs.size() == 2 && !p.development.technology_remaining(U::wall) &&
+			        p.res.food == food - p.development.price(U::tower).food - p.development.price(U::axeman).food,
+			        "Two labs run independently; same-lab and duplicate technology requests do not charge");
+			seconds(w, 2);
+			const auto tower_left = p.development.technology_remaining(U::tower);
+			const auto axe_left = p.development.technology_remaining(U::axeman);
+			require(tower_left && axe_left, "Both technologies tick together");
+			const auto stock = find(w, E::storage_pit, 1).ref;
+			WorldEvent gear(invalid_ref, WorldEventType::entity_task, EntityTask(EntityTaskType::equip, stock, invalid_ref));
+			w.entity_task(gear);
+			require(p.development.equipping && p.development.lab == stock && p.development.seconds == 15,
+			        "Equipment can run alongside technology in other labs");
+			order(w, stock, U::tool_working);
+			require(!p.development.technology_remaining(U::tool_working), "Equipment reserves its selected lab");
+			NetPkg hud_pkg;
+			NetHudState state;
+			state.dev = p.development;
+			state.trades[stock] = {TradeGood::food, 7}; // Verify extensions coexist.
+			hud_pkg.set_hud_sync(state);
+			const auto hud = hud_pkg.get_hud_sync();
+			require(hud.dev.equipping && hud.dev.lab == stock && hud.dev.seconds == 15 &&
+			        hud.dev.technology_remaining(U::tower) == tower_left &&
+			        hud.dev.technology_remaining(U::axeman) == axe_left &&
+			        hud.trade_status(stock).gold == 7, "Owner HUD preserves each timer and the trade extension");
+			state.trades.clear();
+			state.dev.equipping = false;
+			state.dev.seconds = 0;
+			state.dev.lab = invalid_ref;
+			hud_pkg.set_hud_sync(state);
+			const auto projected = hud_pkg.get_hud_sync();
+			require(!projected.dev.seconds && projected.dev.project == U::count &&
+			        projected.dev.jobs.size() == 2, "New HUD discards the legacy countdown projection");
+
+			require(w.save_game(file(mode)), "Save two active jobs and equipment");
+			if (mode == MatchMode::Offline) {
+				std::ifstream in(file(mode), std::ios::binary);
+				const std::string raw{std::istreambuf_iterator<char>(in), {}};
+				require(World::valid_offline_save(raw) && !World::valid_offline_save(raw.substr(0, raw.size() - 1)),
+				        "Strict import accepts complete research trailer and rejects truncation");
+			}
+			World loaded(mode);
+			loaded.s = &host;
+			require(loaded.load_game(file(mode)), "Resume matching offline/online save");
+			auto &dev = loaded.players[1].development;
+			require(dev.equipping && dev.seconds == 15 && dev.jobs.size() == 2 &&
+			        dev.technology_remaining(U::tower) == tower_left &&
+			        dev.technology_remaining(U::axeman) == axe_left,
+			        "Saved jobs and equipment retain independent durations");
+			IdPoolRef lab = invalid_ref;
+			for (const auto &entry : dev.jobs)
+				if (entry.second.upgrade == U::tower) lab = entry.first;
+			loaded.nuke_ref(lab);
+			seconds(loaded, 1);
+			require(!dev.technology_remaining(U::tower) && !dev.learned(U::tower) &&
+			        dev.technology_remaining(U::axeman) == axe_left - 1,
+			        "Destroyed lab cancels only its own project");
+			loaded.nuke_ref(dev.lab);
+			seconds(loaded, axe_left);
+			require(dev.learned(U::axeman) && !dev.learned(U::tower) && !dev.gear && !dev.seconds,
+			        "Lost equipment lab does not grant upgrade; unrelated research completes");
+		}
+		{
+			World w;
+			setup(w, host);
+			w.players[1].development.age = 2;
+			w.players[1].res.food = 1000;
+			w.add_building(E::granary, 1, 17, 10);
+			w.add_unit(E::priest, 2, 10, 10);
+			auto &priest = find(w, E::priest, 2);
+			auto &lab = find(w, E::granary, 1);
+			priest.upgrades.set(U::monotheism);
+			order(w, lab.ref, U::tower);
+			require(w.players[1].development.technology_remaining(U::tower), "Only researched lab is active");
+			WorldEvent tap(invalid_ref, WorldEventType::entity_task, EntityTask(EntityTaskType::infer, priest.ref, lab.ref));
+			w.entity_task(tap);
+			for (unsigned i = 0; i < 20 * DEFAULT_TICKS_PER_SECOND && lab.playerid == 1; ++i) w.tick_entities();
+			require(lab.playerid == 2 && w.players[1].development.jobs.empty() && w.players[2].development.jobs.empty(),
+			        "Priest conversion cancels the lab's job immediately without gifting it to the captor");
+		}
+		// Base-layout writes with the legacy fields are byte-identical to the
+		// previous serializer when no new projects use the optional trailer.
+		for (unsigned legacy = 0; legacy < 3; ++legacy) {
+			World w;
+			setup(w, host);
+			w.add_building(E::granary, 1, 10, 10);
+			auto &d = w.players[1].development;
+			d.age = 2;
+			d.seconds = 4;
+			if (legacy == 0) {
+				d.project = U::tower;
+				d.lab = find(w, E::granary, 1).ref;
+			}
+			d.equipping = legacy == 2;
+			require(w.save_game(file(MatchMode::Offline)), "Legacy-layout active development fixture");
+			World loaded;
+			loaded.s = &host;
+			require(loaded.load_game(file(MatchMode::Offline)), "Read legacy activity");
+			auto &dev = loaded.players[1].development;
+			require(dev.seconds == 4 && dev.jobs.empty(), "Legacy countdown survives unchanged");
+			seconds(loaded, 4);
+			require(!dev.seconds && ((legacy == 0 && dev.learned(U::tower)) ||
+			        (legacy == 1 && dev.age == 3) || (legacy == 2 && dev.gear == 1)),
+			        "Legacy technology, age and equipment still complete");
+		}
+		std::filesystem::remove(file(MatchMode::Offline));
+		std::filesystem::remove(file(MatchMode::Online));
+		std::cout << "Parallel research, owner HUD, cancellation and legacy saves: OK\n";
+	}
+
+	static void check_two_civ_tech_trees() {
+		// Independent IDs from the original data2/empires.dat effect/prereq graph.
+		const unsigned palmyran[] = {9,31,80,35,110,30,121,113,66,77,78,79,27,25,8,52,122,21,24,19,119,120};
+		const unsigned macedonian[] = {28,34,35,14,110,111,66,77,126,54,27,25,22,21,24,18,19,20,119,23,120,36};
+		auto verify = [](const char *civ, const auto &blocked) {
+			for (unsigned n = 0; n < unsigned(Upgrade::count); ++n) {
+				if (!is_upgrade(Upgrade(n))) continue;
+				const auto id = pc::techs[n].id;
+				const bool enabled = std::find(std::begin(blocked), std::end(blocked), id) == std::end(blocked);
+				require(civ_allows_upgrade(civ, Upgrade(n)) == enabled, civ);
+			}
+		};
+		verify("Palmyran", palmyran);
+		verify("Macedonian", macedonian);
+		require(civ_allows_unit("Palmyran", EntityType::wall) &&
+		        civ_allows_unit("Palmyran", EntityType::gate) &&
+		        !civ_allows_unit("Palmyran", EntityType::elephant_archer),
+		        "Palmyra may build researched walls but has no Elephant Archer");
+	}
+	static void check_missing_land_upgrades() {
+		using U = Upgrade;
+		using E = EntityType;
+		Development dev;
+		dev.age = 3;
+		require(lab_for(U::short_sword) == E::barracks && !dev.permits(E::swordsman) &&
+		        !dev.can_learn(U::short_sword), "Short Sword needs Axeman first");
+		dev.completed.set(U::axeman);
+		require(dev.can_learn(U::short_sword) && !dev.can_learn(U::broad_sword) &&
+		        dev.price(U::short_sword).food == 120 && dev.price(U::short_sword).gold == 50 &&
+		        pc::techs[unsigned(U::short_sword)].seconds == 50, "Original Short Sword requirements and price");
+		dev.completed.set(U::short_sword);
+		require(dev.permits(E::swordsman) && dev.can_learn(U::broad_sword),
+		        "Short Sword unlocks training and the Broad Sword research");
+		Development from104;
+		require(research_from_id(71) == U::count && research_id(U::count) == 71 &&
+		        research_from_id(research_id(U::short_sword)) == U::short_sword &&
+		        research_from_id(research_id(U::massive_catapult)) == U::massive_catapult &&
+		        !from104.can_learn(U::legacy_no_research),
+		        "Legacy save/wire sentinel must never become an active research");
+		from104.completed.set(U::long_sword);
+		require(from104.permits(E::swordsman), "Existing upgraded units stay unlocked after Continue");
+		dev.age = 4;
+		dev.completed.set(U::heavy_catapult);
+		require(lab_for(U::massive_catapult) == E::siege &&
+		        dev.missing_upgrade(U::massive_catapult) == U::siege_craft &&
+		        !civ_allows_upgrade("Macedonian", U::massive_catapult), "Massive Catapult respects its research gate");
+		dev.completed.set(U::siege_craft);
+		require(dev.can_learn(U::massive_catapult) && dev.price(U::massive_catapult).wood == 900 &&
+		        dev.price(U::massive_catapult).food == 1800 && pc::techs[unsigned(U::massive_catapult)].seconds == 150,
+		        "Correct Massive Catapult cost and research time");
+		World w; TestServer server; setup(w, server);
+		w.add_unit(E::catapult, 1, 10, 10);
+		auto &catapult = find(w, E::catapult, 1);
+		catapult.apply_upgrades(dev.completed);
+		catapult.stats.hp = 60;
+		dev.completed.set(U::massive_catapult);
+		catapult.apply_upgrades(dev.completed);
+		require(catapult.stats.hp == 135 && catapult.stats.maxhp == 150 && catapult.stats.attack == 60 &&
+		        catapult.attack_range(nullptr) == 13 &&
+		        ui::unit_card_look(E::catapult, dev.completed).icon == 51,
+		        "Massive Catapult has original stats and retains wounds");
+	}
+	static void check_catapult_trireme() {
+		using E = EntityType;
+		using U = Upgrade;
+		// Reachability from all 16 DAT tech trees, including prerequisites.
+		unsigned index = 0;
+		for (const char *civ : {"Egyptian", "Greek", "Babylonian", "Assyrian", "Minoan", "Hittite",
+		                        "Phoenician", "Sumerian", "Persian", "Shang", "Yamato", "Choson",
+		                        "Roman", "Carthaginian", "Palmyran", "Macedonian"}) {
+			const unsigned bit = 1u << index++;
+			require(civ_allows_upgrade(civ, U::catapult_trireme) == bool(bit & 0x9553) &&
+			        civ_allows_unit(civ, E::catapult_trireme) == bool(bit & 0x9553) &&
+			        civ_allows_upgrade(civ, U::juggernaught) == bool(bit & 0x1553), civ);
+		}
+		const auto old = old_lang.civ_names;
+		old_lang.civ_names = {"Egyptian", "Yamato", "Phoenician", "Greek", "Minoan"};
+		World w; TestServer server;
+		setup(w, server);
+		auto &p = w.players[1]; auto &dev = p.development;
+		const IdPoolRef owner(101,1);
+		w.scn.owners[owner] = 1;
+		p.res = Resources(4000, 4000, 4000, 0);
+		dev.age = 4;
+		w.add_building(E::town_center, 1, 6, 6);
+		w.add_building(E::town_center, 2, 36, 36);
+		for (int y = 11; y <= 20; ++y)
+			for (int x = 6; x <= 30; ++x)
+				w.t.set({Terrain::tile_id(TileType::water, 0)}, {0}, x, y, 1, 1);
+		w.t.refresh_shores();
+		w.add_building(E::dock, 1, 10, 10);
+		auto &dock = find(w, E::dock, 1);
+		auto order = [&](NetPkg &pkg) {
+			WorldEvent ev(owner, WorldEventType::entity_task, std::get<EntityTask>(pkg.get_entity_mod().data));
+			w.entity_task(ev);
+		};
+		auto research = [&](U u) {
+			NetPkg pkg; pkg.entity_tech(dock.ref, EntityTaskType::upgrade, unsigned(u)); order(pkg);
+		};
+		auto train = [&](E type) {
+			NetPkg pkg; pkg.entity_train(dock.ref, type); order(pkg);
+		};
+		auto wait = [&](unsigned seconds) {
+			for (unsigned i=0; i < seconds * DEFAULT_TICKS_PER_SECOND; ++i) w.tick_strategy();
+		};
+		research(U::catapult_trireme);
+		require(dev.jobs.empty() && dev.missing_upgrade(U::catapult_trireme) == U::trireme, "Tech 9 requires Trireme");
+		dev.completed.set(U::war_galley); dev.completed.set(U::trireme);
+		w.spawn_unit(E::warship, 1, 15, 14);
+		auto &regular = find(w, E::warship, 1);
+		train(E::catapult_trireme); train(E::juggernaught);
+		research(U::juggernaught);
+		require(dev.jobs.empty() && !w.production(dock.ref).queued && p.res.wood == 4000 &&
+		        !ui::training_requirement(E::catapult_trireme, dev, "Egyptian").empty(),
+		        "No direct heavy training or early unlock from Trireme");
+		research(U::catapult_trireme);
+		require(dev.technology_remaining(U::catapult_trireme) == 100 && p.res.wood == 3900 && p.res.food == 3700,
+		        "Host charges for DAT 9 exactly once");
+		wait(100);
+		research(U::juggernaught);
+		require(dev.jobs.empty() && dev.missing_upgrade(U::juggernaught) == U::engineering &&
+		        ui::training_requirement(E::catapult_trireme, dev, "Egyptian").empty(), "Engineering gates DAT 25, not 9");
+		train(E::catapult_trireme);
+		require(w.production(dock.ref).seconds == 90 && p.res.wood == 3765 && p.res.gold == 3925,
+		        "135 wood, 75 gold, 90 seconds for a separate Catapult Trireme");
+		for (unsigned i = 0; i < 90 * DEFAULT_TICKS_PER_SECOND; ++i) w.tick_training();
+		auto &ship = find(w, E::catapult_trireme, 1);
+		const auto ref = ship.ref;
+		require(ship.stats.maxhp == 120 && ship.stats.attack == 35 && ship.attack_range() == 9 &&
+		        ship.reload_ms() == 5000 && std::abs(ship.movement_speed() - 1.35f) < .001f &&
+		        ui::unit_card_look(ship.type, dev.completed).icon == 30 && is_boat(ship.type) && is_soldier(ship.type),
+		        "DAT 250 is an independent ship with its own portrait and stats");
+		ship.stats.hp -= 10;
+		dev.completed.set(U::engineering);
+		research(U::juggernaught);
+		require(dev.technology_remaining(U::juggernaught) == 180 && p.res.wood == 2865 && p.res.food == 1700,
+		        "Host charges 900 wood and 2000 food for DAT 25");
+		wait(180);
+		require(ship.ref == ref && ship.type == E::juggernaught && ship.stats.type == E::juggernaught &&
+		        ship.stats.maxhp == 200 && ship.stats.hp == 190 && ship.stats.attack == 35 &&
+		        ship.attack_range() == 12 && ui::unit_card_look(E::catapult_trireme, dev.completed).icon == 52,
+		        "Only DAT 250 upgrades in place to 277, retaining wounds and gaining Engineering range");
+		require(regular.type == E::warship && regular.stats.hp == 200 && regular.stats.attack == 12 &&
+		        regular.attack_range() == 7 && regular.reload_ms() == 1800 && regular.movement_speed() == 1.75f &&
+		        ui::unit_card_look(regular.type, dev.completed).icon == 26, "Ordinary Triremes keep their own stats and icon");
+		train(E::catapult_trireme); train(E::warship);
+		const auto file = (std::filesystem::temp_directory_path() / "deche-naval-tiers.deche").string();
+		require(w.save_game(file), "Save separate naval tiers and queue");
+		World resumed; resumed.s = &server;
+		require(resumed.load_game(file), "Continue with both lines");
+		std::filesystem::remove(file);
+		for (unsigned i = 0; i < 150 * DEFAULT_TICKS_PER_SECOND; ++i) resumed.tick_training();
+		unsigned regulars = 0, heavy = 0;
+		for (auto &kv : resumed.entities) {
+			const auto &e = kv.second;
+			if (e.type == E::warship && e.stats.attack == 12) ++regulars;
+			if (e.type == E::juggernaught && e.stats.maxhp == 200 && e.attack_range() == 12) ++heavy;
+		}
+		require(regulars == 2 && heavy == 2, "Continue and further training preserve both ship types");
+		p.init.civ = 1;
+		w.spawn_unit(E::catapult_trireme, 1, 18, 13);
+		bool yamato = false;
+		for (const auto &kv : w.entities) if (kv.second.x == 18 && kv.second.y == 13)
+			yamato = kv.second.type == E::juggernaught && kv.second.stats.maxhp == 260;
+		require(yamato, "Yamato bonus applies to final tier");
+		ship.civ_tag = "Phoenician"; require(ship.reload_ms() == 2900, "Phoenician ship reload");
+		ship.civ_tag = "Greek"; require(std::abs(ship.movement_speed() - 1.65f) < .001f, "Greek ship speed");
+		p.init.civ = 4;
+		const auto price = p.init.cost(E::catapult_trireme);
+		require(price.wood == 94 && price.gold == 52, "Minoan ship discount includes gold");
+		for (auto tier : {E::catapult_trireme, E::juggernaught}) {
+			World sea; setup(sea, server);
+			sea.scn.full_light = sea.scn.explored = false;
+			sea.scn.fog_of_war = true;
+			for (int y = 22; y <= 27; ++y)
+				for (int x = 22; x <= 32; ++x)
+					sea.t.set({Terrain::tile_id(TileType::water, 0)}, {0}, x, y, 1, 1);
+			sea.add_unit(tier, 1, 24, 24);
+			auto &attacker = find(sea, tier, 1);
+			const bool heavy = tier == E::juggernaught;
+			if (heavy) attacker.upgrades.set(U::engineering);
+			else attacker.civ_tag = "Macedonian";
+			sea.update_fog();
+			const auto edge = 24 * sea.t.w + 24 + (heavy ? 15 : 12);
+			require(sea.player_fog[1].at(edge) == 2 && sea.player_fog[1].at(edge + 1) != 2,
+			        "Ship vision includes Engineering, not the Macedonian non-ranged bonus");
+			sea.add_unit(E::warship, 2, 30, 24);
+			sea.add_unit(E::trade_boat, 2, 30, 25);
+			sea.add_unit(E::transport_boat, 2, 31, 25);
+			auto &target = find(sea, E::warship, 2);
+			auto &near = find(sea, E::trade_boat, 2);
+			auto &far = find(sea, E::transport_boat, 2);
+			require(attacker.task_attack(target), "Naval attack issued");
+			sea.tick_entities();
+			require(target.stats.hp + 35 == target.stats.maxhp && near.stats.hp < near.stats.maxhp &&
+			        (far.stats.hp < far.stats.maxhp) == heavy, "DAT blast radii 1 and 1.5 distinguish the adjacent diagonal");
+		}
+		old_lang.civ_names = old;
 	}
 	static void check_unit_lines() {
 		using E = EntityType;
@@ -203,6 +599,28 @@ class GameplayTest {
 		        "Nobility scales target-tier HP independent of research order");
 	}
 
+	static void check_unit_vision_after_stone_research() {
+		using E = EntityType;
+		for (auto type : {E::slinger, E::scout, E::horse_archer, E::chariot, E::chariot_archer}) {
+			World w; TestServer server; setup(w, server);
+			w.scn.fog_of_war = true;
+			w.add_unit(type, 1, 10, 10);
+			auto &unit = find(w, type, 1);
+			TechMask tech;
+			for (int tier = 0; tier < 3; ++tier) {
+				if (tier == 1) tech.set(Upgrade::stone);
+				if (tier == 2) tech.set(Upgrade::siege_craft);
+				unit.apply_upgrades(tech);
+				w.update_fog();
+				const auto &fog = w.player_fog[1];
+				const int r = type == E::slinger ? 4 + tier : 7;
+				const auto row = 10 * w.scn.width;
+				require(fog.at(row + 10 + r) == 2 && fog.at(row + 11 + r) != 2,
+				        "Stone research increases Slinger vision only, not mounted units");
+			}
+		}
+	}
+
 	static void check_carcass_contact() {
 		using E = EntityType;
 		for (auto meat : {E::dead_gazelle, E::dead_elephant, E::dead_lion, E::dead_crocodile}) {
@@ -266,8 +684,8 @@ class GameplayTest {
 					w.strategy_ticks = DEFAULT_TICKS_PER_SECOND - 1;
 					w.tick_strategy();
 					const auto queue = w.production(find(w, E::barracks, 2).ref);
-					require(queue.queued && queue.units.front() == (ai >= 3 ? E::swordsman : E::melee1),
-					        "AI strategy uses its starting age");
+					require(queue.queued && queue.units.front() == E::melee1,
+					        "High starting age alone does not unlock unresearched swordsmen");
 				} else if (player == 2) {
 					w.create_entities();
 					const auto file = (std::filesystem::temp_directory_path() / "deche-start-ages.deche").string();
@@ -299,8 +717,506 @@ class GameplayTest {
 		setup(host.w, server, true);
 		require(host.development(1).age == 1 && host.development(2).age == 4, "Valid starting age bounds");
 	}
+	// Build the expected tile mask from the scenario records, independently
+	// of the game's conversion switch. These are the DAT wood-bearing IDs.
+	static unsigned check_pc_forest(World &w) {
+		const auto n = size_t(w.t.w) * w.t.h;
+		std::vector<bool> expected(n), actual(n);
+		for (const auto &o : w.campaign_data.objects) {
+			const auto id = o.type;
+			if (id == 56 || id == 113 || id == 114 || id == 121 || id == 129 ||
+			    (id >= 134 && id <= 153) || id == 161 || (id >= 192 && id <= 195) ||
+			    id == 197 || id == 198 || id == 203 || id == 226 ||
+			    (id >= 365 && id <= 367) || (id >= 391 && id <= 393))
+				expected.at(unsigned(o.y) * w.t.w + unsigned(o.x)) = true;
+		}
+		unsigned count = 0;
+		for (const auto &kv : w.entities) {
+			const auto &e = kv.second;
+			const unsigned x = unsigned(std::round(e.x)), y = unsigned(std::round(e.y));
+			const auto pos = y * w.t.w + x;
+			if (is_tree(e.type)) {
+				require(e.is_alive() && !actual.at(pos) && w.t.is_obstructed(x, y) &&
+				        !is_water(Terrain::tile_type(w.t.tile_at(x, y))), "Unique, live forest tree on land");
+				actual[pos] = true;
+				++count;
+			} else {
+				const unsigned side = e.is_building() ? entity_info.at(unsigned(e.type)).size : 1u;
+				for (unsigned j = 0; j < side; ++j) for (unsigned i = 0; i < side; ++i)
+					expected.at((y + j - side / 2) * w.t.w + x + i - side / 2) = false;
+			}
+		}
+		require(expected == actual, pc_maps[w.map_index].title);
+		return count;
+	}
+
+	static void check_rome_wood(World &w) {
+		// Original worker near the southern drop site, not an injected unit.
+		Entity *worker = nullptr;
+		std::vector<Entity *> targets;
+		for (auto &kv : w.entities) {
+			auto &e = kv.second;
+			if (e.type == EntityType::villager && e.playerid == 1 &&
+			    std::round(e.x) == 40 && std::round(e.y) == 197) worker = &e;
+			if (is_soldier(e.type) && e.playerid)
+				require(w.nearest_enemy(e, 12, &targets) == w.nearest_enemy(e, 12),
+				        "Indexed combat chooses the same target as a full scan");
+		}
+		require(worker && !targets.empty() && targets.size() < 1000, "Rome combat excludes the forest");
+		auto *tree = WorldView(w).try_get_alive(worker->x, worker->y, EntityType::grass_tree1);
+		require(tree && tree->x == 41 && tree->y == 197 && worker->task_attack(*tree), "Chop a real Rome tree");
+		const auto before = w.players[1].res.wood;
+		for (int i = 0; i < 60 * DEFAULT_TICKS_PER_SECOND && w.players[1].res.wood == before; ++i)
+			w.tick_entities();
+		require(w.players[1].res.wood == before + 10 && worker->target_ref == tree->ref,
+		        "Bank the wood and return to the same tree");
+	}
+
+	static void check_extra_start_modes() {
+		using E = EntityType;
+		using U = Upgrade;
+		auto town_count = [](const World &w, unsigned pid, bool completed_only = false) {
+			unsigned count = 0;
+			for (const auto &kv : w.entities) {
+				const auto &u = kv.second;
+				count += u.type == E::town_center && u.playerid == pid && u.is_alive() &&
+				         (!completed_only || !u.is_constructing());
+			}
+			return count;
+		};
+		for (unsigned map : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u}) {
+			TestServer test;
+			Server host(MatchMode::Offline);
+			host.configure_match("", 1, 0, 1, 1, map);
+			host.set_offline_start_ages(0, 5);
+			auto &w = host.w;
+			w.scn.width = w.scn.height = 72;
+			w.scn.seed = 17 + map;
+			setup(w, test, true);
+			w.create_entities();
+			for (unsigned i : {1u,2u}) {
+				require(w.scn.age == 0 && w.players[i].development.age == 1 && w.players[i].res.wood == 200 &&
+				        !town_count(w,i) && find(w,E::villager,i).is_alive() && w.can_found_nomad_center(i),
+				        "Nomad starts both sides with villagers, Stone Age, no buildings and enough wood");
+			}
+			// Production AI, including pathfinding and funding, not a synthetic grant.
+			for (unsigned tick = 0; tick < 65 * DEFAULT_TICKS_PER_SECOND && !town_count(w,2,true); ++tick)
+				w.tick();
+			require(town_count(w,2,true) == 1 && !w.can_found_nomad_center(2) && !town_count(w,1),
+			        "Nomad CPU founds a single playable Town Center on each PC random map");
+		}
+		{
+			TestServer test;
+			Server host(MatchMode::Offline);
+			host.set_offline_start_ages(0, 5);
+			auto &w = host.w;
+			setup(w,test,true);
+			w.add_unit(E::villager,1,10,10);
+			auto worker = find(w,E::villager,1).ref;
+			const int initial_wood = w.players[1].res.wood;
+			require(ui::build_requirement(E::town_center,w.development(1),1,std::vector<Entity>{},"",host.can_found_nomad_center(1)).empty(),
+			        "Mobile build menu offers a Stone Age Town Center before founding");
+			const auto file = (std::filesystem::temp_directory_path() / "deche-nomad-save.deche").string();
+			require(w.save_game(file), "Save an unfounded Nomad settlement");
+			Server resume(MatchMode::Offline);
+			resume.set_offline_start_ages(5, 5);
+			resume.w.s = &test;
+			require(resume.w.load_game(file) && resume.can_found_nomad_center(1) &&
+			        resume.development(1).age == 1, "Continue restores Nomad even after choosing Post-Iron for the next match");
+			std::filesystem::remove(file);
+			w.task_build(w.entities.at(worker),invalid_ref,E::town_center,15,15);
+			require(town_count(w,1) == 1 && !w.can_found_nomad_center(1) &&
+			        w.players[1].res.wood == initial_wood - w.players[1].init.cost(E::town_center).wood,
+			        "Nomad founding pays the standard price and starts a construction site");
+			w.players[1].res.wood += 200;
+			w.task_build(w.entities.at(worker),invalid_ref,E::town_center,22,22);
+			require(town_count(w,1) == 1 && !ui::build_requirement(E::town_center,w.development(1),1,std::vector<Entity>{},"",false).empty(),
+			        "No simultaneous or free second Town Center; UI shows normal requirements again");
+			require(w.save_game(file) && resume.w.load_game(file) && town_count(resume.w,1) == 1 &&
+			        !town_count(resume.w,1,true) && !resume.can_found_nomad_center(1),
+			        "Continue preserves a started foundation and blocks duplicate placement");
+			for (unsigned j=0; j<75*DEFAULT_TICKS_PER_SECOND && !town_count(resume.w,1,true); ++j) resume.w.tick_entities();
+			require(town_count(resume.w,1,true) == 1, "After Continue the saved villagers finish their normal paid foundation");
+			for (unsigned j=0; j<75*DEFAULT_TICKS_PER_SECOND && !town_count(w,1,true); ++j) w.tick_entities();
+			require(w.save_game(file) && resume.w.load_game(file) && !resume.can_found_nomad_center(1) &&
+			        town_count(resume.w,1,true) == 1, "Continue keeps the completed settlement and construction limits");
+			std::filesystem::remove(file);
+		}
+		{
+			const auto saved = old_lang.civ_names;
+			old_lang.civ_names = {"Assyrian", "Macedonian"};
+			for (bool reverse : {false, true}) {
+				TestServer test;
+				Server host(MatchMode::Offline);
+				host.set_offline_start_ages(reverse ? 4 : 5, reverse ? 5 : 4);
+				auto &w = host.w;
+				w.s = &test;
+				w.scn.players.emplace_back("Human", 0, 1, Resources());
+				w.scn.players.emplace_back("CPU", 1, 2, Resources());
+				w.scn.players[2].type = PlayerType::cpu;
+				w.scn.width = w.scn.height = 72;
+				w.scn.type = TerrainType::flat;
+				w.create_terrain();
+				w.create_players();
+				w.create_entities();
+				const unsigned post = reverse ? 2 : 1, iron = reverse ? 1 : 2;
+				const auto dev = w.development(post);
+				const auto &civ = w.players[post].init.civilization();
+				require(dev.age == 4 && dev.learned(U::tower) && dev.learned(U::wood) && dev.learned(U::wheel) == !reverse && !dev.gear &&
+				        !dev.seconds && !w.development(iron).learned(U::tower) &&
+				        w.players[post].res.wood == w.scn.res.wood,
+				        "Post-Iron grants eligible research only to the selected side(s), not paid gear or extra resources");
+				require(!dev.learned(reverse ? U::mysticism : U::engineering),
+				        "Post-Iron respects the original civilization's disabled technology and lab restrictions");
+				for (unsigned i = 0; i < unsigned(U::count); ++i) {
+					const auto u = U(i);
+					require(!dev.can_learn(u) || !civ_allows_upgrade(civ,u) || !civ_allows_unit(civ,lab_for(u)),
+					        "Post-Iron completed the reachable dependency closure");
+				}
+				require(find(w,E::villager,post).has(U::wood) && find(w,E::town_center,post).has(U::tower),
+				        "Free eligible research is in effect for starting villagers and buildings");
+				const auto file = (std::filesystem::temp_directory_path() / "deche-post-iron-save.deche").string();
+				require(w.save_game(file), "Save a mixed Iron/Post-Iron game");
+				World again;
+				again.s = &test;
+				require(again.load_game(file) && again.development(post).learned(U::wood) &&
+				        !again.development(iron).learned(U::wood), "Continue preserves Post-Iron research separately from age");
+				std::filesystem::remove(file);
+			}
+			old_lang.civ_names = saved;
+		}
+		for (auto mode : {MatchMode::Online, MatchMode::Offline}) {
+			TestServer test;
+			Server host(mode);
+			host.configure_match("",1,0,1,mode == MatchMode::Online ? 1 : 2);
+			host.set_offline_start_ages(0,5);
+			host.w.scn.age = 0;
+			setup(host.w,test,true);
+			require(!host.can_found_nomad_center(1) && !host.development(2).learned(U::wheel),
+			        "Campaign or online cannot enable local Nomad/Post-Iron rules");
+		}
+		{
+			// Follow the same local host + TCP client path that mobile Quick Game uses.
+			Server host(MatchMode::Offline);
+			host.configure_match("",1,0,1,1,3);
+			host.set_offline_start_ages(0,5);
+			constexpr unsigned port = 39875;
+			struct Guard {
+				Server &host;
+				std::thread worker;
+				~Guard() { host.close(); if (worker.joinable()) worker.join(); }
+			} guard{host,std::thread([&] { host.mainloop(port,1,true); })};
+			host.wait_active(true);
+			Client client("Nomad test");
+			client.start("127.0.0.1",port);
+			for (unsigned i=0; i<200 && !client.is_joined(); ++i)
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			require(client.is_joined(), "Nomad local TCP client joins the lobby");
+			client.send_players_resize(3);
+			ScenarioSettings cfg;
+			cfg.width = cfg.height = 72;
+			cfg.age = 5; // The lobby age cannot override the local host setup.
+			client.send_scn_vars(cfg);
+			client.claim_player(1);
+			client.send_ready(true);
+			std::this_thread::sleep_for(std::chrono::milliseconds(80));
+			client.send_start_game();
+			GameView view;
+			IdPoolRef worker = invalid_ref;
+			for (unsigned i=0; i<200 && (!client.is_running() || worker==invalid_ref); ++i) {
+				view.try_read(client.g);
+				for (const auto &u : view.entities)
+					if (u.playerid==1 && u.type==E::villager) { worker=u.ref; break; }
+				if (!client.is_running() || worker==invalid_ref)
+					std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			}
+			require(client.is_running() && worker!=invalid_ref && host.can_found_nomad_center(1) &&
+			        host.development(1).age == 1, "Quick Game starts Nomad with the normal client");
+			int x=0,y=0;
+			{
+				std::lock_guard<std::mutex> lk(host.w.m);
+				const auto &u = host.w.entities.at(worker);
+				for (int dy=-7; dy<=7 && !x; ++dy) for (int dx=-7; dx<=7; ++dx)
+					if (host.w.can_place(E::town_center,int(u.x)+dx,int(u.y)+dy)) {
+						x=int(u.x)+dx; y=int(u.y)+dy; break;
+					}
+			}
+			require(x && y, "Nomad starts with a legal foundation site nearby");
+			client.entity_build(worker,E::town_center,unsigned(x),unsigned(y));
+			bool founded=false;
+			for (unsigned i=0; i<100 && !founded; ++i) {
+				view.try_read(client.g);
+				for (const auto &u : view.entities) if (u.playerid==1 && u.type==E::town_center) { founded=true; break; }
+				if (!founded) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			}
+			require(founded && !host.can_found_nomad_center(1), "Standard mobile construction packet starts and shows the first Town Center");
+			client.stop();
+		}
+		std::cout << "PASS: offline Nomad (10 classic maps, CPU building, UI construction and saves); eligible Post-Iron research\n";
+	}
 public:
+	static void check_campaign_diplomacy(const std::string &root) {
+		using E = EntityType;
+		using S = CampaignStance;
+		Server host(MatchMode::Offline);
+		TestServer network;
+		World &w = host.w;
+		setup(w, network);
+		w.scn.players.emplace_back("Third", 0, 3, Resources());
+		w.scn.full_light = w.scn.explored = false;
+		w.scn.fog_of_war = true;
+		w.create_terrain();
+		w.create_players();
+
+		// Use Oppression's real asymmetric records on a controlled flat map.
+		w.map_mode = 2;
+		w.map_index = 52;
+		Terrain pc;
+		const unsigned side = pc_maps[w.map_index].size;
+		pc.resize(side, side, 1, 4, false, TerrainType::flat);
+		std::vector<uint8_t> tiles;
+		w.campaign_loaded = pc.campaign_scenario(root, w.map_index, tiles, w.campaign_data, true);
+		require(w.uses_campaign_stances(), "Offline campaign receives all diplomacy records");
+		for (unsigned i = 1; i <= 3; ++i) w.players[i].init.team = w.scn.players[i].team = 1;
+		WorldView view(w);
+		require(view.is_allied(1,3) && !view.is_allied(3,1) && view.campaign_stance(3,1) == S::neutral &&
+		        view.is_allied(2,3) && view.campaign_stance(3,2) == S::enemy, "One team number cannot encode Oppression");
+		const auto rows = host.diplomacy_rows(3);
+		require(rows[0].stance == S::neutral && rows[0].reciprocal == S::ally &&
+		        rows[1].stance == S::enemy && rows[1].reciprocal == S::ally, "Display each side's actual stance");
+
+		w.add_unit(E::villager, 1, 11, 10);
+		w.add_unit(E::melee1, 2, 10, 12);
+		w.add_unit(E::melee1, 3, 10, 10);
+		auto &a = find(w, E::melee1, 2), &b = find(w, E::melee1, 3);
+		require(!w.nearest_enemy(a, 6) && w.nearest_enemy(b, 6) == &a, "Ally cannot attack; enemy ignores nearer neutral worker");
+		WorldEvent blocked(invalid_ref, WorldEventType::entity_task, EntityTask(EntityTaskType::infer, a.ref, b.ref));
+		WorldEvent allowed(invalid_ref, WorldEventType::entity_task, EntityTask(EntityTaskType::infer, b.ref, a.ref));
+		w.entity_task(blocked);
+		w.entity_task(allowed);
+		require(!a.is_attacking() && b.target_ref == a.ref, "Host checks ordered pair, not team or reverse relation");
+		require(a.hit(view, b) && !a.is_attacking(), "An ally does not retaliate against a one-sided enemy");
+		host.toggle_ally(3, 2);
+		require(view.campaign_stance(3,2) == S::neutral && view.is_allied(2,3), "Only the issuing side changes");
+		host.toggle_ally(3, 2);
+		w.tick_entities();
+		require(!b.is_attacking() && !w.nearest_enemy(b, -1), "Truce cancels attacks and neutral villagers are not targets");
+		w.add_unit(E::archer, 1, 13, 10);
+		auto &soldier = find(w, E::archer, 1);
+		require(w.nearest_enemy(b, 6) == &soldier, "Nearby neutral military is a target");
+		soldier.x = 32;
+		require(!w.nearest_enemy(b, -1), "A global raid cannot target unseen neutral military");
+		w.add_building(E::house, 1, 10, 7);
+		require(w.nearest_enemy(b, 6) == &find(w, E::house, 1), "Neutral buildings in sight are targets");
+
+		// Mutual A-B and B-C must not leak C's current sight to A.
+		a.x = 26; a.y = 24;
+		b.x = 40; b.y = 40;
+		w.players[2].development.completed.set(Upgrade::writing);
+		w.update_fog();
+		w.update_fog();
+		const size_t at = 40 * w.t.w + 40;
+		require(w.player_fog[2][at] == 2 && w.player_fog[1][at] == 0, "Writing shares only directly allied sight");
+		host.toggle_ally(3, 2);
+		require(w.player_fog[2][at] != 2 && w.players[3].init.team == 1 && w.scn.players[3].team == 1,
+		        "Breaking a mutual alliance removes sight without rewriting teams");
+		host.toggle_ally(3, 2); // now neutral instead of the original enemy
+		const auto file = (std::filesystem::temp_directory_path() / "deche-campaign-diplomacy.deche").string();
+		require(w.save_game(file), "Save campaign decisions");
+		std::ifstream in(file, std::ios::binary);
+		std::string bytes((std::istreambuf_iterator<char>(in)), {});
+		in.close();
+		World restored; restored.s = &network;
+		require(restored.load_game(file) && World::valid_offline_save(bytes) &&
+		        WorldView(restored).campaign_stance(3,2) == S::neutral && WorldView(restored).is_allied(2,3),
+		        "Resume the saved relations without requiring PC files");
+		std::filesystem::remove(file);
+		const auto tag = bytes.find("DCD1");
+		require(tag != std::string::npos && bytes.size() >= tag + 68, "Bounded campaign diplomacy extension");
+		const auto legacy = bytes.substr(0, tag);
+		const auto payload = bytes.substr(tag, 68);
+		require(!World::valid_offline_save(legacy + payload + payload) &&
+		        !World::valid_offline_save(legacy + payload.substr(0,67)), "Reject duplicate or truncated diplomacy");
+		bytes[tag + 4] = 2;
+		require(!World::valid_offline_save(bytes), "Reject invalid stance in a file selected for import");
+		std::istringstream old(legacy, std::ios::binary | std::ios::in);
+		require(restored.read_save(old, true) && !restored.uses_campaign_stances() && WorldView(restored).is_allied(3,2),
+		        "Old saves clear stale matrix data and keep their original teams");
+
+		World online(MatchMode::Online);
+		setup(online, network);
+		online.map_mode = 2;
+		online.campaign_data = w.campaign_data;
+		online.campaign_loaded = true;
+		require(!WorldView(online).campaign_stance(1,2) && !WorldView(online).is_allied(1,2),
+		        "Online matches ignore even a complete campaign matrix");
+		w.map_mode = 0;
+		require(!view.campaign_stance(3,2) && view.is_allied(3,2), "Terrain-only matches retain team semantics");
+	}
+
+	static void check_discoveries_and_syracuse(const std::string &root) {
+		using E = EntityType;
+		auto start = [&](World &w, TestServer &test, unsigned index) {
+			w.s = &test;
+			w.game_root = root;
+			w.map_index = index;
+			w.map_mode = 2;
+			w.scn.width = w.scn.height = pc_maps[index].size;
+			w.scn.players.emplace_back("Human", 0,1,Resources());
+			w.scn.players.emplace_back("Rival", 0,2,Resources());
+			w.create_terrain();
+			w.create_players();
+			w.create_entities();
+			require(w.campaign_loaded, "Original CPN/CPX initializes without synthetic placeholders");
+		};
+		auto sites = [&](World &w) {
+			std::vector<Entity *> out;
+			for (auto &kv : w.entities) if (kv.second.type == E::discovery_site) out.push_back(&kv.second);
+			std::sort(out.begin(),out.end(),[](auto a,auto b) { return a->x < b->x; });
+			return out;
+		};
+		auto visit = [](World &w, Entity &site, Entity &agent) {
+			agent.x = site.x + .9f; agent.y = site.y;
+			w.tick_players();
+		};
+		const auto dir = std::filesystem::temp_directory_path();
+		{
+			TestServer test;
+			World w;
+			start(w,test,2);
+			auto all = sites(w);
+			require(all.size()==5, "Original PC scenario has exactly five fixed white-horse sites");
+			for (auto *site : all)
+				require(site->playerid == Player::gaia && !site->task_move(site->x+1,site->y),
+				        "Discovery sites remain Gaia and cannot be moved");
+			auto &scout = find(w,E::scout,2);
+			auto &villager = find(w,E::villager,1);
+			villager.x = all[0]->x+1.1f; villager.y = all[0]->y;
+			w.tick_players();
+			require(!(unsigned(all[0]->subimage) & 2u), "Merely seeing the white horse is not finding it");
+			visit(w,*all[0],scout);
+			visit(w,*all[0],villager);
+			w.tick_entities();
+			all[0]->imgtick(1);
+			NetPkg packet;
+			packet.set_entity_update(*all[0]);
+			require(unsigned(all[0]->subimage) == 6u && all[0]->playerid == Player::gaia &&
+			        std::get<EntityView>(packet.get_entity_mod().data).subimage == 6u,
+			        "Independent flags from both sides travel through the original game-view packet");
+			for (unsigned i=1; i<4; ++i) visit(w,*all[i],villager);
+			w.update_objectives();
+			require(!w.gameover && unsigned(all[0]->subimage)==6u && all[0]->playerid==Player::gaia,
+			        "Four sites are insufficient; flags neither reset nor turn into owned relics");
+			const auto path = (dir / "deche-pc-discoveries-reload.deche").string();
+			require(w.save_game(path), "Save after finding four sites");
+			World loaded;
+			loaded.s = &test;
+			require(loaded.load_game(path), "Continue Discoveries using its original save layout");
+			auto after=sites(loaded);
+			require(after.size()==5 && unsigned(after[0]->subimage)==6u && unsigned(after[3]->subimage)==2u,
+			        "All discovery flags survive Continue, including shared ones");
+			visit(loaded,*after[4],find(loaded,E::villager,1));
+			require(loaded.gameover && test.winner==loaded.players[1].init.team,
+			        "The first side with all five discoveries wins immediately");
+			World rival;
+			rival.s=&test;
+			require(rival.load_game(path), "Reopen four-vs-one discovery game");
+			after=sites(rival);
+			for (auto *site:after) visit(rival,*site,find(rival,E::scout,2));
+			require(rival.gameover && test.winner==rival.players[2].init.team,
+			        "The Libyan scout can independently win the same race");
+			auto import_ok = [&] {
+				std::ifstream in(path, std::ios::binary);
+				const std::string bytes(std::istreambuf_iterator<char>(in), {});
+				return World::valid_offline_save(bytes);
+			};
+			require(import_ok(), "Valid discovery flags pass imported-save validation");
+			for (float corrupt : {-2.f, 1.f, 2.5f, 8.f, std::numeric_limits<float>::quiet_NaN()}) {
+				all[0]->subimage = corrupt;
+				require(w.save_game(path), "Write malformed discovery flag fixture");
+				require(!import_ok(), "Invalid fractional, out-of-roster or nonfinite flags must not import");
+			}
+			std::filesystem::remove(path);
+		}
+		{
+			TestServer test;
+			World w;
+			start(w,test,14);
+			std::vector<Entity *> born_legions;
+			unsigned flags=0, nonroman=0;
+			for (auto &kv:w.entities) {
+				auto &u=kv.second;
+				if (u.type==E::syracuse_forum_flag) ++flags;
+				if (u.type!=E::campaign_legion) continue;
+				if (u.playerid!=1) { ++nonroman; continue; }
+				born_legions.push_back(&u);
+				require(u.stats.maxhp==160 && u.stats.attack==13 && u.img_info().slp_alive==(io::DrsId)436 &&
+				        u.img_info().slp_decay==(io::DrsId)394, "Authored legion retains native tier, stats and art");
+			}
+			require(born_legions.size()==6 && flags==2 && nonroman==22 && !w.players[1].development.learned(Upgrade::legion),
+			        "Syracuse imports six Roman Legions, 22 opposing Legions and the original two forum flags");
+			for (unsigned i=0;i<born_legions.size();++i) { born_legions[i]->x=74.f+i; born_legions[i]->y=31; }
+			w.spawn_unit(E::swordsman,1,85,35); // ordinary, in the forum
+			w.players[1].development.completed.set(Upgrade::legion);
+			for (int i=0;i<3;++i) w.spawn_unit(E::swordsman,1,float(85+i),37);
+			w.spawn_unit(E::swordsman,1,94,48); // tenth eligible, outside the forum
+			w.tick_players();
+			require(!w.gameover, "Nine Legions plus an ordinary swordsman do not win Syracuse");
+			const auto path = (dir / "deche-pc-syracuse-reload.deche").string();
+			require(w.save_game(path), "Save before the last Legion enters");
+			for (bool protect : {true,false}) {
+				World loaded;
+				loaded.s=&test;
+				require(loaded.load_game(path), "Continue authored Syracuse");
+				Entity &old_man=find(loaded,E::hero_archimedes,3);
+				Entity *tenth=nullptr;
+				for (auto &kv:loaded.entities) {
+					auto &u=kv.second;
+					if (u.type==E::swordsman && u.playerid==1 && u.x==94 && u.y==48) tenth=&u;
+				}
+				require(tenth && tenth->has(Upgrade::legion), "Trained Legion tier survives Continue");
+				tenth->x=93;
+				tenth->state=EntityState::garrisoned;
+				loaded.tick_players();
+				require(!loaded.gameover, "A Legion riding a ship in the zone does not occupy the forum");
+				tenth->state=EntityState::alive;
+				if (protect) {
+					loaded.players[3].lost_entity(old_man.ref,false);
+					old_man.playerid=1;
+					loaded.players[1].new_entity(old_man);
+				} else old_man.die();
+				loaded.tick_players();
+				require(loaded.gameover && test.winner==(protect ? loaded.players[1].init.team : 0),
+				        "Ten Legions at inclusive forum boundary win only with Archimedes alive; conversion is not death");
+			}
+			std::filesystem::remove(path);
+		}
+		for (unsigned index : {2u,14u}) {
+			TestServer test;
+			World network(MatchMode::Online);
+			start(network,test,index);
+			require(std::none_of(network.entities.begin(),network.entities.end(),[](const auto &kv) {
+				const auto t = kv.second.type;
+				return t==E::discovery_site || t==E::campaign_legion || t==E::syracuse_forum_flag;
+			}), "Online SCN loading keeps existing actors, not offline-only goal types");
+			World terrain_only(MatchMode::Offline);
+			terrain_only.game_root = root;
+			terrain_only.map_index = index;
+			terrain_only.scn.width = terrain_only.scn.height = pc_maps[index].size;
+			setup(terrain_only,test);
+			terrain_only.create_entities();
+			require(std::none_of(terrain_only.entities.begin(),terrain_only.entities.end(),[](const auto &kv) {
+				const auto t = kv.second.type;
+				return t==E::discovery_site || t==E::campaign_legion || t==E::syracuse_forum_flag;
+			}), "Terrain-only loading of these maps does not instantiate authored objective actors");
+		}
+		io::DRS graphics((std::filesystem::path(root) / "data/graphics.drs").string());
+		for (unsigned id : {246u,394u,436u,459u,460u})
+			require(!graphics.open_slp((io::DrsId)id).frames.empty(), "Original white horse, flags and Legion graphics decode");
+		std::cout << "PASS: original Discoveries and Syracuse objectives, flags, native Legions and Continue\n";
+	}
 	static void check_campaign_rosters(const std::string &root) {
+		check_campaign_diplomacy(root);
 		// Independent inventory of the original 64 mission object blocks:
 		// highest owner with an authored piece, excluding scenario markers.
 		constexpr unsigned last_owner[] = {
@@ -308,6 +1224,10 @@ public:
 			2,3,3,4,4,5,4,3,4,4,2,8,5,3,7,2,2,4,4,2,3,3,2,2,2,3,4,1,2,3,2,3,
 		};
 		static_assert(std::size(last_owner) == pc_map_count);
+		unsigned fish = 0, boats = 0, rome_trees = 0;
+		uint64_t relation_hash = 14695981039346656037ull;
+		std::array<unsigned,4> counts{};
+		unsigned asymmetric = 0;
 		for (unsigned map = 0; map < pc_map_count; ++map) {
 			for (unsigned lobby_count : {3u, MAX_PLAYERS}) {
 				TestServer host;
@@ -323,6 +1243,41 @@ public:
 				require(w.campaign_loaded && w.campaign_data.roster_complete, pc_maps[map].title);
 				w.create_players();
 				w.create_entities();
+				require(w.uses_campaign_stances() && w.t.players == w.players.size(), pc_maps[map].title);
+				if (lobby_count == 3) for (unsigned a = 1; a <= 8; ++a) for (unsigned b = 1; b <= 8; ++b) {
+					if (a == b) continue;
+					const uint8_t rel = w.campaign_data.players[a-1].diplomacy[b-1];
+					relation_hash = (relation_hash ^ rel) * 1099511628211ull;
+					if (a >= w.players.size() || b >= w.players.size()) continue;
+					++counts.at(rel);
+					asymmetric += a < b && rel != w.campaign_data.players[b-1].diplomacy[a-1];
+					require(WorldView(w).is_allied(a,b) == (rel == 0), pc_maps[map].title);
+				}
+				// Independent CPN inventory: the 64 maps place 1,646 fishing
+				// grounds and 381 ships. A transposed map strands half of them.
+				if (lobby_count == 3) for (const auto &kv : w.entities) {
+					const auto &e = kv.second;
+					if (e.type != EntityType::fish && !is_boat(e.type)) continue;
+					const int x = int(std::round(e.x)), y = int(std::round(e.y));
+					require(is_water(Terrain::tile_type(w.t.tile_at(x, y))), pc_maps[map].title);
+					if (e.type == EntityType::fish) ++fish;
+					else if (e.type != EntityType::hero_cleopatra) ++boats; // The unique barge has its own fixture.
+				}
+				const auto tree_count = check_pc_forest(w);
+				if (map == 12 && lobby_count == 3) {
+					rome_trees = tree_count;
+					require(rome_trees > 8800, "Birth of Rome restores its large PC forest");
+					check_rome_wood(w);
+					// The original lobby was smaller than the seven authored players.
+					// Terrain and scenario counts must agree for a real export/import.
+					const auto save = (std::filesystem::temp_directory_path() / "deche-rome-diplomacy.deche").string();
+					require(w.save_game(save), "Save Birth of Rome with restored PC roster");
+					std::ifstream stream(save, std::ios::binary);
+					std::string slot((std::istreambuf_iterator<char>(stream)), {});
+					stream.close();
+					std::filesystem::remove(save);
+					require(World::valid_offline_save(slot), "Original seven-player campaign can be imported");
+				}
 				require(w.campaign_loaded && w.players.size() == last_owner[map] + 1 &&
 				        w.scn.players.size() == w.players.size() && w.player_fog.size() == w.players.size(),
 				        pc_maps[map].title);
@@ -334,6 +1289,11 @@ public:
 				}
 			}
 		}
+		// Independent FNV-1a from the off-diagonal entries of the editor's
+		// 16x16 little-endian matrix, NOT the compact player rows we read.
+		require(relation_hash == 0x08ec6e1b85e217daull && counts[0] == 269 && counts[1] == 96 &&
+		        counts[3] == 243 && asymmetric == 17, "All 64 PC diplomacy tables and 608 live directed relations");
+		require(fish == 1646 && boats == 381, "All authored fishing grounds and ships are on water");
 		{
 			// A future mission can leave an interior gap. Never renumber its owners.
 			TestServer host;
@@ -390,13 +1350,18 @@ public:
 			std::this_thread::sleep_for(std::chrono::milliseconds(80));
 			client.send_start_game();
 			GameView view;
+			auto received_forest = [&] {
+				return view.entities.size() >= rome_trees &&
+				       std::count_if(view.entities.begin(), view.entities.end(),
+				                     [](const Entity &e) { return is_tree(e.type); }) == rome_trees;
+			};
 			for (int i = 0; i < 200; ++i) {
 				view.try_read(client.g);
-				if (client.is_running() && view.players.size() == 8 && !view.entities.empty()) break;
+				if (client.is_running() && view.players.size() == 8 && received_forest()) break;
 				std::this_thread::sleep_for(std::chrono::milliseconds(20));
 			}
-			require(client.is_running() && view.players.size() == 8 && !view.entities.empty(),
-			        "Offline client receives full campaign roster and entities");
+			require(client.is_running() && view.players.size() == 8 && received_forest(),
+			        "Offline client receives the full campaign roster and all Rome trees");
 			{
 				std::lock_guard<std::mutex> lk(host.w.m);
 				require(host.w.players.size() == 8 && host.w.players[7].has_entities() &&
@@ -406,6 +1371,136 @@ public:
 			client.stop();
 		}
 		std::cout << "PASS: all 64 PC campaign rosters at minimum and maximum lobby seats; offline TCP roster sync\n";
+	}
+	static void check_campaign_heroes(const std::string &root) {
+		using E = EntityType;
+		static_assert(unsigned(E::hero_perseus) == unsigned(E::stormbilly) + 1);
+		// Independently recorded from all 64 original SCN object lists (mission, PC ID, owner, count).
+		constexpr struct { unsigned map, id, owner, count; E type; } expected[] = {
+			{14,382,3,1,E::hero_archimedes}, {18,376,1,1,E::hero_caesar},
+			{19,376,1,1,E::hero_caesar}, {20,376,1,1,E::hero_caesar},
+			{20,381,4,1,E::hero_vercingetorix}, {21,376,1,1,E::hero_caesar},
+			{22,377,3,1,E::hero_cleopatra}, {27,375,1,1,E::hero_hannibal},
+			{34,62,1,1,E::hero_alexander}, {34,233,2,1,E::hero_hector},
+			{36,227,2,1,E::hero_jason}, {36,229,2,1,E::hero_invisible_demon},
+			{36,239,1,1,E::hero_12}, {37,63,5,1,E::hero_xerxes},
+			{42,62,2,1,E::hero_alexander}, {47,58,1,1,E::hero_perseus},
+			{47,63,2,1,E::hero_xerxes}, {47,228,1,3,E::hero_blind_priest},
+			{48,58,2,1,E::hero_perseus},
+		};
+		unsigned total = 0, catapult_ships = 0, juggernauts = 0;
+		for (unsigned id = 0; id < pc_map_count; ++id) {
+			TestServer host;
+			World w;
+			w.s = &host;
+			w.game_root = root;
+			w.map_index = id;
+			w.map_mode = 2;
+			w.scn.width = w.scn.height = pc_maps[id].size;
+			w.scn.players.emplace_back("Player", 0, 1, Resources());
+			w.scn.players.emplace_back("CPU", 0, 2, Resources());
+			w.create_terrain();
+			w.create_players();
+			w.create_entities();
+			// The PC rosters include both siege ship tiers, even before research.
+			for (const auto &obj : w.campaign_data.objects) {
+				if (obj.type != 250 && obj.type != 277) continue;
+				bool found = false;
+				for (const auto &kv : w.entities) {
+					const auto &e = kv.second;
+					if (e.playerid == obj.player && e.type == (obj.type == 250 ? E::catapult_trireme : E::juggernaught) &&
+					    std::fabs(e.x - std::max(0.f, obj.x - .5f)) < .01f &&
+					    std::fabs(e.y - std::max(0.f, obj.y - .5f)) < .01f) { found = true; break; }
+				}
+				require(found, "Authored ship keeps its tier, owner and position");
+				obj.type == 250 ? ++catapult_ships : ++juggernauts;
+			}
+			unsigned expected_count = 0, actual_count = 0;
+			for (const auto &kv : w.entities) if (is_campaign_hero(kv.second.type)) ++actual_count;
+			for (const auto &entry : expected) {
+				if (entry.map != id) continue;
+				unsigned count = 0;
+				for (auto &kv : w.entities) {
+					auto &e = kv.second;
+					if (e.type != entry.type || e.playerid != entry.owner) continue;
+					bool authored = false;
+					for (const auto &obj : w.campaign_data.objects)
+						if (obj.type == entry.id && obj.player == entry.owner &&
+						    std::fabs(e.x - std::max(0.f, obj.x - .5f)) < .01f &&
+						    std::fabs(e.y - std::max(0.f, obj.y - .5f)) < .01f) authored = true;
+					require(authored, "Hero keeps its exact original owner, position and identity");
+					if (e.type == E::hero_caesar) {
+						require(e.stats.hp == 350 && e.stats.attack == 15 && e.movement_speed() == 2.5f &&
+						        e.melee_armor() == 5 && e.pierce_armor() == 2, "Original Caesar DAT stats");
+					} else if (e.type == E::hero_cleopatra) {
+						require(is_boat(e.type) && e.stats.hp == 500 && e.stats.attack == 60 &&
+						        e.attack_range() == 10 && e.reload_ms() == 3000, "Barge retains its original naval role");
+					} else if (e.type == E::hero_blind_priest) {
+						require(e.attack_range() == 2 && e.movement_speed() == 0 && !e.task_move(e.x + 1,e.y),
+						        "Blind Lame Priest converts locally without walking or revealing fog");
+					} else if (e.type == E::hero_archimedes) {
+						require(e.stats.attack == 0 && e.movement_speed() == 1 &&
+						        !is_soldier(e.type), "Archimedes remains a mobile noncombatant");
+					}
+					++count;
+				}
+				require(count == entry.count, pc_maps[id].title);
+				expected_count += entry.count;
+			}
+			require(actual_count == expected_count, pc_maps[id].title);
+			total += actual_count;
+			if (id == 20) {
+				auto file = (std::filesystem::path(root) / "campaign-hero-save.bin").string();
+				require(w.save_game(file), "Save distinct authored heroes");
+				World resumed;
+				resumed.s = &host;
+				require(resumed.load_game(file), "Reload distinct authored heroes");
+				require(find(resumed, E::hero_caesar, 1).stats.hp == 350 &&
+				        find(resumed, E::hero_vercingetorix, 4).stats.hp == 350,
+				        "Existing save format preserves hero identity and allegiance");
+				std::filesystem::remove(file);
+			}
+		}
+		require(catapult_ships == 33 && juggernauts == 15, "All 48 PC siege ships across the 64 rosters");
+		require(total == 21 && campaign::hero_count == 13, "All 21 authored placements and 13 distinct heroes present");
+		{
+			// Exercise the behavior, not only the original template numbers.
+			TestServer host;
+			World w;
+			setup(w, host);
+			w.add_unit(E::hero_blind_priest, 1, 10, 10);
+			w.add_unit(E::hero_archimedes, 1, 11, 10);
+			w.add_unit(E::melee1, 2, 11, 11);
+			w.add_unit(E::melee1, 2, 20, 20);
+			auto &blind = find(w, E::hero_blind_priest, 1);
+			auto &archimedes = find(w, E::hero_archimedes, 1);
+			WorldView wv(w);
+			auto *foe = wv.try_get_alive(11, 11, E::melee1);
+			auto *far = wv.try_get_alive(20, 20, E::melee1);
+			require(foe && far, "Fixture selects near and far foes by coordinates, not pool order");
+			require(archimedes.task_move(12,10) && !archimedes.task_attack(*foe),
+			        "Archimedes accepts movement and rejects attack commands");
+			require(!blind.task_attack(*far), "Blind priest does not chase distant targets");
+			require(blind.task_attack(*foe), "Blind priest accepts an enemy within reach");
+			for (unsigned i = 0; i < 3 && foe->playerid == 2; ++i) foe->hit(wv, blind);
+			require(foe->playerid == 1 && foe->stats.hp == foe->stats.maxhp,
+			        "Blind priest converts a nearby foe rather than dealing damage");
+		}
+		io::DRS graphics((std::filesystem::path(root) / "data/graphics.drs").string());
+		io::DRS expansion((std::filesystem::path(root) / "data2/graphics.drs").string());
+		auto frames = [&](int id) {
+			const auto slp = (io::DrsId)id;
+			return (expansion.contains(slp, io::DrsKind::slp) ? expansion : graphics).open_slp(slp).frames.size();
+		};
+		for (const auto &h : campaign::pc_heroes) {
+			for (const auto &sprite : {h.idle,h.walk,h.fire,h.die,h.decay}) {
+				if (sprite.slp < 0 || h.type == E::hero_cleopatra) continue;
+				require(frames(sprite.slp) == 5 * sprite.frames, "Original campaign hero SLP shape");
+			}
+		}
+		require(frames(693) == 9 && frames(695) == 9 && frames(584) == 81 && frames(264) == 10,
+		        "Original Cleopatra barge hull, trim, sail and explosion SLP shapes");
+		std::cout << "PASS: 13 original PC campaign heroes, 21 placements, owner/stats, authored save and original DRS frames\n";
 	}
 	static void check_map(const std::string &root, unsigned id, unsigned count) {
 		TestServer server;
@@ -435,6 +1530,979 @@ public:
 		auto last = world.fetch_terrain(edge,edge,w,h);
 		require(w==1 && h==1 && last.tiles.at(0)==world.t.tile_at(edge,edge), "Last PC tile");
 	}
+	static void check_standard_wonders(const std::string &root) {
+		using E = EntityType;
+		const auto path = (std::filesystem::temp_directory_path() / "standard-wonders.deche").string();
+		const auto file_bytes = [&] {
+			std::ifstream in(path, std::ios::binary);
+			return std::string(std::istreambuf_iterator<char>(in), {});
+		};
+		for (unsigned id : {15u, 16u}) {
+			TestServer host; World w;
+			w.s = &host; w.game_root = root; w.map_mode = 2; w.map_index = id;
+			w.scn.width = w.scn.height = pc_maps[id].size;
+			for (unsigned p = 1; p <= 8; ++p) w.scn.players.emplace_back("Player", 0, p, Resources());
+			w.create_terrain(); w.create_players(); w.create_entities();
+			const auto *rule = campaign::rule(id);
+			require(w.standard_wonders && rule && rule->applies_to(w.campaign_briefing) &&
+			        !rule->applies_to(w.campaign_data.instructions) && !rule->winner({w.entities,w.players}),
+			        "Fresh Metaurus/Zama rules cannot collide with either old PC briefing");
+			for (unsigned p = 2; p <= (id == 15 ? 3u : 2u); ++p) {
+				require(!rule->winner({w.entities,w.players}), "Every original enemy must fall");
+				for (auto &kv : w.entities) if (kv.second.playerid == p) kv.second.die();
+				w.add_unit(E::transport_boat, p, 17, 18);
+				w.add_unit(E::fishing_boat, p, 18, 18);
+				w.add_unit(E::trade_boat, p, 19, 18);
+				w.add_building(E::wall, p, 21, 18);
+			}
+			require(rule->winner({w.entities,w.players}) == 1, "Standard conquest ignores utility ships and walls");
+
+			// Match the old v4 state: original briefing, one team countdown,
+			// no individual Wonder clock. Do not convert 73 seconds to years.
+			w.standard_wonders = false;
+			w.campaign_briefing = w.campaign_data.instructions;
+			w.add_building(E::wonder, 1, 11, 11);
+			find(w, E::wonder, 1).work_credit = 0;
+			w.wonder_team = w.players[1].init.team; w.wonder_ticks = 73;
+			require(w.save_game(path), "Write legacy Standard countdown");
+			World old; old.s = &host;
+			require(old.load_game(path) && !old.standard_wonders && old.wonder_ticks == 73,
+			        "Retain legacy timer and briefing");
+			old.update_objectives();
+			require(!old.gameover && old.wonder_ticks == 72 && !old.wonder_years, "Legacy timer keeps counting in seconds");
+		}
+
+		const auto prepare = [&](World &w, TestServer &host) {
+			setup(w, host);
+			w.map_mode = 2; w.map_index = 16;
+			w.campaign_loaded = w.campaign_has_enemies = w.standard_wonders = true;
+			w.campaign_briefing = campaign::rule(16)->en;
+			w.add_building(E::town_center, 1, 8, 8);
+			w.add_building(E::town_center, 2, 46, 46);
+		};
+		const auto step = [](World &w, unsigned n) {
+			for (unsigned i = 0; i < n && !w.gameover; ++i) w.tick_strategy();
+		};
+		const auto site = [](World &w, unsigned x) -> Entity & {
+			for (auto &kv : w.entities)
+				if (kv.second.type == E::wonder && kv.second.x == x && kv.second.is_alive()) return kv.second;
+			throw std::runtime_error("Missing active Wonder");
+		};
+		TestServer host; World w;
+		prepare(w, host);
+		const auto ref = w.spawn_building(E::wonder, 1, 16, 16);
+		step(w, 2 * DEFAULT_TICKS_PER_SECOND);
+		auto &a = w.entities.at(ref);
+		require(!a.work_credit && !w.wonder_years, "Foundation has no timer");
+		w.add_unit(E::builder, 1, 15, 16);
+		a.build_ticks = pc::wonder.seconds * DEFAULT_TICKS_PER_SECOND - 1;
+		a.stats.hp = a.stats.maxhp - 1;
+		WorldView view(w);
+		require(a.hit(view, find(w,E::builder,1)) && !a.is_constructing(), "Finish construction through normal build action");
+		w.tick_strategy();
+		require(w.wonder_years == 2000 && w.wonder_ticks == 1000 && a.work_credit == 30000,
+		        "Time starts on completion, not initial placement");
+		w.set_gamespeed(2);
+		step(w, 15);
+		require(w.wonder_years == 1999, "One year elapses in 15 simulation ticks at slow speed");
+		w.add_building(E::wonder, 1, 25, 16);
+		w.set_gamespeed(12);
+		step(w, 15);
+		require(w.wonder_years == 1998, "One year still elapses in 15 ticks at fast speed");
+		w.add_building(E::wonder, 2, 34, 16);
+		step(w, 80);
+		require(w.save_game(path) && World::valid_offline_save(file_bytes()), "Valid independent timers round-trip");
+		World load; load.s = &host;
+		require(load.load_game(path) && load.standard_wonders && load.wonder_sites.size() == 3 &&
+		        site(load,16).work_credit == 29890 && site(load,25).work_credit == 29905 &&
+		        site(load,34).work_credit == 29920, "Continue remaps and preserves staggered same-team and opposing Wonders");
+		site(load,16).die(); load.tick_strategy();
+		require(load.wonder_sites.size() == 2 && load.wonder_team == 1 && site(load,25).work_credit == 29904,
+		        "Destroy only the leader without resetting its teammate");
+		site(load,25).die(); load.tick_strategy();
+		require(load.wonder_team == 2 && site(load,34).work_credit == 29918,
+		        "An opposing Wonder keeps full elapsed progress");
+		load.add_building(E::wonder, 1, 16, 16);
+		require(site(load,16).work_credit == 30000, "Rebuilding on the same tile does not inherit time");
+		step(load, 29917);
+		require(!load.gameover && load.wonder_years == 1 && site(load,34).work_credit == 1 &&
+		        load.save_game(path), "Save exactly one simulation tick before expiry");
+		struct Paused : IServer {
+			World &world;
+			mutable unsigned polls = 0;
+			explicit Paused(World &w) : world(w) {}
+			bool is_running() const noexcept override { world.running = false; return ++polls <= 4; }
+			void close() override {}
+			void broadcast(NetPkg &, bool = true) override {}
+		};
+		World last;
+		Paused pause(last);
+		last.load_path = path;
+		last.eventloop(pause, nullptr);
+		require(!last.gameover && pause.polls == 5 && site(last,34).work_credit == 1 &&
+		        last.strategy_ticks == load.strategy_ticks, "Paused real server frames cannot spend simulation time");
+		last.s = &host; last.running = true; last.tick();
+		require(last.gameover && host.winner == 2, "Next simulation tick resolves the surviving Wonder");
+		site(load,34).work_credit = pc::wonder_duration + 1;
+		require(load.save_game(path) && !World::valid_offline_save(file_bytes()), "Reject an out-of-range imported clock");
+		std::filesystem::remove(path);
+
+		for (const bool rival : {false, true}) {
+			TestServer draw; World same;
+			prepare(same, draw);
+			same.add_building(E::wonder, 1, 16, 16);
+			same.add_building(E::wonder, rival ? 2 : 1, 25, 16);
+			step(same, pc::wonder_duration - 1);
+			require(!same.gameover && same.wonder_years == 1, "A Wonder cannot win early");
+			same.tick_strategy();
+			require(same.gameover && same.drawn == rival && draw.winner == (rival ? 0u : 1u),
+			        "Same-tick finishes draw for opponents, win for teammates");
+		}
+		std::cout << "PASS: Standard Metaurus/Zama conquest, 2000-year independent Wonders, pause, speed, legacy and last-tick Continue\n";
+	}
+
+	static void check_authored_conquest(const std::string &root) {
+		for (const auto row : {std::pair{30u,2u}, {39u,3u}, {45u,3u}, {54u,2u}, {61u,3u}}) {
+			World w; TestServer server;
+			w.s = &server; w.game_root = root; w.map_index = row.first; w.map_mode = 2;
+			w.scn.width = w.scn.height = pc_maps[row.first].size;
+			for (unsigned p = 1; p <= 8; ++p) w.scn.players.emplace_back("Player", 0, p, Resources());
+			w.create_terrain(); w.create_players(); w.create_entities();
+			const auto *rule = campaign::rule(row.first);
+			require(w.campaign_loaded && rule && w.players.size() == row.second + 1 &&
+			        rule->applies_to(w.campaign_briefing) && !rule->winner({w.entities, w.players}), pc_maps[row.first].title);
+			w.add_building(EntityType::wonder, 1, 10,10);
+			w.update_objectives();
+			require(!w.wonder_ticks && !rule->winner({w.entities, w.players}), "Global conquest is not a wonder victory");
+			for (unsigned p = 2; p <= row.second; ++p) {
+				require(w.players[p].alive && !rule->winner({w.entities, w.players}), "All authored rivals must be alive before elimination");
+				for (auto &kv : w.entities)
+					if (kv.second.playerid == p) kv.second.die();
+				w.add_unit(EntityType::fishing_boat, p, 15,15);
+				w.add_unit(EntityType::transport_boat, p, 15,16);
+				w.add_building(EntityType::wall, p, 16,16);
+				w.add_objective(EntityType::ruins, p, 17,17);
+			}
+			require(rule->winner({w.entities, w.players}) == 1,
+			        "Noncombat ships, walls and ruins do not prevent PC conquest");
+		}
+	}
+
+	static void check_xenophon_contact(const std::string &root) {
+		using E = EntityType;
+		TestServer host;
+		World w;
+		w.s = &host; w.game_root = root; w.map_index = campaign::xenophon_map; w.map_mode = 2;
+		w.scn.width = w.scn.height = pc_maps[w.map_index].size;
+		for (unsigned p = 1; p <= 8; ++p) w.scn.players.emplace_back("Player", 0, p, Resources());
+		w.create_terrain(); w.create_players(); w.create_entities();
+		const auto original = [](World &world, uint32_t uid) -> Entity & {
+			return world.entities.at(world.campaign_entity_ids.at(uid));
+		};
+		const auto &center = original(w, campaign::xenophon_center);
+		auto &wagon = original(w, campaign::xenophon_wagon);
+		require(w.campaign_loaded && w.campaign_entity_ids.size() == 2 && center.playerid == 1 && wagon.playerid == 0,
+		        "Xenophon starts with the actual PC Government Center and neutral artifact");
+		WorldView view(w);
+		const auto routes_to = [](WorldView &v, float x, float y, const Entity &dest) {
+			Entity probe(invalid_ref, E::artifact, 1, x, y);
+			return campaign::footprint_approach(v, probe, dest).has_value();
+		};
+		auto send = [](World &world, EntityTask task) {
+			WorldEvent ev(invalid_ref, WorldEventType::entity_task, task);
+			world.entity_task(ev);
+		};
+		auto move = [&](World &world, IdPoolRef who, int x, int y) {
+			EntityTask cmd(EntityTaskType::move, who, invalid_ref);
+			cmd.x = float(x); cmd.y = float(y); send(world, cmd);
+		};
+		auto approach = [&](World &world, Entity &artifact, const Entity &building) {
+			send(world, EntityTask(EntityTaskType::infer, artifact.ref, building.ref));
+			require(artifact.state == EntityState::moving, "The normal Government tap produces an approach order");
+			for (unsigned i = 0; i < 80 * DEFAULT_TICKS_PER_SECOND &&
+			                     !campaign::footprint_contact(artifact.x, artifact.y, building); ++i) {
+				world.tick_entities();
+				world.tick_players();
+			}
+			require(campaign::footprint_contact(artifact.x, artifact.y, building),
+			        "Actual pathing reaches the building footprint, not just an approximate circle");
+		};
+		const int cx = int(std::round(center.x)), cy = int(std::round(center.y));
+		int lx = -1, ly = -1, wx = -1, wy = -1;
+		for (int r = 3; r <= 25 && lx < 0; ++r)
+			for (int dy = -r; dy <= r && lx < 0; ++dy)
+				for (int dx = -r; dx <= r && lx < 0; ++dx) {
+					if (std::max(std::abs(dx),std::abs(dy)) != r) continue;
+					const int x = cx + dx, y = cy + dy;
+					if (!view.walkable(x, y) || !routes_to(view, x, y, center)) continue;
+					// This is the same first shoreline-water choice as the
+					// normal transport-to-land order for a one-tile landing.
+					for (int oy = -1; oy <= 1 && lx < 0; ++oy)
+						for (int ox = -1; ox <= 1 && lx < 0; ++ox) {
+							if (!view.walkable(x+ox,y+oy,true)) continue;
+							lx=x; ly=y; wx=x+ox; wy=y+oy;
+						}
+				}
+		require(lx >= 0 && !campaign::footprint_contact(float(lx),float(ly),center),
+		        "Actual map has a navigable shore leading to the authentic Government Center");
+		// Stage the original wagon aboard a real boat off an originally
+		// walkable shore. Test the normal unload command and final path.
+		w.players[0].lost_entity(wagon.ref, false);
+		wagon.playerid = 1;
+		w.players[1].new_entity(wagon);
+		wagon.x = float(lx); wagon.y = float(ly);
+		const auto ship = w.add_unit(E::transport_boat, 1, float(wx), float(wy), 0.f);
+		require(view.board_unit(wagon, w.entities.at(ship)), "The original wagon boards through the real transport rule");
+		// Deliberately stress the garrison guard even when a boarded wagon
+		// has a location on a cardinal footprint-adjacent tile.
+		const int size = int(entity_info.at(unsigned(center.type)).size);
+		wagon.x = float(cx - size / 2 - 1); wagon.y = float(cy);
+		w.tick_players();
+		require(!w.gameover && wagon.is_garrisoned(), "An aboard artifact in a contact cell does not win");
+		wagon.x = float(wx); wagon.y = float(wy);
+		const auto file = (std::filesystem::temp_directory_path() / "deche-xenophon-contact.deche").string();
+		require(w.save_game(file), "Save original wagon while aboard at the real campaign shore");
+		auto disembark = [&](World &resume) {
+			resume.s = &host;
+			require(resume.load_game(file), "Resume the actual Xenophon scene while transporting its artifact");
+			auto &artifact = original(resume, campaign::xenophon_wagon);
+			const auto &government = original(resume, campaign::xenophon_center);
+			require(artifact.is_garrisoned() && artifact.boarded_in != invalid_ref,
+			        "Continue remaps the original wagon and transport");
+			move(resume, artifact.boarded_in, lx, ly);
+			for (unsigned i = 0; i < 15 * DEFAULT_TICKS_PER_SECOND && artifact.is_garrisoned(); ++i)
+				resume.tick_entities();
+			WorldView on_land(resume);
+			require(!artifact.is_garrisoned() && routes_to(on_land, artifact.x, artifact.y, government),
+			        "Normal unload reaches dry land with a valid path to the target");
+			require(!resume.gameover, "Unloading is not by itself victory");
+		};
+		{
+			World replaced;
+			disembark(replaced);
+			auto &artifact = original(replaced, campaign::xenophon_wagon);
+			const auto id = original(replaced, campaign::xenophon_center).ref;
+			replaced.nuke_ref(id);
+			auto replacement = replaced.add_building(E::government, 1, cx, cy);
+			approach(replaced, artifact, replaced.entities.at(replacement));
+			require(!replaced.gameover, "A replacement Government Center on the exact same footprint cannot win");
+		}
+		World resumed;
+		disembark(resumed);
+		std::filesystem::remove(file);
+		auto &resumed_wagon = original(resumed, campaign::xenophon_wagon);
+		const auto &resumed_center = original(resumed, campaign::xenophon_center);
+		auto &decoy = resumed.entities.at(resumed.add_unit(E::artifact, 1, resumed_wagon.x, resumed_wagon.y, 0.f));
+		approach(resumed, decoy, resumed_center);
+		require(!resumed.gameover, "A decoy artifact cannot win at the exact original Government Center");
+		approach(resumed, resumed_wagon, resumed_center);
+		require(resumed.gameover && host.winner == resumed.players[1].init.team,
+		        "Real pathfinding places the exact unloaded artifact alongside the original Government Center and wins");
+		std::cout << "PASS: Xenophon exact original entities, real shore unload and footprint path, Continue and decoys\n";
+	}
+
+	static void check_campaign_identity_objectives(const std::string &root) {
+		using E = EntityType;
+		auto load = [&](World &w, TestServer &server, unsigned id) {
+			w.s = &server; w.game_root = root; w.map_index = id; w.map_mode = 2;
+			w.scn.width = w.scn.height = pc_maps[id].size;
+			for (unsigned p = 1; p <= 8; ++p) w.scn.players.emplace_back("Player", 0, p, Resources());
+			w.create_terrain(); w.create_players(); w.create_entities();
+			require(w.campaign_loaded && w.campaign_entity_ids.size() == campaign::identity_count(id), pc_maps[id].title);
+		};
+		auto entity = [](World &w, uint32_t uid) -> Entity & {
+			return w.entities.at(w.campaign_entity_ids.at(uid));
+		};
+		auto victory = [](World &w) {
+			// Same in-engine victory entry point as a live campaign tick.
+			w.strategy_ticks = DEFAULT_TICKS_PER_SECOND;
+			w.tick_players();
+			return w.gameover;
+		};
+		auto transfer = [](World &w, Entity &e, unsigned owner) {
+			w.players[e.playerid].lost_entity(e.ref, false);
+			e.playerid = owner;
+			w.players[owner].new_entity(e);
+		};
+		auto seat = [](Entity &e, float x, float y) { e.x = x; e.y = y; };
+		auto bytes = [](const std::string &file) {
+			std::ifstream in(file, std::ios::binary);
+			return std::string(std::istreambuf_iterator<char>(in), {});
+		};
+		auto valid = [&](const std::string &file) {
+			require(World::valid_offline_save(bytes(file)), "Strict import accepts authored identity");
+		};
+		const auto file = (std::filesystem::temp_directory_path() / "deche-campaign-identity.deche").string();
+		{
+			World w; TestServer host; load(w, host, 7);
+			auto &marked = entity(w, 1093);
+			require(marked.type == E::ballista && marked.playerid == 2, "Original Crusade Ballista binding");
+			w.add_unit(E::ballista, 1, 60.f, 55.f);
+			seat(marked, 45, 29);
+			require(!victory(w), "The wrong Ballista cannot substitute; enemy ownership does not count");
+			// Run the actual Priest conversion path; prepare a clear contact
+			// fixture so unrelated combat cannot prevent the three chants.
+			auto &priest = find(w, E::priest, 1);
+			seat(priest, 46, 29);
+			WorldEvent order(invalid_ref, WorldEventType::entity_task, EntityTask(EntityTaskType::infer, priest.ref, marked.ref));
+			w.entity_task(order);
+			require(priest.target_ref == marked.ref, "Normal campaign tap dispatches conversion order");
+			WorldView view(w);
+			for (unsigned i = 0; i < 6 && marked.playerid != 1; ++i) view.try_convert(marked, priest);
+			require(marked.playerid == 1, "Actual preplaced Ballista changes ownership via conversion");
+			seat(marked, 44, 29);
+			require(!victory(w), "The exact Ballista must enter its original area");
+			const auto lab = w.add_building(E::granary, 1, 55, 62);
+			w.players[1].res.food += 100;
+			require(w.start_technology(w.entities.at(lab), Upgrade::tower), "Concurrent research trailer fixture");
+			require(w.save_game(file), "Save converted Ballista before returning");
+			valid(file);
+			const auto raw = bytes(file);
+			const auto tag = raw.rfind("DCI1");
+			require(tag != std::string::npos && !World::valid_offline_save(raw.substr(0, raw.size() - 1)) &&
+			        !World::valid_offline_save(raw + raw.substr(tag)),
+			        "Strict import rejects truncated and duplicate DCI1");
+			World resumed; resumed.s = &host;
+			require(resumed.load_game(file) && entity(resumed, 1093).playerid == 1 &&
+			        resumed.players[1].development.technology_remaining(Upgrade::tower) == 10 && !victory(resumed),
+			        "Continue remaps the converted Ballista without re-identifying by owner or position");
+			seat(entity(resumed, 1093), 45, 29);
+			require(victory(resumed) && host.winner == resumed.players[1].init.team,
+			        "Original Ballista in original goal boundary ends the scenario");
+
+			w.campaign_entity_ids.clear(); // Same fixed layout as before DCI1.
+			for (auto lobby_count : {2u, unsigned(MAX_PLAYERS)}) {
+				w.t.players = lobby_count; // Historical pre-trim terrain count.
+				require(w.save_game(file) && World::valid_offline_save(bytes(file)),
+				        "Strict import accepts historical bounded campaign roster mismatch");
+				World legacy; legacy.s = &host;
+				require(legacy.load_game(file) && legacy.t.players == legacy.players.size() &&
+				        legacy.campaign_entity_ids.empty() && !campaign::rule(7)->applies_to(legacy.campaign_briefing, false),
+				        "Historical Continue without DCI1 normalizes roster and keeps legacy behavior");
+			}
+			w.t.players = unsigned(MAX_PLAYERS) + 1;
+			require(w.save_game(file) && !World::valid_offline_save(bytes(file)),
+			        "Out-of-range campaign terrain player count remains rejected");
+			World skirmish;
+			setup(skirmish, host);
+			skirmish.t.players = unsigned(skirmish.scn.players.size()) + 1;
+			require(skirmish.save_game(file) && !World::valid_offline_save(bytes(file)),
+			        "Skirmish terrain player count mismatch remains rejected");
+		}
+		{
+			World w; TestServer host; load(w, host, 24);
+			for (auto uid : {4673u, 4686u, 5539u}) {
+				auto &wagon = entity(w, uid);
+				require(wagon.type == E::artifact, "Original Ctesiphon wagon");
+				transfer(w, wagon, 1);
+				seat(wagon, 143, 110);
+			}
+			// The original 4673 has an asymmetric region. Conversion of a
+			// Stable is not destruction, and a new Stable is not the original.
+			auto &stable = entity(w, 8217);
+			transfer(w, stable, 1);
+			w.nuke_ref(entity(w, 8219).ref);
+			w.nuke_ref(entity(w, 8294).ref);
+			seat(entity(w, 4673), 142, 114);
+			require(!victory(w), "A converted original Stable still blocks victory");
+			const int x = int(stable.x), y = int(stable.y);
+			w.nuke_ref(stable.ref);
+			w.add_building(E::stable, 2, x, y);
+			seat(entity(w, 4673), 143, 110);
+			require(!victory(w), "The wrong wagon cannot use a larger target region");
+			require(w.save_game(file), "Save removed original Stables as tombstones");
+			valid(file);
+			World resumed; resumed.s = &host;
+			require(resumed.load_game(file) && resumed.campaign_entity_ids.at(8217) == invalid_ref &&
+			        resumed.campaign_entity_ids.at(8219) == invalid_ref && !victory(resumed),
+			        "Continue retains destroyed identities and the exact theater assignments");
+			auto &wagon = entity(resumed, 4673);
+			seat(wagon, 142, 114);
+			// Preserve a real carrier ref when testing presence aboard.
+			auto ship = resumed.add_unit(E::transport_boat, 1, 142, 114, 0);
+			WorldView view(resumed);
+			require(view.board_unit(wagon, resumed.entities.at(ship)), "Normal transport boarding records this wagon");
+			require(!victory(resumed), "Boarded wagon has not been delivered");
+			resumed.entities.at(ship).passengers.clear();
+			wagon.state = EntityState::alive;
+			wagon.boarded_in = invalid_ref;
+			require(victory(resumed) && host.winner == resumed.players[1].init.team,
+			        "Three exact wagons and three destroyed original Stables win");
+		}
+		{
+			World w; TestServer host; load(w, host, 27);
+			require(entity(w, 22138).type == E::hero_hannibal, "Original Hannibal identity");
+			seat(entity(w, 22138), 20, 183);
+			seat(entity(w, 6081), 19, 183);
+			seat(entity(w, 6082), 19, 183);
+			w.add_unit(E::war_elephant, 1, 16.f, 183.f);
+			require(!victory(w), "Ordinary elephant cannot substitute and exact asymmetric bounds apply");
+			require(w.save_game(file), "Save one armored elephant short of its flag");
+			valid(file);
+			World resumed; resumed.s = &host;
+			require(resumed.load_game(file) && !victory(resumed),
+			        "Continue keeps both original elephant assignments");
+			seat(entity(resumed, 6082), 17, 182);
+			require(victory(resumed) && host.winner == resumed.players[1].init.team,
+			        "Both designated armored elephants and Hannibal past their exact flags win");
+		}
+		{
+			World xenophon; TestServer host; load(xenophon, host, 37);
+			require(entity(xenophon, 5981).type == E::artifact && entity(xenophon, 1058).type == E::government &&
+			        entity(xenophon, 1058).playerid == 1,
+			        "Xenophon binds the exact original Government Center");
+		}
+		std::filesystem::remove(file);
+		std::cout << "PASS: original campaign identities, three individual objective paths, Continue and strict import\n";
+	}
+
+	static void check_named_campaign_objectives(const std::string &root) {
+		using E = EntityType;
+		auto load = [&](World &w, TestServer &server, unsigned id) {
+			w.s = &server; w.game_root = root; w.map_index = id; w.map_mode = 2;
+			w.scn.width = w.scn.height = pc_maps[id].size;
+			for (unsigned p = 1; p <= 8; ++p) w.scn.players.emplace_back("Player", 0, p, Resources());
+			w.create_terrain(); w.create_players(); w.create_entities();
+			const auto *rule = campaign::rule(id);
+			require(w.campaign_loaded && rule && rule->can_start({w.entities, w.players}) &&
+			        rule->applies_to(w.campaign_briefing) && !rule->winner({w.entities, w.players}), pc_maps[id].title);
+		};
+		auto won = [](World &w) { return campaign::rule(w.map_index)->winner({w.entities, w.players}); };
+		auto destroy = [](World &w, E type, int x, int y) {
+			for (auto &kv : w.entities) {
+				auto &e = kv.second;
+				if (e.type == type && e.x == x && e.y == y) { require(e.die(), "Destroy authored target"); return; }
+			}
+			throw std::runtime_error("Missing authored goal building");
+		};
+		{
+			World w; TestServer server; load(w, server, 13);
+			w.players[2].alive = false;
+			require(won(w) == 1, "Macedonia defeated while both City Centers survive");
+			w.players[2].alive = true;
+			destroy(w, E::town_center, 83,126);
+			require(won(w) == 2, "Lose when either protected original City Center falls");
+		}
+		{
+			World w; TestServer server; load(w, server, 18);
+			constexpr int docks[][2] = {{29,195},{56,183},{96,188},{17,40},{16,10},{85,105},{134,116},{119,75}};
+			for (size_t i=0; i+1<std::size(docks); ++i) destroy(w, E::dock, docks[i][0], docks[i][1]);
+			require(won(w) == 0, "Seven destroyed docks are not enough");
+			destroy(w, E::dock, docks[7][0], docks[7][1]);
+			require(won(w) == 1, "All eight original pirate docks destroyed");
+			find(w, E::hero_caesar, 1).die();
+			require(won(w) == 2, "Caesar's death takes priority");
+		}
+		{
+			World w; TestServer server; load(w, server, 19);
+			unsigned ruins = 0;
+			for (auto &kv : w.entities) if (kv.second.type == E::ruins) {
+				if (++ruins == 3) require(won(w) == 0, "Two held British ruins are not enough");
+				kv.second.playerid = 1;
+			}
+			require(ruins == 3 && won(w) == 1, "Caesar holds all three British ruins");
+			find(w, E::hero_caesar, 1).die();
+			require(won(w) == 2, "Caesar death loses Britain");
+		}
+		{
+			World w; TestServer server; load(w, server, 20);
+			auto &target = find(w, E::hero_vercingetorix, 4);
+			target.playerid = 1;
+			require(won(w) == 0, "Converting Vercingetorix does not count as killing him");
+			target.die();
+			require(won(w) == 1, "Defeat Vercingetorix while Caesar lives");
+			find(w, E::hero_caesar, 1).die();
+			require(won(w) == 2, "Caesar death loses Alesia");
+		}
+		{
+			World w; TestServer server; load(w, server, 21);
+			w.players[3].alive = false;
+			require(won(w) == 1, "Pompey's force is the faction that must be defeated");
+			find(w, E::hero_caesar, 1).die();
+			require(won(w) == 2, "Caesar death loses Pharsalus");
+			const auto *rule = campaign::rule(21);
+			require(!rule->applies_to("Legacy scenario briefing"), "Old saves without a hero keep their earlier fallback");
+			const auto path = (std::filesystem::temp_directory_path() / "deche-hero-goal-offline.deche").string();
+			require(w.save_game(path), "Save a campaign after Caesar is killed");
+			World restored; restored.s = &server;
+			require(restored.load_game(path) && rule->applies_to(restored.campaign_briefing) && won(restored) == 2,
+			        "New save retains hero win/loss semantics even after hero death");
+			w.campaign_briefing = "Legacy scenario briefing";
+			require(w.save_game(path) && restored.load_game(path) && !rule->applies_to(restored.campaign_briefing),
+			        "An old briefing can still load without hero-specific instant loss");
+			std::filesystem::remove(path);
+		}
+		{
+			World w; TestServer server; load(w, server, 22);
+			find(w, E::hero_cleopatra, 3).die();
+			destroy(w, E::town_center, 37,142);
+			require(won(w) == 0, "One fortress remains after sinking Cleopatra's barge");
+			destroy(w, E::town_center, 61,76);
+			require(won(w) == 1, "Actium needs the barge and both original Town Centers");
+		}
+		{
+			World w; TestServer server; load(w, server, 34);
+			find(w, E::hero_hector, 2).die();
+			require(won(w) == 0, "Hector alone is insufficient");
+			find(w, E::artifact, 0).playerid = 1;
+			require(won(w) == 1, "Hector destroyed and Priam's treasure held");
+		}
+	}
+
+	static void check_campaign_kills(const std::string &root) {
+		using E = EntityType;
+		using K = campaign::Kills;
+		TestServer server;
+		auto load = [&](World &w, unsigned map) {
+			w.s = &server; server.winner = 999;
+			w.game_root = root; w.map_mode = 2; w.map_index = map;
+			w.scn.width = w.scn.height = pc_maps[map].size;
+			w.scn.popcap = 100;
+			unsigned slots = map == 37 ? 5 : map == 38 ? 4 : map == 46 ? 7 : 2;
+			for (unsigned i = 1; i <= slots; ++i) {
+				w.scn.players.emplace_back("Player", 0, i, Resources());
+				if (i > 1) w.scn.players.back().type = PlayerType::cpu;
+			}
+			w.create_terrain(); w.create_players(); w.create_entities();
+			w.update_objectives();
+			w.tick_players();
+			require(w.campaign_loaded && w.campaign_kills.map == map && !w.gameover &&
+			        w.campaign_kills.counts == K::Counts{}, pc_maps[map].title);
+		};
+		auto resume = [&](World &w, World &next) {
+			const auto path = (std::filesystem::temp_directory_path() / "campaign-kills.deche").string();
+			require(w.save_game(path), "Save exact historical destruction counts");
+			next.s = &server;
+			require(next.load_game(path) && next.campaign_kills.map == w.campaign_kills.map &&
+			        next.campaign_kills.counts == w.campaign_kills.counts, "Recover destruction counters");
+			std::ifstream in(path, std::ios::binary);
+			std::string bytes{std::istreambuf_iterator<char>(in), {}};
+			in.close();
+			std::filesystem::remove(path);
+			require(World::valid_offline_save(bytes), "History survives validated import");
+			if (w.map_index == 38) {
+				const auto tag = bytes.rfind("DCK1");
+				require(tag != std::string::npos, "Standard Wonder mission carries DCK1");
+				World old;
+				std::istringstream prior(bytes.substr(0, tag) + bytes.substr(tag + 9), std::ios::binary);
+				require(old.read_save(prior, false) && !old.standard_wonders && !old.campaign_kills.map,
+				        "No retroactive year countdown on untagged Wonder saves");
+			}
+			if (w.map_index != 46) return;
+			const auto at = bytes.rfind("DCK1");
+			require(at != std::string::npos, "Tagged campaign history");
+			World old;
+			std::istringstream prior(bytes.substr(0, at), std::ios::binary);
+			require(old.read_save(prior, false) && !old.campaign_kills.map && !old.gameover,
+			        "A historical save without counters cannot infer a destroyed Wonder");
+			require(!World::valid_offline_save(bytes.substr(0, at + 6)) &&
+			        !World::valid_offline_save(bytes + bytes.substr(at, 9)), "Reject truncated or duplicate counters");
+			bytes[at+5] = 1;
+			require(!World::valid_offline_save(bytes), "No Wonder credit without a razing");
+			bytes[at+5] = 2;
+			require(!World::valid_offline_save(bytes), "Reject counts above the map's target");
+			bytes[at+5] = 0;
+			bytes[at+4] = 38;
+			require(!World::valid_offline_save(bytes), "Reject a different campaign's counters");
+		};
+		auto defeat = [&](World &w, unsigned by, Entity &victim) {
+			// Skip the long approach and soften the target, not the attack or death path.
+			auto ref = w.add_unit(E::swordsman, by, victim.x, victim.y, 0.f);
+			auto &unit = w.entities.at(ref);
+			victim.stats.hp = 1;
+			require(unit.task_attack(victim), "Legal attack order");
+			for (int i = 0; i < 3 && victim.is_alive(); ++i) w.tick_entities();
+			require(!victim.is_alive(), "Kill via tick_entities");
+			w.nuke_ref(ref);
+		};
+		auto outcome = [&](World &w, unsigned pid) {
+			w.strategy_ticks = 0;
+			w.update_objectives();
+			w.tick_players();
+			require(pid ? w.gameover && server.winner == w.players[pid].init.team :
+			        !w.gameover && server.winner == 999, pc_maps[w.map_index].title);
+		};
+		{
+			World w, next; load(w, 37);
+			for (int i = 0; i < 3; ++i) defeat(w, 5, find(w, E::villager, 1));
+			require(w.campaign_kills.counts[0] == 3, "Three villagers do not satisfy the P5 quota");
+			outcome(w, 0); resume(w, next);
+			defeat(next, 5, find(next, E::villager, 1));
+			// The earlier editor table has a stale 1028 reference (UID 1027).
+			// The final per-player list has one active row; both Ballistas survive.
+			require(campaign::State{next.entities, next.players}.owns(E::ballista) == 2,
+			        "P5 does not need either of the two surviving Ballistas");
+			outcome(next, 5);
+		}
+		{
+			World w, next; load(w, 47);
+			auto &leader = w.entities.at(w.campaign_entity_ids.at(2722));
+			require(leader.type == E::hero_xerxes && leader.playerid == 2, "Original Izumo leader");
+			defeat(w, 1, w.entities.at(w.add_unit(E::hero_xerxes, 2, 27, 27, 0.f)));
+			outcome(w, 0);
+			resume(w, next);
+			defeat(next, 1, next.entities.at(next.campaign_entity_ids.at(2722)));
+			outcome(next, 1);
+		}
+		{
+			World w, next; load(w, 47);
+			defeat(w, 2, w.entities.at(w.add_unit(E::swordsman, 1, 27, 27, 0.f)));
+			require(w.campaign_kills.counts[1] == 0, "A Short Swordsman is not native type 76");
+			for (int i = 0; i < 3; ++i) defeat(w, 2, find(w, E::swordsman, 1));
+			defeat(w, 2, find(w, E::hero_perseus, 1));
+			require(w.campaign_kills.counts == K::Counts{0,3,1,0}, "All three P2 quotas are required");
+			outcome(w, 0); resume(w, next);
+			defeat(next, 2, find(next, E::cavalry, 1));
+			outcome(next, 2);
+		}
+		{
+			World w; load(w, 47);
+			for (int i = 0; i < 2; ++i) defeat(w, 2, find(w, E::swordsman, 1));
+			defeat(w, 2, find(w, E::hero_perseus, 1));
+			defeat(w, 2, find(w, E::cavalry, 1));
+			require(w.campaign_kills.counts == K::Counts{0,2,1,1}, "One Broad Swordsman remains");
+			outcome(w, 0);
+		}
+		{
+			World w, next; load(w, 47);
+			auto &leader = w.entities.at(w.campaign_entity_ids.at(2722));
+			auto &hero = find(w, E::hero_perseus, 1);
+			for (auto *unit : {&leader, &hero}) {
+				const auto boat = w.add_unit(E::transport_boat, unit->playerid, unit->x, unit->y, 0.f);
+				require(WorldView(w).board_unit(*unit, w.entities.at(boat)), "Board the mission actor");
+			}
+			outcome(w, 0); resume(w, next);
+			require(next.entities.at(next.campaign_entity_ids.at(2722)).is_garrisoned() &&
+			        next.campaign_kills.counts == K::Counts{}, "Hidden actors have not been killed");
+			outcome(next, 0);
+		}
+		{
+			World w; load(w, 47);
+			auto &leader = w.entities.at(w.campaign_entity_ids.at(2722));
+			auto &priest = w.entities.at(w.add_unit(E::priest, 1, leader.x, leader.y, 0.f));
+			require(priest.task_attack(leader), "Order a conversion");
+			for (int i = 0; i < 16 && leader.playerid != 1; ++i) WorldView(w).try_convert(leader, priest);
+			require(leader.playerid == 1, "Converted, not killed");
+			outcome(w, 0);
+			w.nuke_ref(leader.ref);
+			outcome(w, 0);
+		}
+		{
+			World w, next; load(w, 56);
+			defeat(w, 1, w.entities.at(w.add_unit(E::melee1, 2, 27, 27, 0.f)));
+			require(w.campaign_kills.counts[0] == 0, "No credit for a Clubman");
+			for (int i = 0; i < 6; ++i) defeat(w, 1, find(w, E::melee1, 2));
+			for (int i = 0; i < 2; ++i) defeat(w, 1, find(w, E::slinger, 2));
+			require(w.campaign_kills.counts == K::Counts{6,2,0,0}, "One Slinger still required");
+			outcome(w, 0); resume(w, next);
+			auto ref = find(next, E::slinger, 2).ref;
+			next.add_unit(E::slinger, 2, 30, 30);
+			defeat(next, 1, next.entities.at(ref));
+			require(find(next, E::slinger, 2).is_alive() && find(next, E::town_center, 2).is_alive(),
+			        "Reinforcements and surviving buildings do not cancel past kills");
+			outcome(next, 1);
+		}
+		{
+			World w; load(w, 56);
+			// Synthetic combat fixtures isolate the automatic tower and splash
+			// transitions. No amount of post-death decay should double-credit.
+			w.add_building(E::tower, 1, 21, 21);
+			const auto guard = w.add_unit(E::slinger, 2, 21, 21, 0.f);
+			w.entities.at(guard).stats.hp = 1;
+			w.tick_entities();
+			require(w.campaign_kills.counts[1] == 1, "Tower receives one Slinger credit");
+			const auto bait = w.add_unit(E::melee1, 2, 42, 42, 0.f);
+			const auto flank = w.add_unit(E::slinger, 2, 43, 42, 0.f);
+			w.entities.at(flank).stats.hp = 1;
+			auto &siege = w.entities.at(w.add_unit(E::catapult, 1, 37, 42, 0.f));
+			require(siege.task_attack(w.entities.at(bait)), "Attack beside the Slinger");
+			for (unsigned i = 0; i < 5; ++i) w.tick_entities();
+			require(w.campaign_kills.counts == K::Counts{0,2,0,0}, "Splash counts once, death animation adds nothing");
+			outcome(w, 0);
+		}
+		{
+			World w; load(w, 56);
+			auto &target = find(w, E::slinger, 2);
+			const auto ref = target.ref;
+			w.nuke_ref(ref); // Removal/deletion is not a P1 kill.
+			auto &other = find(w, E::slinger, 2);
+			other.die(); // Unattributed loss.
+			w.tick_entities();
+			require(w.campaign_kills.counts == K::Counts{}, "Unattributed and deleted units do not earn credit");
+			outcome(w, 0);
+		}
+		auto start_city_wonder = [&](World &w, unsigned city) -> Entity & {
+			auto &p = w.players[city];
+			const auto before = p.res;
+			const auto price = p.init.cost(E::wonder);
+			w.strategy_ticks = DEFAULT_TICKS_PER_SECOND - 1;
+			w.tick_strategy();
+			auto &site = find(w, E::wonder, city);
+			require(site.is_constructing() && p.development.age == 4 && before.can_afford(price) &&
+			        p.res.wood <= before.wood - price.wood && p.res.gold <= before.gold - price.gold &&
+			        p.res.stone <= before.stone - price.stone, "The correct city funds its own Wonder");
+			for (int i = 0; i < 450 && !site.build_ticks; ++i) w.tick_entities();
+			require(site.build_ticks && !w.cheat_steroids, "A real authored builder reaches the site");
+			require(site.is_constructing(), "A single worker action cannot complete the Wonder");
+			return site;
+		};
+		{
+			World w, next; load(w, 38);
+			auto &original = find(w, E::wonder, 2);
+			require(w.standard_wonders && w.wonder_sites.size() == 1 && !original.is_constructing() &&
+			        original.work_credit == pc::wonder_duration, "P2 starts with a finished, full-duration Wonder");
+			auto &foundation = start_city_wonder(w, 3);
+			require(!foundation.work_credit && original.work_credit == pc::wonder_duration - 1 &&
+			        w.wonder_years == 2000 && w.wonder_sites.size() == 2, "Only the completed Wonder counts down");
+			resume(w, next);
+			auto &restored = find(next, E::wonder, 2);
+			auto &building = find(next, E::wonder, 3);
+			require(next.standard_wonders && next.wonder_sites.size() == 2 && building.is_constructing() &&
+			        !building.work_credit && restored.work_credit == pc::wonder_duration - 1,
+			        "DCK1 Continue distinguishes a preplaced Wonder from a paid new foundation");
+			next.tick_strategy();
+			require(restored.work_credit == pc::wonder_duration - 2 && !building.work_credit,
+			        "Continue does not add or skip a simulation tick");
+			// Advance only this clock to avoid introducing unrelated combat and AI work.
+			for (unsigned i = 0; i < pc::wonder_duration - 3; ++i) next.tick_standard_wonders(true);
+			require(!next.gameover && next.wonder_years == 1 && restored.work_credit == 1,
+			        "The initial Wonder cannot win a tick early");
+			next.tick();
+			require(next.gameover && !next.drawn && server.winner == next.players[2].init.team,
+			        "On the last tick P2 wins by holding its original Wonder");
+		}
+		for (unsigned map : {38u, 46u}) {
+			World w, next; load(w, map);
+			const unsigned city = map == 38 ? 3 : 2;
+			require(!campaign::State{w.entities,w.players}.owns(E::wonder, city), "No preplaced city Wonder");
+			if (map == 38) defeat(w, 1, find(w, E::wonder, 2));
+			outcome(w, 0); resume(w, next);
+			if (map == 38) next.add_building(E::wonder, 2, 36, 36); // Replacement does not cancel credit.
+			auto &site = start_city_wonder(next, city);
+			Entity *builder = nullptr;
+			for (auto &kv : next.entities) {
+				auto &e = kv.second;
+				if (e.target_ref == site.ref && e.can_build(site) && e.in_range(site)) { builder = &e; break; }
+			}
+			require(builder, "Worker still building");
+			// Advance only this worker's paid build actions, not 240,000 whole-world ticks.
+			WorldView view(next);
+			for (unsigned i = 0; i < pc::wonder.seconds * DEFAULT_TICKS_PER_SECOND && site.is_constructing(); ++i)
+				site.hit(view, *builder);
+			require(!site.is_constructing() && site.stats.hp == site.stats.maxhp, "Completed authentic Wonder");
+			outcome(next, 0);
+			defeat(next, 1, site);
+			outcome(next, 1);
+		}
+		{
+			World w; load(w, 46);
+			w.strategy_ticks = DEFAULT_TICKS_PER_SECOND - 1;
+			w.tick_strategy();
+			auto &p = w.players[2];
+			const auto site = find(w, E::wonder, 2).ref;
+			require(p.res.food == 0, "Nineveh starts without food for new villagers");
+			// Exercise a separate late-game fixture: if combat frees housing and
+			// food is delivered, the normal queue must still hire a second builder.
+			std::vector<IdPoolRef> departed;
+			for (const auto &kv : w.entities)
+				if (kv.second.playerid == 2 && is_soldier(kv.second.type)) departed.push_back(kv.first);
+			for (auto ref : departed) w.nuke_ref(ref);
+			auto price = p.init.cost(E::villager);
+			WorldView(w).collect(2, price);
+			w.strategy_ticks += DEFAULT_TICKS_PER_SECOND - 1;
+			w.tick_strategy();
+			require(p.res.food == 0, "Normal queue pays for a replacement");
+			for (unsigned i = 0; i < pc::villager.seconds * DEFAULT_TICKS_PER_SECOND; ++i) w.tick_training();
+			w.strategy_ticks += DEFAULT_TICKS_PER_SECOND - 1;
+			w.tick_strategy();
+			unsigned builders = 0;
+			for (auto &kv : w.entities) {
+				auto &e = kv.second;
+				if (e.playerid == 2 && is_worker(e.type) && e.target_ref == site) ++builders;
+			}
+			require(builders == 2, "The trained villager assists the existing Wonder");
+		}
+		{
+			World w, next; load(w, 46);
+			auto &site = start_city_wonder(w, 2);
+			require(site.work_credit == K::nineveh_paid, "Only a paid Nineveh site is eligible");
+			outcome(w, 0); resume(w, next);
+			auto &target = find(next, E::wonder, 2);
+			require(target.is_constructing() && target.work_credit == K::nineveh_paid, "Active Nineveh site after Continue");
+			// Isolate the combat event: neither the building's HP nor time is edited.
+			auto &siege = next.entities.at(next.add_unit(E::catapult, 1, target.x + 4, target.y, 0.f));
+			require(siege.task_attack(target), "Target a hostile Wonder foundation");
+			for (int i = 0; i < 5 && target.is_alive(); ++i) next.tick_entities();
+			require(!target.is_alive() && next.campaign_kills.counts[0] == 1, "Combat razes a paid unfinished Wonder");
+			outcome(next, 1);
+		}
+		{
+			World w; load(w, 46);
+			const auto ref = start_city_wonder(w, 2).ref;
+			w.nuke_ref(ref);
+			outcome(w, 0);
+			defeat(w, 1, w.entities.at(w.spawn_building(E::wonder, 2, 32, 32)));
+			w.campaign_data.players[0].diplomacy[2] = uint8_t(CampaignStance::enemy);
+			defeat(w, 1, w.entities.at(w.add_building(E::wonder, 3, 36, 36)));
+			require(!w.campaign_kills.counts[0], "Cancellation, unpaid placeholder and another city do not win");
+			outcome(w, 0);
+		}
+		{
+			World w; load(w, 38);
+			// The three cities start allied. Create a third-party combat fixture
+			// without changing live diplomacy or the human player's stance.
+			require(WorldView(w).is_allied(4, 2), "Allied cities in the original mission");
+			w.campaign_data.players[3].diplomacy[1] = uint8_t(CampaignStance::enemy);
+			defeat(w, 4, find(w, E::wonder, 2));
+			defeat(w, 1, start_city_wonder(w, 3));
+			require(w.campaign_kills.counts == K::Counts{}, "No third-party or unfinished Wonder credit");
+			outcome(w, 0);
+			for (auto &kv : w.entities) if (kv.second.playerid >= 2) kv.second.die();
+			outcome(w, 1);
+		}
+		std::cout << "PASS: historical campaign counts, enemy city construction, authored tiers and Continue\n";
+	}
+
+	static void check_remaining_campaign_goals(const std::string &root) {
+		using E = EntityType;
+		auto load = [&](World &w, TestServer &server, unsigned id) {
+			w.s = &server; w.game_root = root; w.map_index = id; w.map_mode = 2;
+			w.scn.width = w.scn.height = pc_maps[id].size;
+			for (unsigned p = 1; p <= 8; ++p) w.scn.players.emplace_back("Player", 0, p, Resources());
+			w.create_terrain(); w.create_players(); w.create_entities();
+			require(w.campaign_loaded && campaign::rule(id), pc_maps[id].title);
+			require(campaign::rule(id)->winner({w.entities, w.players}) == 0, pc_maps[id].title);
+		};
+		auto winner = [](const World &w) { return campaign::rule(w.map_index)->winner({w.entities, w.players}); };
+		auto claim = [](World &w, Entity &e) {
+			w.players.at(e.playerid).lost_entity(e.ref, false);
+			e.playerid = 1;
+			w.players[1].new_entity(e);
+		};
+		auto objectives = [](World &w, E type) {
+			std::vector<Entity *> out;
+			for (auto &kv : w.entities) if (kv.second.type == type) out.push_back(&kv.second);
+			return out;
+		};
+		auto destroy = [](World &w, E type, int x, int y) {
+			for (auto &kv : w.entities) {
+				auto &obj = kv.second;
+				if (obj.type != type || obj.x != x || obj.y != y) continue;
+				require(obj.die(), "Destroy the original mission target");
+				w.t.add_building(obj.type, obj.x, obj.y, false);
+				return;
+			}
+			throw std::runtime_error("Missing original campaign target");
+		};
+		for (const auto p : {std::pair{4u,2u}, {26u,2u}, {41u,4u}, {42u,2u}}) {
+			World w; TestServer server; load(w, server, p.first);
+			w.players[p.second].alive = false;
+			require(winner(w) == 1, "Victory requires defeating the specified faction");
+		}
+		{
+			World w; TestServer server; load(w, server, 29);
+			w.players[3].alive = false;
+			require(winner(w) == 2, "Loss if the gladiators eliminate the Italians");
+			w.players[3].alive = true; w.players[2].alive = false;
+			require(winner(w) == 1, "Win if the gladiators are defeated first");
+		}
+		{
+			World w; TestServer server; load(w, server, 25);
+			w.players[2].alive = false;
+			require(winner(w) == 1, "Defeat Palmyra while the original three Town Centers stand");
+			w.players[2].alive = true;
+			destroy(w, E::town_center, 90,136);
+			require(winner(w) == 2, "Losing even one original Town Center loses the mission");
+		}
+		for (const auto row : {std::array{17u,unsigned(E::wonder),185u,102u}, {28u,unsigned(E::government),108u,105u},
+		                       {52u,unsigned(E::government),23u,88u}}) {
+			World w; TestServer server; load(w, server, row[0]);
+			destroy(w, E(row[1]), row[2], row[3]);
+			require(winner(w) == 1, "Only the original marked building must be destroyed");
+		}
+		{
+			World w; TestServer server; load(w, server, 12);
+			constexpr int locations[][2] = {{158,137},{78,202},{55,190},{87,165},{56,174},{48,169},
+			                               {49,154},{50,145},{37,132},{27,131},{19,137},{9,134}};
+			TechMask sentry; sentry.set(Upgrade::sentry_tower);
+			for (size_t i = 0; i + 1 < std::size(locations); ++i) {
+				const auto ref = w.spawn_building(E::tower, 1, locations[i][0], locations[i][1]);
+				auto &tower = w.entities.at(ref);
+				tower.state = EntityState::alive;
+				tower.apply_upgrades(sentry);
+			}
+			require(winner(w) == 0, "Eleven towers cannot cover twelve distinct flags");
+			auto ref = w.spawn_building(E::tower, 1, locations[11][0], locations[11][1]);
+			require(winner(w) == 0, "Foundation does not cover the final flag");
+			w.entities.at(ref).state = EntityState::alive;
+			require(winner(w) == 0, "Watch Tower is not yet a Sentry Tower");
+			w.entities.at(ref).apply_upgrades(sentry);
+			require(winner(w) == 1, "Twelve completed towers cover twelve distinct flags");
+		}
+		{
+			World w; TestServer server; load(w, server, 33);
+			const auto ruins = objectives(w, E::ruins);
+			require(ruins.size() == 3, "Ionian Expansion loads all three original ruins");
+			claim(w, *ruins[0]); claim(w, *ruins[1]);
+			require(winner(w) == 0, "Two ruins do not win");
+			claim(w, *ruins[2]);
+			require(winner(w) == 1, "Three ruins are the alternate win");
+			ruins[2]->playerid = 0;
+			w.add_building(E::government, 1, 133,63);
+			require(winner(w) == 1, "Government Center in the flagged zone also wins");
+		}
+		{
+			World w; TestServer server; load(w, server, 35);
+			claim(w, *objectives(w, E::artifact).at(0));
+			require(winner(w) == 0, "Holding the artifact alone does not win");
+			destroy(w, E::temple, 125,2);
+			require(winner(w) == 1, "Artifact and destruction of the designated Temple win");
+		}
+		for (const auto p : {std::pair{36u,4u}, {43u,1u}, {48u,6u}, {49u,1u}, {60u,1u}}) {
+			World w; TestServer server; load(w, server, p.first);
+			const auto relics = objectives(w, p.first == 60 ? E::ruins : E::artifact);
+			require(relics.size() == p.second, "Load all and only original campaign relics");
+			for (size_t i = 0; i + 1 < relics.size(); ++i) claim(w, *relics[i]);
+			require(winner(w) == 0, "One fewer than the required relics is not enough");
+			claim(w, *relics.back());
+			require(winner(w) == 1, "Capturing the last required relic wins");
+		}
+		for (unsigned id : {40u,51u}) {
+			World w; TestServer server; load(w, server, id);
+			const auto relics = objectives(w, E::artifact);
+			require(relics.size() == (id == 40 ? 2u : 1u), "Authored delivery count");
+			for (auto *a : relics) claim(w, *a);
+			require(winner(w) == 0, "Relic possession abroad does not win");
+			for (auto *a : relics) { a->x = id == 40 ? 100 : 5; a->y = id == 40 ? 40 : 39; }
+			require(winner(w) == 1, "All required relics reach the authored destination");
+		}
+		{
+			World w; TestServer server; load(w, server, 50);
+			auto &old = find(w, E::temple, 2);
+			const auto old_ref = old.ref;
+			claim(w, old);
+			require(winner(w) == 0, "Conversion is not destruction or replacement of the original temple");
+			old.playerid = 2;
+			w.players[1].lost_entity(old_ref, false);
+			w.players[2].new_entity(old);
+			destroy(w, E::temple, 92,5);
+			require(winner(w) == 0, "The old temple's destruction alone does not win");
+			const auto ref = w.spawn_building(E::temple, 1, 92,5);
+			require(winner(w) == 0, "Replacement foundation is not enough");
+			w.entities.at(ref).state = EntityState::alive;
+			w.entities.at(ref).build_ticks = 1;
+			require(winner(w) == 1, "Build a finished replacement at the old site");
+		}
+		{
+			World w; TestServer server; load(w, server, 53);
+			w.players[2].alive = false;
+			require(winner(w) == 1, "Defeat Scilla with the allied target intact");
+			w.players[2].alive = true;
+			destroy(w, E::government, 52,4);
+			require(winner(w) == 2, "The protective mission fails if the allied target is destroyed");
+		}
+	}
+
 	static void check_campaign(const std::string &root) {
 		{
 			TestServer cmpServer;
@@ -520,6 +2588,23 @@ public:
 			require(w.gameover && server.winner == 1, "Farming accepts both conditions");
 		}
 		{
+			// Authored shorelines: a newly trained boat must reach the allied
+			// port in the Trade tutorial and find its way back to our own.
+			TestServer server; World w; load(w, server, 6);
+			auto &home = find(w, E::dock, 1);
+			auto &foreign = find(w, E::dock, 2);
+			require(w.queue_unit(home, E::trade_boat), "Trade: train at the original home dock");
+			for (unsigned i = 0; i < pc::trade_boat.seconds * DEFAULT_TICKS_PER_SECOND; ++i) w.tick_training();
+			auto &ship = find(w, E::trade_boat, 1);
+			const auto before = w.players[1].res;
+			WorldEvent order(invalid_ref, WorldEventType::entity_task, EntityTask(EntityTaskType::infer, ship.ref, foreign.ref));
+			w.entity_task(order);
+			for (unsigned i = 0; i < 150 * DEFAULT_TICKS_PER_SECOND && w.players[1].res.gold == before.gold; ++i)
+				w.tick_entities();
+			require(ship.in_range(home) && w.players[1].res.wood == before.wood - 20 &&
+			        w.players[1].res.gold > before.gold, "Trade: a paid round trip crosses the actual PC map");
+		}
+		{
 			TestServer server; World w; load(w, server, 6);
 			w.players[1].res = Resources(0, 0, 999, 1000);
 			pulse(w);
@@ -574,6 +2659,9 @@ public:
 			          id == 58 ? place(w, E::wonder, 107,186,113,195) : place(w, E::wonder, 1,1,118,118);
 			pulse(w);
 			require(!w.gameover, "Wonder foundations cannot win");
+			// Complete construction, including its normal HP gain. The first legal
+			// site in the corrected campaign can be under enemy fire.
+			b.stats.hp = b.stats.maxhp;
 			b.state = EntityState::alive;
 			pulse(w);
 			require(w.gameover && server.winner == 1, "Completed Wonder at the required site wins");
@@ -674,6 +2762,184 @@ public:
 		}
 	}
 
+	static void check_pc_skirmish_profiles(const std::string &root) {
+		using E = EntityType;
+		using U = Upgrade;
+		// Independently tallied military U/T quantities: Bronze on land,
+		// Iron at sea. A water profile is often a mixed force, not just ships.
+		constexpr struct { const char *civ; E land; unsigned n; E sea; unsigned m; } picks[] = {
+			{"Egyptian", E::chariot_archer, 12, E::warship, 12},
+			{"Greek", E::hoplite, 7, E::warship, 14},
+			{"Babylonian", E::swordsman, 18, E::fire_galley, 8},
+			{"Assyrian", E::chariot_archer, 10, E::fire_galley, 6},
+			{"Minoan", E::archer, 14, E::warship, 10},
+			{"Hittite", E::chariot_archer, 4, E::catapult, 12},
+			{"Phoenician", E::camel, 4, E::elephant_archer, 12},
+			{"Sumerian", E::chariot_archer, 6, E::fire_galley, 10},
+			{"Persian", E::camel, 4, E::warship, 12},
+			{"Shang", E::cavalry, 13, E::fire_galley, 8},
+			{"Yamato", E::cavalry, 16, E::warship, 6},
+			{"Choson", E::swordsman, 18, E::warship, 6},
+			{"Roman", E::swordsman, 20, E::warship, 6},
+			{"Carthaginian", E::cavalry, 6, E::ballista, 8},
+			{"Palmyran", E::chariot_archer, 6, E::fire_galley, 8},
+			{"Macedonian", E::slinger, 6, E::ballista, 8},
+		};
+		const auto names = old_lang.civ_names;
+		TestServer host;
+		auto fixture = [&](World &w, const char *civ, bool sea, bool producers) {
+			old_lang.civ_names = {civ};
+			w.scn.width = w.scn.height = 72;
+			setup(w, host, true);
+			w.game_root = root;
+			w.map_mode = sea ? 1 : 0;
+			w.pc_tiles.assign(72 * 72, 0);
+			if (sea) for (unsigned y = 0; y < 72; ++y) for (unsigned x = 36; x < 72; ++x) {
+				w.pc_tiles[y * 72 + x] = 1;
+				w.t.set({Terrain::tile_id(TileType::water, 0)}, {0}, x, y, 1, 1);
+			}
+			w.add_building(E::town_center, 1, 5, 5);
+			w.add_building(E::town_center, 2, 24, 24);
+			w.add_building(E::barracks, 2, 12, 12);
+			w.add_building(E::granary, 2, 16, 12);
+			w.add_building(E::storage_pit, 2, 20, 12);
+			w.add_building(E::market, 2, 24, 12);
+			for (int i = 0; i < 4; ++i) w.add_building(E::house, 2, 12 + i * 4, 16);
+			for (int i = 0; i < 3; ++i) w.add_building(E::farm, 2, 12 + i * 4, 36);
+			for (int i = 0; i < 10; ++i) w.add_unit(E::villager, 2, 16.f + i, 29.f);
+			if (producers) {
+				if (sea) w.add_building(E::dock, 2, 36, 24);
+				int x = 8;
+				for (auto type : {E::range, E::stable, E::academy, E::government, E::temple, E::siege}) {
+					if (civ_allows_unit(civ, type)) w.add_building(type, 2, x, 42);
+					x += 4;
+				}
+			}
+			auto &p = w.players[2];
+			p.res = Resources(4000, 4000, 4000, 4000);
+			p.development.age = 2;
+			p.development.gear = 1;
+		};
+		auto pulse = [](World &w) {
+			w.strategy_ticks = DEFAULT_TICKS_PER_SECOND - 1;
+			w.tick_strategy();
+			require(!w.players[1].ai_profile, "Never load a CPU profile for the human");
+		};
+		auto same = [](Resources a, Resources b) { return a.can_afford(b) && b.can_afford(a); };
+		for (const auto &pick : picks) for (bool sea : {false, true}) {
+			World w;
+			fixture(w, pick.civ, sea, true);
+			auto &p = w.players[2];
+			auto &dev = p.development;
+			dev.age = sea ? 4 : 3;
+			dev.seconds = 60; // Keep the test focused on production, not another technology.
+			const auto type = sea ? pick.sea : pick.land;
+			if (type == E::swordsman) dev.completed.set(U::axeman);
+			if (const auto need = training_technology(type); need != U::count) dev.completed.set(need);
+			const auto start = p.res;
+			pulse(w);
+			require(p.ai_profile.has_value(), pick.civ);
+			const auto &stage = p.ai_profile->forces[dev.age - 1];
+			const auto weight = sea ? pick.m : pick.n;
+			require(std::any_of(stage.begin(), stage.end(), [&](const auto &v) {
+				return v.type == type && v.weight == weight;
+			}), pick.civ);
+			auto &lab = find(w, producer_for(type), 2);
+			const auto queue = w.production(lab.ref);
+			require(queue.queued == 1 && queue.units.front() == type &&
+			        same(p.res, start - p.init.cost(type)), pick.civ);
+			for (unsigned i = 0; i < entity_info.at(unsigned(type)).time * DEFAULT_TICKS_PER_SECOND; ++i)
+				w.tick_training();
+			const auto &unit = find(w, type, 2);
+			require(w.production(lab.ref).queued == 0 && WorldView(w).walkable(unit.x, unit.y, is_boat(type)),
+			        "Profile uses the real producer, delay, terrain and training queue");
+		}
+		{
+			World w;
+			fixture(w, "Greek", false, true);
+			auto &p = w.players[2];
+			p.development.age = 3;
+			p.development.seconds = 60;
+			for (int i = 0; i < 4; ++i) w.add_unit(E::hoplite, 2, 10.f + i, 48.f);
+			pulse(w);
+			require(w.production(find(w, E::siege, 2).ref).queued == 1 &&
+			        w.production(find(w, E::academy, 2).ref).queued == 0,
+			        "An established Greek army fills its siege shortage before more Hoplites");
+		}
+		{
+			World w;
+			fixture(w, "Egyptian", false, true);
+			auto &p = w.players[2];
+			p.development.age = 3;
+			p.development.seconds = 60;
+			pulse(w);
+			require(!p.development.learned(U::wheel) &&
+			        w.production(find(w, E::range, 2).ref).queued == 0 &&
+			        w.production(find(w, E::temple, 2).ref).queued == 1,
+			        "Locked Chariot Archers do not bypass Wheel or stall legal alternatives");
+		}
+		for (bool sea : {false, true}) {
+			World w;
+			fixture(w, "Greek", sea, false);
+			auto &p = w.players[2];
+			p.res = Resources(500, 0, 0, 0);
+			const auto before = p.res;
+			pulse(w);
+			const auto type = sea ? E::dock : E::stable;
+			auto &foundation = find(w, type, 2);
+			require(foundation.is_constructing() && same(p.res, before - p.init.cost(type)),
+			        "Greek land prioritizes Stable; water prioritizes Dock; both pay");
+			for (unsigned i = 0; i < 110 * DEFAULT_TICKS_PER_SECOND && foundation.is_constructing(); ++i)
+				w.tick_entities();
+			require(foundation.state == EntityState::alive, "Villager finishes the profiled building");
+		}
+		for (bool roman : {false, true}) {
+			World w;
+			fixture(w, roman ? "Roman" : "Greek", false, true);
+			auto &p = w.players[2];
+			const auto u = roman ? U::axeman : U::domestication;
+			p.res = p.development.price(u);
+			pulse(w);
+			const auto seconds = pc::techs[unsigned(u)].seconds;
+			require(p.development.jobs.size() == 1 && p.development.technology_remaining(u) == seconds &&
+			        p.development.jobs.begin()->first == find(w, lab_for(u), 2).ref && same(p.res, {}),
+			        "Research respects the profile, correct lab, price and time");
+			for (unsigned i = 0; i < seconds; ++i) pulse(w);
+			require(p.development.learned(u), "Research completes through normal simulation");
+		}
+		for (unsigned scenario = 0; scenario < 4; ++scenario) {
+			World w(scenario == 0 ? MatchMode::Online : MatchMode::Offline);
+			fixture(w, scenario == 3 ? "Unknown" : "Greek", false, false);
+			if (scenario == 1) w.map_mode = 2;
+			if (scenario == 2) w.game_root.clear();
+			w.players[2].res = Resources(500, 0, 0, 0);
+			pulse(w);
+			const auto &profile = w.players[2].ai_profile;
+			require((scenario < 2 ? !profile : profile && profile->buildings.empty()) &&
+			        find(w, E::range, 2).is_constructing(),
+			        "Online, campaign, missing data and unknown civ keep the generic build order");
+		}
+		old_lang.civ_names = {"Greek"};
+		for (unsigned map = 0; map < pc_random_map_count; ++map) {
+			Server game(MatchMode::Offline);
+			game.configure_match(root, 1, 0, 1, 1, map);
+			game.set_offline_start_ages(0, 5);
+			auto &w = game.w;
+			w.scn.width = w.scn.height = 72;
+			w.scn.seed = 17 + map;
+			setup(w, host, true);
+			w.create_entities();
+			auto &p = w.players[2];
+			require(w.can_found_nomad_center(2), "Unfounded Nomad start");
+			for (unsigned i = 0; i < 65 * DEFAULT_TICKS_PER_SECOND; ++i) w.tick();
+			require(p.ai_profile && !p.ai_profile->buildings.empty() && p.development.age == 1 &&
+			        !w.can_found_nomad_center(2) && !find(w, E::town_center, 2).is_constructing(),
+			        "Profiled Nomad CPU establishes a town before pursuing military preferences");
+		}
+		old_lang.civ_names = names;
+		std::cout << "PASS: 16 land and 16 water skirmish profiles; training, construction, research, fallback and Nomad\n";
+	}
+
 	static void check_cpu_economy(MatchMode mode) {
 		using E = EntityType;
 		TestServer server;
@@ -722,6 +2988,157 @@ public:
 		require(dev.age == 3 && !dev.gear, "Age-up completes without free gear");
 	}
 
+	static void check_repairs() {
+		using E = EntityType;
+		TestServer server;
+		auto tick = [](World &w, unsigned n) { while (n--) w.tick_entities(); };
+		auto send = [](World &w, IdPoolRef peer, Entity &worker, Entity &site, EntityTaskType type = EntityTaskType::repair) {
+			NetPkg pkg;
+			pkg.entity_task(worker.ref, site.ref, type);
+			const auto task = std::get<EntityTask>(pkg.get_entity_mod().data);
+			require(task.type == type && task.ref1 == worker.ref && task.ref2 == site.ref, "Repair packet round trip");
+			w.running = true;
+			w.add_event(peer, WorldEventType::entity_task, task);
+			w.pump_events();
+		};
+		{
+			World w(MatchMode::Online); setup(w, server);
+			const IdPoolRef owner{81,1}, other{82,2};
+			w.scn.owners = {{owner,1}, {other,2}};
+			w.players[2].init.team = w.players[1].init.team;
+			w.add_building(E::house, 1, 10, 10);
+			w.add_unit(E::villager, 1, 11, 10);
+			w.add_unit(E::worker_gold, 1, 10, 11);
+			w.add_unit(E::melee1, 1, 15, 10);
+			auto &house = find(w, E::house, 1), &a = find(w, E::villager, 1), &b = find(w, E::worker_gold, 1);
+			auto &res = w.players[1].res;
+			res = Resources(6,0,0,0);
+			require(!a.task_repair(house), "Do not charge a healthy target");
+			house.stats.hp = 45;
+			house.build_ticks = 600; // completed house in earlier saves
+			house.state = EntityState::constructing;
+			require(!a.task_repair(house) && a.can_build(house), "Construction is not repair");
+			house.state = EntityState::alive;
+			require(repair::tap(a, house, 1, false) && !repair::tap(a, house, 2, true) &&
+			        !find(w, E::melee1, 1).task_repair(house), "Only the selected owner's workers can repair");
+			send(w, other, a, house);
+			send(w, {99,9}, a, house);
+			house.playerid = 2;
+			send(w, owner, a, house);
+			house.playerid = 1;
+			require(a.target_ref == invalid_ref, "Reject spoofed peers and allied targets");
+			send(w, owner, a, house);
+			house.playerid = 2;
+			tick(w, 100);
+			require(a.target_ref == invalid_ref && house.stats.hp == 45 && res.wood == 6,
+			        "Converted site cancels work without charging or attacking");
+			house.playerid = 1;
+			a.stats.hp = 9;
+			a.cargo.food = 3;
+			send(w, owner, a, house);
+			tick(w, 400);
+			require(house.stats.hp == 60 && res.wood == 3 && a.stats.hp == 9 && a.cargo.food == 3 &&
+			        w.dirty_entities.count(house.ref) && w.resources_out.count(1), "One worker supplies 15 HP for 3 wood");
+			send(w, owner, b, house);
+			tick(w, 199);
+			require(house.stats.hp == 74, "Two villagers share fractional work");
+			tick(w, 2);
+			require(house.stats.hp == 75 && !res.wood && !a.is_attacking() && !b.is_attacking(),
+			        "Two workers finish in half the time with one capped bill");
+		}
+		{
+			LocalClient client;
+			auto &w = client.w; setup(w, server);
+			w.add_building(E::house, 1, 10, 10);
+			w.add_building(E::house, 1, 20, 10);
+			w.add_unit(E::villager, 1, 11, 10);
+			w.add_unit(E::worker_stone, 1, 21, 10);
+			auto &a = find(w, E::villager, 1), &b = find(w, E::worker_stone, 1);
+			auto &res = w.players[1].res;
+			res = Resources(1,0,0,0);
+			unsigned sum = 0;
+			w.running = true;
+			for (auto &it : w.entities) if (auto &site = it.second; site.type == E::house) {
+				site.stats.hp = 50;
+				client.entity_repair(site.x == 10 ? a.ref : b.ref, site.ref);
+			}
+			w.pump_events();
+			tick(w, 200);
+			for (auto &it : w.entities) if (it.second.type == E::house) sum += it.second.stats.hp;
+			require(sum == 105 && !res.wood && !a.is_attacking() && !b.is_attacking(),
+			        "Two sites competing for one wood can only repair five HP in total");
+		}
+		for (E type : {E::fishing_boat, E::trade_boat, E::fire_galley, E::warship, E::transport_boat, E::hero_cleopatra}) {
+			World w; setup(w, server);
+			for (unsigned x = 15; x < w.t.w; ++x) for (unsigned y = 0; y < w.t.h; ++y)
+				w.t.set({Terrain::tile_id(TileType::water, 0)}, {0}, x, y, 1, 1);
+			w.add_unit(E::villager, 1, 11, 10);
+			w.add_unit(type, 1, 15, 10);
+			auto &worker = find(w, E::villager, 1), &ship = find(w, type, 1);
+			auto &res = w.players[1].res;
+			res = Resources(100,0,0,0);
+			ship.stats.hp -= 3;
+			require(repair::tap(worker, ship, 1, true) && repair::tap(worker, ship, 1, false) == (type != E::transport_boat),
+			        "Repair button disambiguates transport boarding");
+			if (type == E::fire_galley || type == E::hero_cleopatra) {
+				send(w, invalid_ref, worker, ship);
+				tick(w, 200);
+				require(!worker.is_attacking() && ship.stats.hp + 3 == ship.stats.maxhp && res.wood == 100,
+				        "No partial payment if a material is missing");
+				res.gold = 1;
+			}
+			if (type == E::transport_boat) {
+				ship.x = 21;
+				send(w, invalid_ref, worker, ship);
+				tick(w, 2);
+				require(!worker.is_attacking() && res.wood == 100, "Cannot repair ships at sea");
+				ship.x = 15;
+			}
+			if (type == E::hero_cleopatra) worker.x = 14;
+			send(w, invalid_ref, worker, ship);
+			if (type == E::hero_cleopatra) {
+				// 500 HP / (90 seconds / 2) at the simulation's 30 Hz.
+				tick(w, 8);
+				require(ship.stats.hp == 499 && res.wood == 99 && !res.gold && worker.is_attacking(),
+				        "Cleopatra's barge requires both materials and real work");
+				tick(w, 1);
+				require(ship.stats.hp == 500 && !worker.is_attacking() && producer_for(type) == E::max,
+				        "Repair does not make a unique campaign hero trainable");
+			}
+			tick(w, 8 * DEFAULT_TICKS_PER_SECOND);
+			require(ship.stats.hp == ship.stats.maxhp && worker.x < 15 && worker.state == EntityState::alive &&
+			        ship.passengers.empty() && res.wood < 100 && !res.gold, "Approach a damaged ship from shore and pay for repairs");
+			if (type == E::transport_boat) {
+				--ship.stats.hp;
+				send(w, invalid_ref, worker, ship, EntityTaskType::infer);
+				tick(w, 2);
+				require(worker.is_garrisoned() && ship.passengers.size() == 1, "Normal taps still board a damaged transport");
+			}
+		}
+		{
+			World w; setup(w, server);
+			w.add_building(E::farm, 1, 10, 10);
+			w.add_unit(E::villager, 1, 12, 10);
+			auto &worker = find(w, E::villager, 1), &farm = find(w, E::farm, 1);
+			farm.stats.hp -= 10;
+			const unsigned food = farm.food_left;
+			w.players[1].res = Resources(10,0,0,0);
+			require(!repair::tap(worker, farm, 1, false) && worker.can_farm(farm) && repair::tap(worker, farm, 1, true),
+			        "Normal taps on a damaged farm still harvest");
+			send(w, invalid_ref, worker, farm);
+			tick(w, 95);
+			const auto file = (std::filesystem::temp_directory_path() / "deche-repair.deche").string();
+			require(w.save_game(file), "Save during a repair");
+			World resumed; resumed.s = &server;
+			require(resumed.load_game(file), "Resume active repairs without changing the save layout");
+			std::filesystem::remove(file);
+			tick(resumed, 505);
+			auto &fixed = find(resumed, E::farm, 1);
+			require(fixed.stats.hp == fixed.stats.maxhp && fixed.food_left == food && resumed.players[1].res.wood == 2,
+			        "Save retains partial credit and billing, not free repairs or extra food");
+		}
+	}
+
 	static void check_lion_combat() {
 		using E = EntityType;
 		for (auto type : {E::villager, E::melee1, E::archer, E::pow}) {
@@ -765,8 +3182,409 @@ public:
 		        "An idle scout fights back against a lion");
 	}
 
+	static void check_score_modes() {
+		using E = EntityType;
+		using M = ScoreMode;
+		const auto path = (std::filesystem::temp_directory_path() / "deche-score-limit.deche").string();
+		for (unsigned y = 3000; y <= 15000; y += 2000)
+			require(ScoreGoal{M::time, y}.valid(), "All seven time-limit entries are selectable");
+		{
+			Server online(MatchMode::Online), local(MatchMode::Offline);
+			require(!online.set_offline_score_goal({M::score, 1}) &&
+			        !online.set_offline_score_goal({M::time, 3000}) &&
+			        !local.set_offline_score_goal({M::score, 0}) &&
+			        !local.set_offline_score_goal({M::score, ScoreGoal::max_points + 1}) &&
+			        !local.set_offline_score_goal({M::time, 4000}) &&
+			        !local.set_offline_score_goal({M(99), 900}), "Reject online and invalid score policies");
+			local.configure_match("", 1, 0, 1, 2);
+			require(!local.set_offline_score_goal({M::score, 100}), "Campaign keeps its own objectives");
+			local.configure_match("", 1, 0, 1, 0, 3, path);
+			require(!local.set_offline_score_goal({M::score, 100}), "Continue ignores setup preferences");
+		}
+		auto towns = [](World &w, TestServer &test, bool allied) {
+			setup(w, test);
+			if (allied) {
+				w.scn.players.emplace_back("Ally", 0, 1, Resources());
+				w.create_terrain();
+				w.create_players();
+				w.players[3].init.team = w.players[1].init.team;
+				w.add_building(E::town_center, 3, 24, 5);
+			}
+			w.add_building(E::town_center, 1, 7, 7);
+			w.add_building(E::town_center, 2, 38, 38);
+			for (auto &fog : w.player_fog) std::fill(fog.begin(), fog.end(), 0);
+		};
+		{
+			Server host(MatchMode::Offline); TestServer test;
+			World &w = host.w;
+			towns(w, test, true);
+			require(host.set_offline_score_goal({M::score, 5}), "Custom offline point target");
+			for (unsigned i = 0; i < 9; ++i) w.players[1].killed_building();
+			w.tick();
+			require(!w.gameover && host.score_status(1).team_points == 9 && host.score_status(1).members == 2,
+			        "4.5 average cannot be rounded up to five");
+			require(w.save_game(path), "Save just below score threshold");
+			World resume;
+			resume.s = &test;
+			require(resume.load_game(path) && resume.score_goal.mode == M::score && resume.score_goal.target == 5,
+			        "Restore score target and the team's cumulative points");
+			std::filesystem::remove(path);
+			resume.players[3].killed_building();
+			resume.tick();
+			require(resume.gameover && test.winner == 1, "First tick on the exact threshold wins");
+		}
+		{
+			Server host(MatchMode::Offline); TestServer test;
+			World &w = host.w;
+			towns(w, test, false);
+			host.set_offline_score_goal({M::score, 900});
+			w.add_building(E::wonder, 1, 16, 20);
+			w.add_objective(E::artifact, 1, 20, 28);
+			w.add_building(E::wall, 2, 35, 35);
+			w.add_unit(E::transport_boat, 2, 35, 31);
+			w.add_unit(E::warship, 2, 36, 31);
+			w.nuke_ref(find(w, E::town_center, 2).ref);
+			w.wonder_ticks = w.objective_ticks = w.wonder_team = w.objective_team = 1;
+			w.update_objectives();
+			w.tick_players();
+			require(!w.gameover && !w.wonder_ticks && !w.objective_ticks && w.players[1].get_score().score == 160,
+			        "Holdings score but cannot short-circuit the threshold; a warship prevents conquest");
+			w.nuke_ref(find(w, E::warship, 2).ref);
+			w.tick_players();
+			require(w.gameover && test.winner == 1, "Score conquest ignores walls and civilian ships");
+		}
+		{
+			Server host(MatchMode::Offline); TestServer test;
+			World &w = host.w;
+			towns(w, test, false);
+			host.set_offline_score_goal({M::score, 1});
+			w.players[1].killed_building(); w.players[2].killed_building();
+			w.tick();
+			require(w.gameover && !test.winner && host.score_status(1).draw,
+			        "Same-update threshold tie is explicitly a draw, not a slot-order winner");
+		}
+		for (unsigned speed : {3u, 4u, 6u}) {
+			Server host(MatchMode::Offline); TestServer test;
+			World &w = host.w;
+			towns(w, test, false);
+			host.set_offline_score_goal({M::time, 3000});
+			w.set_gamespeed(speed);
+			const auto end = w.score_goal.deadline();
+			require(end == 25u * 60 * DEFAULT_TICKS_PER_SECOND && host.score_status(1).remaining_years == 3000,
+			        "Clock calibration is in game time, independent of speed");
+			w.strategy_ticks = end - 2;
+			w.tick();
+			require(!w.gameover && host.score_status(1).remaining_years == 1, "Last partial year is not an early win");
+			w.tick();
+			require(w.gameover && test.winner == 0 && host.score_status(1).draw && !host.score_status(1).remaining_years,
+			        "Equal scores at exactly zero give a draw");
+		}
+		{
+			Server host(MatchMode::Offline); TestServer test;
+			World &w = host.w;
+			towns(w, test, true);
+			host.set_offline_score_goal({M::time, 9000});
+			const auto end = w.score_goal.deadline();
+			require(end == 75u * 60 * DEFAULT_TICKS_PER_SECOND, "9000 years use the same two-year clock");
+			w.strategy_ticks = end - 1;
+			for (unsigned i = 0; i < 9; ++i) w.players[1].killed_building();
+			for (unsigned i = 0; i < 4; ++i) w.players[2].killed_building();
+			require(w.save_game(path), "Save the last active timed tick");
+			std::ifstream file(path, std::ios::binary);
+			const std::string bytes{std::istreambuf_iterator<char>(file), {}};
+			const auto at = bytes.rfind("DCL1");
+			require(at != std::string::npos && World::valid_offline_save(bytes) &&
+			        !World::valid_offline_save(bytes + bytes.substr(at)) &&
+			        !World::valid_offline_save(bytes.substr(0, bytes.size() - 1)), "Reject duplicate or truncated limits");
+			std::string broken = bytes;
+			broken[at + 4] = char(77);
+			require(!World::valid_offline_save(broken), "Reject unknown saved mode");
+			broken = bytes;
+			std::fill_n(broken.begin() + at + 5, 4, char(0));
+			require(!World::valid_offline_save(broken), "Reject zero saved years");
+			// Run the actual event loop paused for multiple frame intervals.
+			struct Paused final : IServer {
+				mutable int remaining = 4;
+				bool is_running() const noexcept override { return remaining-- > 0; }
+				void close() override {}
+				void broadcast(NetPkg &, bool = true) override {}
+			} paused;
+			World resume;
+			resume.load_path = path;
+			resume.add_event(invalid_ref, WorldEventType::gamespeed_control, NetGamespeedControl(NetGamespeedType::toggle_pause, 0));
+			resume.eventloop(paused, nullptr);
+			std::filesystem::remove(path);
+			require(!resume.running && !resume.gameover && resume.strategy_ticks == end - 1 &&
+			        resume.score_goal.mode == M::time && resume.score_goal.target == 9000,
+			        "Paused Continue does not spend wall time or restart the clock");
+			resume.s = &test;
+			resume.tick();
+			require(resume.gameover && test.winner == 1 && !resume.drawn,
+			        "4.5 beats 4 on the first simulated tick after resuming, without flooring team averages");
+		}
+	}
+	static void check_score_feed() {
+		using E = EntityType;
+		// The original foldout (X03-33049) awards half a point per kill,
+		// positive generalship, and no starting survival bonus.
+		PlayerAchievements a{};
+		a.alive = true;
+		require(a.recompute() == 0, "No free points for not yet being eliminated");
+		a.kills = 6; a.losses = 2; a.razings = 3;
+		a.gold = 200; a.tribute = -120; a.explored_max = 10000; a.explored_tiles = 599;
+		a.temples = 1; a.conversions = 2; a.technologies = 1;
+		require(a.recompute() == 20 && a.military_score == 10 && a.economy_score == 1 &&
+		        a.religion_score == 7 && a.technology_score == 2, "Foldout coefficients and net tribute");
+		a.explored_tiles = 600;
+		a.losses = 9;
+		require(a.recompute() == 17 && a.economy_score == 2 && a.military_score == 6,
+		        "Three percent per exploration point and no negative generalship");
+		a.alive = false;
+		require(a.recompute() == -83, "Elimination costs 100 points");
+
+		struct Capture final : IServer {
+			std::vector<NetPlayerScore> sent;
+			bool is_running() const noexcept override { return true; }
+			void close() override {}
+			void broadcast(NetPkg &pkg, bool = true) override {
+				if (pkg.hdr.type != unsigned(NetPkgType::playermod)) return;
+				auto ctl = pkg.get_player_control();
+				if (ctl.type == NetPlayerControlType::set_score) sent.push_back(std::get<NetPlayerScore>(ctl.data));
+			}
+		} capture;
+		Server server(MatchMode::Offline);
+		World &w = server.w;
+		setup(w, capture);
+		auto &one = w.players[1];
+		auto &two = w.players[2];
+		for (auto &fog : w.player_fog) std::fill(fog.begin(), fog.end(), 0);
+		w.add_building(E::town_center, 1, 7, 7);
+		w.add_building(E::town_center, 2, 36, 36);
+		w.add_unit(E::melee1, 1, 10, 10);
+		w.send_scores();
+		require(capture.sent.size() == 2 && capture.sent[0].military == 25 &&
+		        capture.sent[1].score == 0, "Only the leading army starts with its 25 points");
+		w.push_scores();
+		require(capture.sent.size() == 2, "Unchanged score packets are suppressed");
+		w.add_unit(E::melee1, 2, 28, 28);
+		auto lost = find(w, E::melee1, 2).ref;
+		two.lost_entity(lost); w.nuke_ref(lost);
+		w.push_scores();
+		require(capture.sent.size() == 3 && capture.sent.back().playerid == 2 &&
+		        capture.sent.back().losses == 1 && capture.sent.back().score == 0,
+		        "Changed loss count reaches a peer even when total and age did not change");
+		w.add_building(E::tower, 2, 30, 32);
+		w.refresh_scores();
+		require(!one.get_score().military_score && !two.get_score().military_score,
+		        "Tied armies do not favor the first slot");
+		w.add_building(E::tower, 2, 30, 37);
+		w.add_unit(E::villager, 1, 11, 12);
+		w.add_unit(E::fishing_boat, 1, 13, 13);
+		w.add_unit(E::transport_boat, 1, 15, 13);
+		w.add_unit(E::trade_boat, 1, 17, 13);
+		w.add_objective(E::ruins, 1, 18, 18);
+		w.add_objective(E::artifact, 0, 22, 24);
+		w.add_building(E::wonder, 1, 23, 23);
+		w.spawn_building(E::wonder, 1, 30, 9);
+		one.development.completed.set(Upgrade::wall);
+		one.development.age = 2;
+		one.development.seconds = 1;
+		one.res = Resources(500, 500, 500, 500);
+		WorldView view(w);
+		view.collect(1, Resources(0, 0, 100, 0));
+		for (int i = 0; i < DEFAULT_TICKS_PER_SECOND; ++i) w.tick_strategy();
+		auto live = one.get_score();
+		require(live.villager_count == 4 && live.economy_score == 30 &&
+		        live.gold == uint64_t(one.res.gold - 500) && live.gold >= 100,
+		        "Civilian boats count, starting gold does not, actual mined gold does");
+		require(live.wonders == 1 && live.religion_score == 60 && live.technology_score == 77 &&
+		        live.score == 267 && two.get_score().military_score == 25,
+		        "Unique lead transfers to towers; finished wonder, all ruins, learned tech and first Bronze score");
+		require(!server.tribute(1, 2, 3, 9999) && !server.tribute(1, 2, 5, 80) && server.tribute(1, 2, 3, 80),
+		        "Only a successful transfer earns tribute credit");
+		w.push_scores();
+		require(capture.sent.back().economy == -1 && server.diplomacy_rows()[1].economy == -1 &&
+		        one.get_score().economy_score == 31, "Host and peer show the same signed net tribute");
+		w.add_building(E::granary, 1, 15, 32);
+		one.development.jobs.emplace(find(w, E::granary, 1).ref, TechnologyJob{Upgrade::tower, 2});
+		one.killed_unit(); one.killed_building();
+		w.map_mode = 2; w.campaign_loaded = true; w.campaign_data.diplomacy_complete = true;
+		const auto path = (std::filesystem::temp_directory_path() / "deche-score.deche").string();
+		require(w.save_game(path), "Save accumulated scores with research and diplomacy");
+		std::ifstream raw(path, std::ios::binary);
+		const std::string bytes{std::istreambuf_iterator<char>(raw), {}};
+		const auto d = bytes.rfind("DCD1"), r = bytes.rfind("DCR1"), h = bytes.rfind("DCA1");
+		require(d < r && r < h && h != std::string::npos && World::valid_offline_save(bytes),
+		        "Campaign, research and score extensions coexist");
+		const auto history = bytes.substr(h);
+		const auto old = bytes.substr(0, h);
+		const auto research = bytes.substr(r, h - r);
+		const auto diplomacy = bytes.substr(d, r - d);
+		require(World::valid_offline_save(old) && World::valid_offline_save(bytes.substr(0, d) + history + research + diplomacy) &&
+		        !World::valid_offline_save(bytes + history) && !World::valid_offline_save(bytes + research) &&
+		        !World::valid_offline_save(bytes + diplomacy) && !World::valid_offline_save(bytes + "????") &&
+		        !World::valid_offline_save(bytes.substr(0, bytes.size() - 1)),
+		        "Old and reordered tags work; reject duplicate, unknown and truncated extensions");
+		World copy;
+		copy.s = &capture;
+		require(copy.load_game(path), "Continue offline score history");
+		std::filesystem::remove(path);
+		const auto restored = copy.players[1].get_score();
+		require(restored.same_score_packet(one.get_score()) && restored.gold == live.gold &&
+		        restored.bronze_first && restored.tribute == one.get_score().tribute &&
+		        copy.players[2].get_score().losses == 1, "Rebuild live holdings without losing cumulative history");
+		World online(MatchMode::Online);
+		setup(online, capture);
+		online.players[1].killed_unit();
+		require(online.save_game(path), "Save online match");
+		std::ifstream network(path, std::ios::binary);
+		const std::string wire{std::istreambuf_iterator<char>(network), {}};
+		require(wire.find("DCA1") == std::string::npos, "Do not append offline score history to an online save");
+		std::filesystem::remove(path);
+	}
+	static void check_priest_orders() {
+		using E = EntityType;
+		// Exercise the actual tap packet, owner check and inferred order, not just Entity::hit.
+		auto tap = [](World &w, Entity &priest, Entity &target) {
+			const IdPoolRef sender{7, 1};
+			w.scn.owners[sender] = 1;
+			NetPkg pkg;
+			pkg.entity_task(priest.ref, target.ref);
+			WorldEvent order(sender, WorldEventType::entity_task, std::get<EntityTask>(pkg.get_entity_mod().data));
+			w.entity_task(order);
+			return priest.target_ref == target.ref && priest.is_attacking();
+		};
+		constexpr unsigned sec = DEFAULT_TICKS_PER_SECOND;
+		{
+			World w; TestServer server;
+			setup(w, server);
+			w.players[2].init.team = w.players[1].init.team;
+			w.add_unit(E::priest, 1, 10, 10);
+			w.add_unit(E::priest, 2, 15.25f, 10);
+			auto &priest = find(w, E::priest, 1);
+			auto &patient = find(w, E::priest, 2);
+			patient.stats.hp -= 5;
+			const auto before = patient.stats.hp;
+			require(tap(w, priest, patient), "A priest can heal an allied priest without Monotheism");
+			w.tick_entities();
+			require(patient.stats.hp == before && priest.x > 10, "Healing requires walking up to the ally");
+			for (unsigned i=0; i<12*sec && patient.stats.hp<patient.stats.maxhp; ++i) w.tick_entities();
+			require(patient.stats.hp == patient.stats.maxhp && patient.playerid == 2 && priest.target_ref == invalid_ref,
+			        "Allied healing restores health, never transfers ownership, and stops on full health");
+			priest.upgrades.set(Upgrade::monotheism);
+			require(!tap(w, priest, patient), "A full-health ally cannot be converted even with Monotheism");
+			w.add_unit(E::melee1, 2, 15, 10);
+			auto &ally = find(w, E::melee1, 2);
+			ally.stats.hp -= 6;
+			priest.upgrades.set(Upgrade::medicine);
+			require(tap(w, priest, ally), "A tap on wounded allied infantry orders healing even with Monotheism");
+			for (unsigned i=0; i<2*sec; ++i) w.tick_entities();
+			require(ally.stats.hp == ally.stats.maxhp && ally.playerid == 2,
+			        "Medicine heals allied infantry without taking ownership");
+			w.add_unit(E::warship, 2, 15, 13);
+			w.add_building(E::house, 2, 18, 13);
+			for (auto type : {E::warship, E::house}) {
+				auto &target = find(w, type, 2);
+				--target.stats.hp;
+				require(!tap(w, priest, target), "Allied boats and buildings cannot be healed or converted");
+			}
+		}
+		for (auto type : {E::villager, E::melee1, E::priest, E::house, E::fishing_boat, E::transport_boat, E::warship,
+		                  E::fire_galley, E::trade_boat, E::town_center, E::wonder, E::wall, E::gate}) {
+			World w; TestServer server;
+			setup(w, server);
+			w.add_unit(E::priest, 1, 10, 10);
+			if (is_building(type)) w.add_building(type, 2, 17, 10);
+			else w.add_unit(type, 2, 17, 10);
+			auto &priest = find(w, E::priest, 1);
+			auto &target = find(w, type, 2);
+			target.stance = UnitStance::stand_ground;
+			if (is_building(type) || type == E::priest) {
+				require(!tap(w, priest, target), "Enemy priests and buildings require Monotheism");
+				priest.upgrades.set(Upgrade::monotheism);
+				if (type == E::town_center || type == E::wonder || type == E::wall || type == E::gate) {
+					require(!tap(w, priest, target), "Protected structures are not convertible");
+					continue;
+				}
+			}
+			if (type == E::transport_boat) {
+				w.add_unit(E::villager, 2, 17, 10);
+				require(WorldView(w).board_unit(find(w, E::villager, 2), target), "Enemy transport has a passenger");
+			}
+			require(tap(w, priest, target), "Legal conversion accepted via the same tap as ordinary combat");
+			w.tick_entities();
+			require(target.playerid == 2, "Conversion is not instant");
+			if (is_building(type)) require(priest.x > 10, "A priest must approach the building footprint");
+			for (unsigned i=1; i<4*sec; ++i) w.tick_entities();
+			if (is_boat(type) || is_building(type)) require(target.playerid == 2, "Boats resist, buildings require contact");
+			for (unsigned i=0; i<15*sec && target.playerid==2; ++i) w.tick_entities();
+			require(target.playerid == 1 && priest.target_ref == invalid_ref,
+			        "Conversion transfers ownership and leaves the priest idle");
+			if (type == E::transport_boat) {
+				require(find(w, E::villager, 2).boarded_in == target.ref && target.passengers.size() == 1,
+				        "Capturing a transport does not convert its passenger");
+			} else require(!w.players[2].has_entities(), "Capturing the last unit clears the old owner's roster");
+			w.refresh_scores();
+			require(w.players[1].get_score().religion_score == 27 && !w.players[2].get_score().losses,
+			        "One successful conversion adds two points and its leader bonus, not a combat loss");
+			if (type != E::villager) continue;
+
+			w.add_unit(E::melee1, 2, 18, 10);
+			auto &next = find(w, E::melee1, 2);
+			require(!tap(w, priest, next), "A second conversion needs replenished faith");
+			target.x = 11;
+			--target.stats.hp;
+			require(tap(w, priest, target), "Healing remains possible while faith recovers");
+			for (unsigned i=0; i<2*sec; ++i) w.tick_entities();
+			require(target.stats.hp == target.stats.maxhp && !tap(w, priest, next), "Healing does not reset faith");
+			const auto path = (std::filesystem::temp_directory_path() / "deche-priest.deche").string();
+			require(w.save_game(path), "Save a priest with partial faith");
+			World loaded;
+			loaded.s = &server;
+			require(loaded.load_game(path), "Load a priest with partial faith");
+			std::filesystem::remove(path);
+			auto &reloaded = find(loaded, E::priest, 1);
+			auto &foe = find(loaded, E::melee1, 2);
+			require(!tap(loaded, reloaded, foe), "Continue cannot bypass rejuvenation");
+			for (unsigned i=2*sec; i<50*sec; ++i) loaded.tick_entities();
+			require(reloaded.target_ref == invalid_ref && tap(loaded, reloaded, foe),
+			        "Replenished priest waits for a new conversion order");
+		}
+		for (unsigned rate : {20u, 26u, 30u, 36u}) {
+			World w; TestServer server;
+			setup(w, server);
+			w.add_unit(E::priest, 1, 10, 10);
+			w.add_unit(E::villager, 2, 16, 10);
+			auto &p = find(w, E::priest, 1);
+			auto &v = find(w, E::villager, 2);
+			p.civ_tag = rate % 10 ? "Babylonian" : "Egyptian";
+			if (rate >= 30) p.upgrades.set(Upgrade::fanaticism);
+			w.fog_ticks = p.ref.first & 3;
+			w.tick_entities();
+			require(!p.is_attacking() && tap(w, p, v), "Priests do not initiate unrequested conversions");
+			for (unsigned i=0; i<4*sec && v.playerid==2; ++i) w.tick_entities();
+			require(v.playerid == 1, "Priest converted the requested villager");
+			w.add_unit(E::melee1, 2, 18, 10);
+			auto &foe = find(w, E::melee1, 2);
+			foe.stance = UnitStance::stand_ground;
+			const unsigned recovery_ticks = (1000*sec + rate - 1) / rate;
+			for (unsigned i=1; i<recovery_ticks; ++i) w.tick_entities();
+			require(!tap(w, p, foe), "A priest needs full faith before casting again");
+			w.tick_entities();
+			require(!p.is_attacking() && tap(w, p, foe), "Faith recovers on the expected simulation tick");
+			w.tick_entities();
+			w.players[2].init.team = w.players[1].init.team;
+			for (unsigned i=0; i<4*sec; ++i) w.tick_entities();
+			require(foe.playerid == 2 && !p.is_attacking(), "A stale order cannot convert a new ally");
+		}
+	}
+
 	static void run() {
+		check_repairs();
 		check_lion_combat();
+		check_score_modes();
+		check_score_feed();
+		check_priest_orders();
 		set_english(false);
 		require(std::string(tr("CHƠI MỚI")) == "CHƠI MỚI", "Vietnamese remains the default");
 		set_english(true);
@@ -810,7 +3628,13 @@ public:
 		require(variant.cost(EntityType::barracks).wood == 106, "Roman construction cost");
 		old_lang.civ_names.clear();
 		check_unit_lines();
+		check_age_building_types();
+		check_two_civ_tech_trees();
+		check_parallel_research();
+		check_missing_land_upgrades();
+		check_catapult_trireme();
 		check_starting_ages();
+		check_extra_start_modes();
 		Resources invalid(-5, 200000, 50, -1);
 		invalid.clamp();
 		require(invalid.wood == 0 && invalid.food == 99999 && invalid.gold == 50 && invalid.stone == 0, "Resource clamp");
@@ -1002,7 +3826,7 @@ public:
 		for (unsigned i=0;i<(unsigned)ET::max;++i) {
 			require(entity_info.at(i).type==ET(i),"Entity table ordering");
 			if (is_building(ET(i))) require(entity_bld_info.at(i).type==ET(i),"Building table ordering");
-			if ((ET(i)>=ET::bird1 && ET(i)<=ET::trade_boat) || is_cheat_unit(ET(i))) {
+			if ((ET(i)>=ET::bird1 && ET(i)<=ET::trade_boat) || is_cheat_unit(ET(i)) || is_catapult_ship(ET(i))) {
 				Entity unit(invalid_ref,ET(i),1u,0.f,0.f);
 				require(unit.img_info().type==ET(i),"Animation table ordering");
 			}
@@ -1022,14 +3846,14 @@ public:
 		};
 		int startFood=owner.res.food;
 		researchAt(ET::market,Upgrade::tower);
-		require(!owner.development.seconds,"Tower requires the granary");
+		require(!owner.development.technology_remaining(Upgrade::tower),"Tower requires the granary");
 		researchAt(ET::granary,Upgrade::tower);
 		researchAt(ET::granary,Upgrade::tower);
-		require(owner.res.food==startFood-50 && owner.development.seconds==10,"Charge research once");
+		require(owner.res.food==startFood-50 && owner.development.technology_remaining(Upgrade::tower)==10,"Charge research once");
 		for (int i=0;i<10*DEFAULT_TICKS_PER_SECOND;++i) village.tick_strategy();
 		require(owner.development.permits(ET::tower) && !owner.development.permits(ET::wall),"Separate tower and wall unlocks");
 		researchAt(ET::market,Upgrade::plow);
-		require(!owner.development.seconds,"Plow requires domestication");
+		require(!owner.development.technology_remaining(Upgrade::plow),"Plow requires domestication");
 		village.add_building(ET::tower,1,24,24);
 		village.add_unit(ET::melee1,2,28,24);
 		village.tick_entities();
@@ -1101,6 +3925,7 @@ public:
 		for (int i = 0; i < 25 * DEFAULT_TICKS_PER_SECOND; ++i) hunt.tick_entities();
 		require(hunt.players[1].res.food >= before_hunt + 10, "Hunter delivers meat from carcass");
 
+		check_unit_vision_after_stone_research();
 		check_carcass_contact();
 		World edge; TestServer edgeServer;
 		setup(edge,edgeServer);
@@ -1207,10 +4032,16 @@ public:
 		navy.players[2].init.team=navy.players[1].init.team;
 		navy.add_building(ET::dock,2,22,13);
 		navy.add_unit(ET::trade_boat,1,17,8);
-		auto gold_before=navy.players[1].res.gold;
-		require(find(navy,ET::trade_boat,1).task_attack(find(navy,ET::dock,1)), "Trade order");
-		for (int i=0;i<60*DEFAULT_TICKS_PER_SECOND && navy.players[1].res.gold==gold_before;++i) navy.tick_entities();
-		require(navy.players[1].res.gold>=gold_before+24,"Trade boat earns gold between allied docks");
+		auto &trader = find(navy, ET::trade_boat, 1);
+		auto &ally = find(navy, ET::dock, 2);
+		navy.players[1].res.wood = 20;
+		auto gold_before = navy.players[1].res.gold;
+		WorldEvent trade(invalid_ref, WorldEventType::entity_task, EntityTask(EntityTaskType::infer, trader.ref, ally.ref));
+		navy.entity_task(trade);
+		for (int i = 0; i < 60 * DEFAULT_TICKS_PER_SECOND && navy.players[1].res.gold == gold_before; ++i)
+			navy.tick_entities();
+		require(!navy.players[1].res.wood && navy.players[1].res.gold == gold_before + 24 &&
+		        trader.in_range(find(navy, ET::dock, 1)), "Only a paid round trip from an allied dock earns gold");
 
 		// Camel bonus, priest heal & gradual conversion, and catapult splash.
 		World combat;
@@ -2001,33 +4832,113 @@ public:
 			old_lang.civ_names = old_civs;
 		}
 
-		// 2c. Trade boat shuttling between own/allied docks generates gold
+		// 2c. Real tap/host order path. A dock is either foreign (exchange)
+		// or ours (deposit), never a source of free gold.
 		{
-			World tw;
+			const auto old_civs = old_lang.civ_names;
+			old_lang.civ_names = {"Egyptian", "Palmyran"};
 			TestServer tSrv;
+			Server host(MatchMode::Offline);
+			World &tw = host.w;
 			setup(tw, tSrv);
-			for (int y = 6; y <= 20; ++y)
-				for (int x = 6; x <= 26; ++x)
-					if (y >= 11) tw.t.set({Terrain::tile_id(TileType::water, 0)}, {0}, x, y, 1, 1);
+			for (int y = 11; y <= 20; ++y)
+				for (int x = 6; x <= 30; ++x)
+					tw.t.set({Terrain::tile_id(TileType::water, 0)}, {0}, x, y, 1, 1);
 			tw.t.refresh_shores();
-			tw.add_building(EntityType::town_center, 1, 8, 8);
-			tw.add_building(EntityType::town_center, 2, 36, 36);
-			tw.add_building(EntityType::dock, 1, 10, 10);
-			tw.add_building(EntityType::dock, 1, 22, 10);
-			Entity *d1 = nullptr, *d2 = nullptr;
-			for (auto &kv : tw.entities) {
-				if (kv.second.type == EntityType::dock && kv.second.playerid == 1) {
-					if (!d1) d1 = &kv.second;
-					else d2 = &kv.second;
-				}
-			}
-			require(d1 && d2, "Both trade docks exist");
-			tw.add_unit(EntityType::trade_boat, 1, 11.f, 13.f);
-			Entity &tb = find(tw, EntityType::trade_boat, 1);
-			int gold0 = tw.players[1].res.gold;
-			require(tb.task_attack(*d2), "Trade boat accepts own dock target");
+			tw.add_building(ET::town_center, 1, 6, 6);
+			tw.add_building(ET::town_center, 2, 36, 36);
+			tw.add_building(ET::dock, 1, 10, 10);
+			auto &home = find(tw, ET::dock, 1);
+			tw.add_building(ET::dock, 1, 22, 10);
+			tw.add_unit(ET::trade_boat, 1, 11, 13);
+			auto &ship = find(tw, ET::trade_boat, 1);
+			auto &stock = tw.players[1].res;
+			stock = Resources(19, 20, 7, 20);
+			const IdPoolRef owner(101,1);
+			tw.scn.owners[owner] = 1;
+			auto order = [&](const Entity &target) {
+				NetPkg tap;
+				tap.entity_task(ship.ref, target.ref);
+				WorldEvent ev(owner, WorldEventType::entity_task, std::get<EntityTask>(tap.get_entity_mod().data));
+				tw.entity_task(ev);
+			};
+			auto advance = [&](auto done) {
+				for (int i = 0; i < 30 * DEFAULT_TICKS_PER_SECOND && !done(); ++i) tw.tick();
+				require(done(), "Trade boat completes this leg over water");
+			};
+			order(home);
 			for (unsigned i = 0; i < 600; ++i) tw.tick();
-			require(tw.players[1].res.gold > gold0, "Trade boat delivers gold shuttling between docks");
+			require(stock.gold == 7 && stock.wood == 19 && ship.target_ref == invalid_ref,
+			        "Two owned docks never generate gold, even on repeated simulation ticks");
+			// Old saves used drop alone as proof of a visit, including between owned docks.
+			ship.drop = home.ref; ship.target_ref = home.ref; ship.state = EntityState::attack_follow;
+			tw.tick_entities();
+			require(stock.gold == 7 && ship.target_ref == invalid_ref, "A legacy dock reference is not paid cargo");
+
+			tw.add_building(ET::dock, 2, 28, 10);
+			auto &foreign = find(tw, ET::dock, 2);
+			auto &partner = tw.players[2].res;
+			partner = Resources(5, 4, 3, 2);
+			order(foreign);
+			advance([&]{return ship.in_range(foreign) && ship.state == EntityState::alive;});
+			require(stock.wood == 19 && stock.food == 20 && stock.stone == 20 && stock.gold == 7 &&
+			        !ship.cargo.gold && ship.target_ref == foreign.ref, "Short one wood: wait, never switch or underflow");
+			++stock.wood;
+			advance([&]{return ship.cargo.gold > 0;});
+			require(stock.wood == 0 && stock.gold == 7 && ship.cargo.gold == 24 && ship.drop == foreign.ref &&
+			        tw.entities.at(ship.target_ref).playerid == 1, "Foreign exchange charges once; gold is not yet banked");
+
+			// Resource selection travels through the ordinary command and owner-only HUD.
+			const Peer peer(11,"","",true);
+			host.peers.emplace(peer, ClientInfo(owner,""));
+			auto choose = [&](unsigned good) {
+				NetMatchCmd cmd; cmd.cmd = MatchCmdType::trade_goods;
+				cmd.a = ship.ref.first; cmd.b = ship.ref.second; cmd.c = good;
+				NetPkg pkg; pkg.set_match_cmd(cmd);
+				host.process_match_cmd(peer, pkg.get_match_cmd());
+			};
+			choose(999);
+			require(!host.select_trade_good(2,ship.ref,1) && !host.select_trade_good(1,home.ref,1) &&
+			        ship.trade_good == TradeGood::wood, "Only the owner can select valid goods on a trade vessel");
+			choose(unsigned(TradeGood::food));
+			NetHudState hud;
+			hud.trades[ship.ref] = host.trade_status(ship.ref);
+			NetPkg update; update.set_hud_sync(hud);
+			auto status = update.get_hud_sync().trade_status(ship.ref);
+			require(status.good == TradeGood::food && status.gold == 24, "Changing the next good preserves in-transit gold");
+			const auto slot = (std::filesystem::temp_directory_path() / "deche-paid-trade.deche").string();
+			require(tw.save_game(slot), "Save a trade on its way home");
+			World resumed; resumed.s = &tSrv;
+			require(resumed.load_game(slot), "Load the paid trade");
+			std::filesystem::remove(slot);
+			auto &loaded = find(resumed, ET::trade_boat, 1);
+			for (int i = 0; i < 500 && resumed.players[1].res.gold == 7; ++i) resumed.tick_entities();
+			require(loaded.trade_good == TradeGood::food && resumed.players[1].res.gold == 31 &&
+			        !loaded.cargo.gold && loaded.target_ref == find(resumed, ET::dock, 2).ref,
+			        "Continue deposits exactly once and keeps the selected foreign dock and resource");
+
+			advance([&]{return stock.gold != 7;});
+			require(stock.gold == 31 && stock.food == 20, "Egyptian mining bonus does not multiply a trade");
+			ship.upgrades.set(Upgrade::coinage);
+			advance([&]{return stock.gold != 31;});
+			require(stock.gold == 55 && !stock.food && stock.stone == 20, "Food trade pays once without Coinage bonus");
+			tw.players[1].init.civ = 1;
+			ship.upgrades = {}; ship.upgrades.set(Upgrade::merchant_ship);
+			choose(unsigned(TradeGood::stone));
+			advance([&]{return stock.gold != 55;});
+			require(stock.gold == 119 && !stock.stone && !stock.wood && !stock.food,
+			        "Palmyran Merchant Ship pays 20 stone and earns double, not a worker yield bonus");
+			require(tw.players[1].get_score().gold == 112 && resumed.players[1].get_score().gold == 24,
+			        "Only deposited trade gold counts; Continue cannot count initial stock twice");
+			require(partner.wood == 5 && partner.food == 4 && partner.gold == 3 && partner.stone == 2 &&
+			        foreign.stats.hp == foreign.stats.maxhp, "A foreign dock is neither attacked nor debited");
+			for (auto &kv : tw.entities)
+				if (kv.second.type == ET::dock && kv.second.playerid == 1) kv.second.die();
+			stock.stone = 20;
+			advance([&]{return ship.target_ref == invalid_ref;});
+			require(stock.gold == 119 && stock.stone == 20 && !ship.cargo.gold,
+			        "Do not spend when no reachable home dock exists");
+			old_lang.civ_names = old_civs;
 		}
 
 		// Validate actual spawn tiles, not just the random group's anchor.
@@ -2197,6 +5108,39 @@ public:
 			require(!offline.save_game(tcp_save), "Solo cannot overwrite an existing online save");
 			auto meta = World::peek_save(tcp_save, MatchMode::Online);
 			require(meta.exists && meta.width == 48 && meta.player_count == 2, "Save slot metadata peeks cleanly");
+			// Test only: create three finished research buildings on the
+			// real room host without waiting through an age and construction.
+			IdPoolRef granary, barracks, untouched;
+			{
+				std::lock_guard<std::mutex> lock(srv.w.m);
+				auto &guest = srv.w.players[2];
+				guest.development.age = 2;
+				guest.res.food = 500;
+				auto finished = [&](ET type, int x) {
+					auto ref = srv.w.spawn_building(type, 2, x, 18);
+					auto &lab = srv.w.entities.at(ref);
+					lab.state = EntityState::alive;
+					lab.stats.hp = lab.stats.maxhp;
+					return ref;
+				};
+				granary = finished(ET::granary, 14);
+				barracks = finished(ET::barracks, 20);
+				untouched = finished(ET::granary, 26);
+			}
+			c1.entity_upgrade(untouched, Upgrade::wall); // Not this client's building.
+			c2.entity_upgrade(granary, Upgrade::tower);
+			c2.entity_upgrade(untouched, Upgrade::tower); // Duplicate technology in another lab.
+			c2.entity_upgrade(barracks, Upgrade::axeman);
+			GameView host_hud;
+			for (int i = 0; i < 100; ++i) {
+				gv2.try_read(c2.g);
+				host_hud.try_read(c1.g);
+				if (gv2.hud.dev.jobs.size() == 2) break;
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			}
+			require(gv2.hud.dev.jobs.count(granary) && gv2.hud.dev.jobs.count(barracks) &&
+			        !gv2.hud.dev.jobs.count(untouched) && host_hud.hud.dev.jobs.empty(),
+			        "Remote research commands trigger two owner-only timers; foreign and duplicate commands fail");
 			c2.stop();
 			c1.stop();
 
@@ -2299,6 +5243,16 @@ int main(int argc, char **argv) {
 			}
 			aoe::GameplayTest::check_campaign(out.string());
 			aoe::GameplayTest::check_campaign_rosters(out.string());
+			aoe::GameplayTest::check_pc_skirmish_profiles(out.string());
+			aoe::GameplayTest::check_discoveries_and_syracuse(out.string());
+			aoe::GameplayTest::check_remaining_campaign_goals(out.string());
+			aoe::GameplayTest::check_campaign_heroes(out.string());
+			aoe::GameplayTest::check_named_campaign_objectives(out.string());
+			aoe::GameplayTest::check_authored_conquest(out.string());
+			aoe::GameplayTest::check_campaign_identity_objectives(out.string());
+			aoe::GameplayTest::check_standard_wonders(out.string());
+			aoe::GameplayTest::check_xenophon_contact(out.string());
+			aoe::GameplayTest::check_campaign_kills(out.string());
 			std::cout << "PASS: " << aoe::pc_map_count << " PC maps with 2 and 8 players" << std::endl;
 			aoe::io::DRS graphics((out / "data/graphics.drs").string());
 			auto villager = graphics.open_slp(aoe::io::DrsId::gif_villager_stand);

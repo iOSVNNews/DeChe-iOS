@@ -1,6 +1,10 @@
 #include "../server.hpp"
 #include "pc_maps.hpp"
+#include "campaign_goals.hpp"
+#include "pc_clock.hpp"
 #include "pc_random_maps.hpp"
+#include "campaign_identity.hpp"
+#include "techtree.hpp"
 
 #include <cstring>
 #include <fstream>
@@ -248,7 +252,7 @@ bool World::save_game(const std::string &path) {
 		write_ps(out, p.init);
 		write_res(out, p.res);
 		write_pod(out, p.development.completed);
-		uint32_t proj = (uint32_t)p.development.project;
+		uint32_t proj = research_id(p.development.project);
 		write_pod(out, proj);
 		write_pod(out, p.development.lab);
 		write_pod(out, p.development.age);
@@ -290,7 +294,9 @@ bool World::save_game(const std::string &path) {
 		write_pod(out, stn);
 		write_pod(out, e.anchor_x);
 		write_pod(out, e.anchor_y);
-		write_pod(out, e.work_credit);
+		// Trade boats never gather. Their reserved work word was zero (wood)
+		// in older files. Keep the save layout and cargo/drop remapping intact.
+		write_pod(out, e.type == EntityType::trade_boat ? unsigned(e.trade_good) : e.work_credit);
 		write_pod(out, e.build_ticks);
 		write_pod(out, e.food_left);
 		write_pod(out, e.cooldown);
@@ -332,6 +338,75 @@ bool World::save_game(const std::string &path) {
 		write_pod(out, campaign_loaded);
 		write_pod(out, cheat_steroids);
 		write_pod(out, nofog_mask);
+		if (uses_campaign_stances()) {
+			out.write("DCD1", 4);
+			for (const auto &p : campaign_data.players)
+				out.write(reinterpret_cast<const char *>(p.diplomacy), sizeof p.diplomacy);
+		}
+	}
+	// Jobs started after this update use per-building state. Keep the fixed
+	// v4 player fields (including pending age/gear) readable by this reader.
+	uint32_t jobs = 0;
+	auto usable = [&](unsigned pid, auto const &entry) {
+		const auto *lab = entities.try_get(entry.first);
+		return lab && lab->playerid == pid && lab->is_alive() && !lab->is_constructing() &&
+		       lab->type == lab_for(entry.second.upgrade);
+	};
+	for (unsigned pid = first_player_idx; pid < players.size(); ++pid)
+		for (const auto &entry : players[pid].development.jobs)
+			if (usable(pid, entry)) ++jobs;
+	if (jobs) {
+		out.write("DCR1", 4);
+		write_pod(out, jobs);
+		for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
+			for (const auto &entry : players[pid].development.jobs) {
+				if (!usable(pid, entry)) continue;
+				write_pod(out, uint8_t(pid));
+				write_pod(out, entry.first);
+				write_pod(out, uint16_t(research_id(entry.second.upgrade)));
+				write_pod(out, uint16_t(entry.second.seconds));
+			}
+		}
+	}
+	// Fixed-width history only. Holdings, technology masks, territory and
+	// temporary leader bonuses are recomputed, never accepted from a file.
+	bool history = false;
+	for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
+		const auto &a = players[pid].achievements;
+		history |= a.kills || a.losses || a.razings || a.conversions || a.temples ||
+		           a.gold || a.tribute || a.bronze_first || a.iron_first;
+	}
+	if (match_mode == MatchMode::Offline && history) {
+		out.write("DCA1", 4);
+		write_pod(out, pcount);
+		for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
+			const auto &a = players[pid].achievements;
+			write_pod(out, a.kills); write_pod(out, a.losses); write_pod(out, a.razings);
+			write_pod(out, a.conversions); write_pod(out, a.temples);
+			write_pod(out, a.gold); write_pod(out, a.tribute);
+			write_pod(out, a.bronze_first); write_pod(out, a.iron_first);
+		}
+	}
+	if (match_mode == MatchMode::Offline && map_mode == 2 && campaign_loaded && !campaign_entity_ids.empty()) {
+		out.write("DCI1", 4);
+		write_pod(out, uint16_t(campaign_entity_ids.size()));
+		for (const auto &[uid, ref] : campaign_entity_ids) {
+			write_pod(out, uid);
+			// Entity refs are scoped to the old save's pool. Once the original
+			// has disappeared we retain a tombstone, not its recyclable ref.
+			write_pod(out, entities.try_get(ref) ? ref : invalid_ref);
+		}
+	}
+	if (scored_skirmish()) {
+		// Elapsed simulation ticks are already stored in the v4 header.
+		out.write("DCL1", 4);
+		write_pod(out, uint8_t(score_goal.mode));
+		write_pod(out, uint32_t(score_goal.target));
+	}
+	if (match_mode == MatchMode::Offline && map_mode == 2 && campaign_loaded && campaign_kills.map) {
+		out.write("DCK1", 4);
+		write_pod(out, campaign_kills.map);
+		for (auto count : campaign_kills.counts) write_pod(out, count);
 	}
 	out.close();
 	// On iOS/Linux rename atomically replaces the slot; never delete the
@@ -368,6 +443,19 @@ bool World::valid_offline_save(const std::string &bytes) {
 	return preview.read_save(in, true) && !in.bad() && in.peek() == std::char_traits<char>::eof();
 }
 
+// Optional extension: saved decisions, not a re-read of the packaged map.
+// Saves from older versions intentionally retain their saved team behavior.
+bool World::read_campaign_stances(std::istream &in) {
+	if (match_mode != MatchMode::Offline || map_mode != 2 || !campaign_loaded ||
+	    campaign_data.diplomacy_complete) return false;
+	for (auto &p : campaign_data.players) {
+		if (!in.read(reinterpret_cast<char *>(p.diplomacy), sizeof p.diplomacy)) return false;
+		for (uint8_t value : p.diplomacy) if (!valid_campaign_stance(value)) return false;
+	}
+	campaign_data.diplomacy_complete = true;
+	return true;
+}
+
 bool World::read_save(std::istream &in, bool importing) {
 	SaveHeader h;
 	if (!in || !read_header(in, match_mode, h, importing)) return false;
@@ -381,6 +469,11 @@ bool World::read_save(std::istream &in, bool importing) {
 	ai_level = h.ai;
 	logic_gamespeed = h.speed;
 	strategy_ticks = h.ticks;
+	score_goal = {};
+	drawn = false;
+	standard_wonders = false;
+	wonder_sites.clear();
+	wonder_years = 0;
 	gameover = h.gameover;
 	wonder_team = h.wonder_team;
 	wonder_ticks = h.wonder_ticks;
@@ -388,6 +481,8 @@ bool World::read_save(std::istream &in, bool importing) {
 	objective_ticks = h.objective_ticks;
 	campaign_briefing = std::move(h.briefing);
 	campaign_loaded = h.campaign;
+	campaign_data = {};
+	campaign_sight.clear();
 	campaign_has_enemies = h.enemies;
 	cheat_steroids = h.steroids;
 	nofog_mask = h.nofog;
@@ -405,8 +500,14 @@ bool World::read_save(std::istream &in, bool importing) {
 	if (tw < Terrain::min_size || tw > Terrain::max_size || th < Terrain::min_size || th > Terrain::max_size ||
 	    tile_n != size_t(tw) * th)
 		return false;
-	if (importing && (ttype >= uint8_t(TerrainType::max) || tplayers != scn.players.size())) return false;
-	t.resize(tw, th, tseed, tplayers, twrap, (TerrainType)ttype);
+	// Authored solo scenarios size terrain before trimming the lobby slots
+	// to the PC roster (which may have more or fewer slots than the lobby).
+	// Only this known mismatch is accepted and the roster remains authoritative.
+	const bool campaign_count = match_mode == MatchMode::Offline && map_mode == 2 && h.campaign &&
+	                            tplayers > first_player_idx && tplayers <= MAX_PLAYERS;
+	if (importing && (ttype >= uint8_t(TerrainType::max) ||
+	                  (tplayers != scn.players.size() && !campaign_count))) return false;
+	t.resize(tw, th, tseed, campaign_count ? unsigned(scn.players.size()) : tplayers, twrap, (TerrainType)ttype);
 	t.tiles.resize(tile_n);
 	t.hmap.resize(tile_n);
 	t.obstructed.assign(tile_n, false);
@@ -445,7 +546,11 @@ bool World::read_save(std::istream &in, bool importing) {
 		if (importing && (p.development.age < 1 || p.development.age > 4 ||
 		    proj > unsigned(Upgrade::count) || pt > uint8_t(PlayerType::cpu) ||
 		    (fog_n && fog_n != tile_n))) return false;
-		p.development.project = (Upgrade)proj;
+		p.development.project = research_from_id(proj);
+		// Through v1.0.104 tech 25 had no separate tech 9. Preserve paid
+		// completed and in-progress research without charging the unlock again.
+		if (p.development.learned(Upgrade::juggernaught) || p.development.project == Upgrade::juggernaught)
+			p.development.completed.set(Upgrade::catapult_trireme);
 		p.type = (PlayerType)pt;
 		player_fog[i].resize(fog_n);
 		if (fog_n && !in.read(reinterpret_cast<char *>(player_fog[i].data()), fog_n)) return false;
@@ -468,6 +573,12 @@ bool World::read_save(std::istream &in, bool importing) {
 		if (!read_pod(in, old_ref) || !read_entity_type(in, h.legacy, et) ||
 		    !read_pod(in, pid) || pid >= pcount || !read_pod(in, x) || !read_pod(in, y) || !read_pod(in, angle))
 			return false;
+		if (is_campaign_hero(et) && (match_mode != MatchMode::Offline || map_mode != 2)) return false;
+		if (et == EntityType::discovery_site &&
+		    (match_mode != MatchMode::Offline || map_mode != 2 || map_index != 2 || pid != Player::gaia)) return false;
+		if ((et == EntityType::campaign_legion || et == EntityType::syracuse_forum_flag) &&
+		    (match_mode != MatchMode::Offline || map_mode != 2 || map_index != 14 ||
+		     (et == EntityType::syracuse_forum_flag && pid != Player::gaia))) return false;
 		if (importing && (old_ref == invalid_ref || ref_map.count(old_ref) || !std::isfinite(x) ||
 		    !std::isfinite(y) || !std::isfinite(angle) || x < 0 || y < 0 || x >= tw || y >= th)) return false;
 		auto ins = entities.emplace(et, pid, x, y, angle, EntityState::alive);
@@ -484,6 +595,16 @@ bool World::read_save(std::istream &in, bool importing) {
 			return false;
 		if (importing && (st > uint8_t(EntityState::garrisoned) || stn > uint8_t(UnitStance::stand_ground) ||
 		    !std::isfinite(e.target_x) || !std::isfinite(e.target_y) || !std::isfinite(e.subimage))) return false;
+		if (et == EntityType::trade_boat) {
+			if (e.work_credit > unsigned(TradeGood::stone) || e.cargo.gold < 0 || e.cargo.gold > 64) return false;
+			e.trade_good = TradeGood(e.work_credit);
+			e.work_credit = 0;
+		}
+		if (et == EntityType::discovery_site &&
+		    (!std::isfinite(e.subimage) || e.subimage < 0.f || e.subimage >= float(1u << pcount) ||
+		     e.subimage != std::floor(e.subimage) || (unsigned(e.subimage) & 1u) ||
+		     st != uint8_t(EntityState::alive))) return false;
+		if (et == EntityType::syracuse_forum_flag && st != uint8_t(EntityState::alive)) return false;
 		e.state = (EntityState)st;
 		e.stance = (UnitStance)stn;
 		e.passengers.resize(pass_n);
@@ -498,6 +619,13 @@ bool World::read_save(std::istream &in, bool importing) {
 			if (!read_pod(in, e.bonus_range) || !read_pod(in, e.bonus_speed)) return false;
 		}
 		if (importing && !std::isfinite(e.bonus_speed)) return false;
+		// Only legacy ships already given the old +23 attack were effectively
+		// Juggernauts. New ordinary Triremes have tech 9 and stay unchanged.
+		if (et == EntityType::warship && e.has(Upgrade::juggernaught) &&
+		    !e.has(Upgrade::catapult_trireme) && e.stats.attack >= pc::juggernaught.attack) {
+			e.type = e.stats.type = EntityType::juggernaught;
+			e.upgrades.set(Upgrade::catapult_trireme);
+		}
 		if (e.type == EntityType::gate && e.is_alive() && !e.is_constructing())
 			set_gate(int(std::round(e.x)), int(std::round(e.y)), e.playerid);
 		players.at(e.playerid).new_entity(e);
@@ -519,7 +647,16 @@ bool World::read_save(std::istream &in, bool importing) {
 		if ((e.state == EntityState::attack || e.state == EntityState::attack_follow) && e.target_ref == invalid_ref)
 			e.state = EntityState::alive;
 	}
-	for (auto &p : players) p.development.lab = remap(p.development.lab);
+	for (auto &p : players) {
+		auto &dev = p.development;
+		if (dev.lab == invalid_ref) continue; // Legacy age/gear has no lab.
+		dev.lab = remap(dev.lab);
+		if (dev.lab == invalid_ref) {
+			dev.seconds = 0;
+			dev.equipping = false;
+			dev.project = Upgrade::count;
+		}
+	}
 
 	uint32_t qcount = 0;
 	if (!read_pod(in, qcount) || qcount > 10000u) return false;
@@ -545,11 +682,154 @@ bool World::read_save(std::istream &in, bool importing) {
 		if (!in.read(tag, 4) || std::memcmp(tag, "DCS1", 4) != 0 || !read_pod(in, campaign_loaded) ||
 		    !read_pod(in, cheat_steroids) || !read_pod(in, nofog_mask)) return false;
 	}
+	if (importing && tplayers != scn.players.size() && !campaign_loaded) return false;
+	// DCS1 remains the fixed offline prefix. Extensions are bounded and unique.
+	campaign_entity_ids.clear();
+	campaign_kills = {};
+	bool saw_research = false, saw_identity = false, saw_history = false;
+	while (!h.legacy && in.peek() != std::char_traits<char>::eof()) {
+		char tag[4]{};
+		if (!in.read(tag, 4)) return false;
+		if (std::memcmp(tag, "DCD1", 4) == 0) {
+			if (!read_campaign_stances(in)) return false;
+			continue;
+		}
+		if (!std::memcmp(tag, "DCL1", 4)) {
+			uint8_t mode = 0;
+			uint32_t target = 0;
+			if (match_mode != MatchMode::Offline || map_mode > 1 || campaign_loaded ||
+			    score_goal.mode != ScoreMode::standard || !read_pod(in, mode) || !read_pod(in, target))
+				return false;
+			score_goal = {ScoreMode(mode), target};
+			if (!score_goal.valid() || score_goal.mode == ScoreMode::standard ||
+			    (score_goal.mode == ScoreMode::time && (strategy_ticks > score_goal.deadline() ||
+			     (strategy_ticks == score_goal.deadline() && !gameover)))) return false;
+			wonder_team = wonder_ticks = objective_team = objective_ticks = 0;
+			continue;
+		}
+		if (!std::memcmp(tag, "DCA1", 4)) {
+			if (match_mode != MatchMode::Offline || saw_history) return false;
+			saw_history = true;
+			uint32_t count = 0;
+			if (!read_pod(in, count) || count != pcount) return false;
+			int64_t tribute_sum = 0;
+			bool bronze = false, iron = false;
+			for (unsigned pid = first_player_idx; pid < pcount; ++pid) {
+				auto &a = players[pid].achievements;
+				if (!read_pod(in, a.kills) || !read_pod(in, a.losses) || !read_pod(in, a.razings) ||
+				    !read_pod(in, a.conversions) || !read_pod(in, a.temples) ||
+				    !read_pod(in, a.gold) || !read_pod(in, a.tribute) ||
+				    !read_pod(in, a.bronze_first) || !read_pod(in, a.iron_first)) return false;
+				// Keep all sums within the signed/unsigned score packet widths.
+				if (a.kills > 100000000 || a.losses > 100000000 || a.razings > 100000000 ||
+				    a.conversions > 100000000 || a.temples > 100000000 || a.gold > 10000000000ULL ||
+				    a.tribute < -10000000000LL || a.tribute > 10000000000LL ||
+				    (a.bronze_first && (bronze || players[pid].development.age < 3)) ||
+				    (a.iron_first && (iron || players[pid].development.age < 4))) return false;
+				bronze |= a.bronze_first;
+				iron |= a.iron_first;
+				tribute_sum += a.tribute;
+			}
+			if (tribute_sum) return false;
+			continue;
+		}
+		if (std::memcmp(tag, "DCK1", 4) == 0) {
+			if (campaign_kills.map || match_mode != MatchMode::Offline || map_mode != 2 ||
+			    !campaign_loaded || !read_pod(in, campaign_kills.map)) return false;
+			for (auto &count : campaign_kills.counts) if (!read_pod(in, count)) return false;
+			if (!campaign_kills.valid(map_index, players.size())) return false;
+			continue;
+		}
+		if (std::memcmp(tag, "DCI1", 4) == 0) {
+			uint16_t count = 0;
+			if (saw_identity || match_mode != MatchMode::Offline || map_mode != 2 || !campaign_loaded ||
+			    !read_pod(in, count) || !count || count != campaign::identity_count(map_index)) return false;
+			saw_identity = true;
+			std::set<IdPoolRef> bound_refs;
+			for (unsigned i = 0; i < count; ++i) {
+				uint32_t uid = 0;
+				IdPoolRef old_ref{};
+				if (!read_pod(in, uid) || !read_pod(in, old_ref)) return false;
+				const auto *expected = campaign::identity_target(map_index, uid);
+				if (!expected) return false;
+				auto ref = old_ref == invalid_ref ? invalid_ref : remap(old_ref);
+				if (old_ref != invalid_ref) {
+					const auto *e = entities.try_get(ref);
+					if (!e || e->type != expected->type || !bound_refs.emplace(ref).second) return false;
+				}
+				if (!campaign_entity_ids.emplace(uid, ref).second) return false;
+			}
+			continue;
+		}
+		if (std::memcmp(tag, "DCR1", 4) != 0 || saw_research) return false;
+		saw_research = true;
+		uint32_t count = 0;
+		if (!read_pod(in, count) ||
+		    count == 0 || count > pcount * unsigned(Upgrade::count)) return false;
+		for (uint32_t i = 0; i < count; ++i) {
+			uint8_t pid = 0;
+			IdPoolRef old_lab{};
+			uint16_t uid = 0, seconds = 0;
+			if (!read_pod(in, pid) || pid < first_player_idx || pid >= pcount ||
+			    !read_pod(in, old_lab) || !read_pod(in, uid) || !read_pod(in, seconds)) return false;
+			auto upgrade = research_from_id(uid);
+			if (!is_upgrade(upgrade) || !seconds || seconds > pc::techs[uid].seconds) return false;
+			auto ref = remap(old_lab);
+			auto *lab = entities.try_get(ref);
+			auto &dev = players[pid].development;
+			if (!lab || lab->playerid != pid || !lab->is_alive() || lab->is_constructing() ||
+			    lab->type != lab_for(upgrade) || dev.busy(ref, lab->type) || !dev.can_learn(upgrade) ||
+			    !civ_allows_upgrade(players[pid].init.civilization(), upgrade)) return false;
+			dev.jobs.emplace(ref, TechnologyJob{upgrade, seconds});
+		}
+	}
+	if (campaign_kills.map && campaign::identity_count(map_index) && !saw_identity) return false;
+	// The same combat transition records the DCA1 total and the typed
+	// subset. Validate after dispatch so either tag order remains legal.
+	const auto &c = campaign_kills.counts;
+	switch (campaign_kills.map) {
+	case 37:
+		if (players[5].achievements.kills < c[0]) return false;
+		break;
+	case 38: case 46:
+		if (players[1].achievements.razings < unsigned(c[0]) + c[1]) return false;
+		break;
+	case 47:
+		if (players[1].achievements.kills < c[0] ||
+		    players[2].achievements.kills < unsigned(c[1]) + c[2] + c[3]) return false;
+		break;
+	case 56:
+		if (players[1].achievements.kills < unsigned(c[0]) + c[1]) return false;
+		break;
+	}
+	if (campaign_kills.map == 47 && campaign_kills.counts[0]) {
+		const auto *leader = entities.try_get(campaign_entity_ids.at(2722));
+		if (leader && leader->is_alive()) return false;
+	}
+	if (campaign_kills.map == 38) standard_wonders = true;
+	// DCS1 and any optional campaign records have now been validated.
+	// Older saves keep the single serialized team timer and old units.
+	if (match_mode == MatchMode::Offline && map_mode == 2 && campaign_loaded &&
+	    campaign::standard_mission(map_index)) {
+		const auto *rule = campaign::rule(map_index);
+		standard_wonders = !h.legacy && rule && rule->applies_to(campaign_briefing);
+	}
+	if (standard_wonders) {
+		for (const auto &entry : entities) {
+			const auto &site = entry.second;
+			if (site.type != EntityType::wonder || !site.is_alive()) continue;
+			if (site.work_credit > pc::wonder_duration || (site.is_constructing() && site.work_credit)) return false;
+			wonder_sites.insert(site.ref);
+		}
+		if (!gameover) tick_standard_wonders(false); // Refresh HUD without aging the Wonders.
+	}
 	land_regions.clear();
 	dirty_entities.clear();
 	spawned_entities.clear();
 	died_entities.clear();
 	killed_entities.clear();
+	player_achievements.clear();
+	refresh_scores();
 	return true;
 }
 

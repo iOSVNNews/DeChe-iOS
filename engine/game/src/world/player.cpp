@@ -6,29 +6,27 @@
 namespace aoe {
 
 int64_t PlayerAchievements::recompute() noexcept {
-	// https://ageofempires.fandom.com/wiki/Score
-	score = 0;
-
-	military_score = (uint32_t)(std::max<int64_t>(0, ((int64_t)kills - losses) / 2 + razings));
-
-	// NOTE economy score might be negative when tribute is negative
-	economy_score = gold / 100 + tribute / 60 + villager_count;
-
-	religion_score = conversions * 2 + temples * 3 + ruins * 10 + artifacts * 10;
-
-	technology_score = technologies * 2;
-
-	// summarize each category
-	score += military_score;
-	score += economy_score;
-	score += religion_score;
-	score += technology_score;
-	score += 100 * wonders;
-
-	if (alive)
-		score += 100;
-
+	// Microsoft PC Technology Tree Foldout X03-33049 (1997), "Score System".
+	// The scoreboard packet holds whole points. Keep the source counters
+	// intact: e.g. a second kill completes the first half-point pair.
+	const uint32_t generalship = kills > losses ? kills - losses : 0;
+	military_score = kills / 2 + razings + generalship + 25 * largest_army;
+	const auto exploration = explored_max ? uint64_t(explored_tiles) * 100 / (3 * explored_max) : 0;
+	economy_score = int32_t(int64_t(gold / 100) + tribute / 60 + int64_t(villager_count) +
+	                        int64_t(exploration) + 25 * (largest_population + most_explored));
+	religion_score = conversions * 2 + temples * 3 + (ruins + artifacts) * 10 +
+	                 25 * most_conversions + 50 * all_objectives;
+	technology_score = technologies * 2 + 50 * most_technologies + 25 * (bronze_first + iron_first);
+	score = int64_t(military_score) + economy_score + religion_score + technology_score +
+	        100 * int64_t(wonders) - (alive ? 0 : 100);
 	return score;
+}
+
+bool PlayerAchievements::same_score_packet(const PlayerAchievements &o) const noexcept {
+	return score == o.score && team == o.team && alive == o.alive && age == o.age &&
+	       kills == o.kills && losses == o.losses && razings == o.razings &&
+	       economy_score == o.economy_score && military_score == o.military_score &&
+	       religion_score == o.religion_score && technology_score == o.technology_score;
 }
 
 Player::Player(const PlayerSetting &ps, size_t explored_max)
@@ -50,6 +48,7 @@ PlayerView Player::view() const noexcept {
 
 PlayerAchievements Player::get_score() noexcept {
 	achievements.alive = alive;
+	achievements.team = init.team;
 	achievements.age = static_cast<unsigned char>(development.age);
 	achievements.recompute();
 	return achievements;

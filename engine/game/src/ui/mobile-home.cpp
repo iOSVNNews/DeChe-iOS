@@ -141,7 +141,7 @@ struct SettingsPanel {
 			longest = std::max(longest, font->CalcTextSizeA(16*u, 1e6f, 0, labels[i]).x);
 		int cols = n;
 		if (available / n < longest + 10*u && n != 7)
-			cols = n == 6 ? 3 : n == 4 ? 2 : 1;
+			cols = n == 6 || n == 5 ? 3 : n == 4 ? 2 : 1;
 		for (int i = 0; i < n; ++i) {
 			if (i % cols) ImGui::SameLine(0, 0);
 			else {
@@ -1095,9 +1095,48 @@ void Engine::show_mobile_home() {
 				if (cfg.map_mode == 2) {
 					panel.paragraph(tr("Chiến dịch quy định đời khởi đầu và tài nguyên."), amber);
 				} else {
-					const char *ages[] = {tr("I · Đá"), tr("II · Công cụ"), tr("III · Đồng"), tr("IV · Sắt")};
-					player_age = 1 + panel.choices("player-age", tr("Đời của bạn"), ages, 4, player_age-1);
-					ai_age = 1 + panel.choices("ai-age", tr("Đời của AI"), ages, 4, ai_age-1);
+					const char *ages[] = {tr("Du mục"), tr("I · Đá"), tr("II · Công cụ"), tr("III · Đồng"), tr("IV · Sắt"), tr("Hậu Sắt")};
+					player_age = panel.choices("player-age", tr("Đời của bạn"), ages, 6, player_age);
+					if (player_age != 0) {
+						ai_age = 1 + panel.choices("ai-age", tr("Đời của AI"), ages+1, 5, ai_age-1);
+						if (player_age == 5 || ai_age == 5)
+							panel.paragraph(tr("Hậu Sắt: hoàn tất các công nghệ của văn minh đó."), amber);
+					} else {
+						panel.paragraph(tr("Du mục: mọi phe bắt đầu ở đời Đá, chưa có nhà chính."), amber);
+					}
+				}
+				if (cfg.map_mode != 2) {
+					ImGui::Separator();
+					const char *rules[] = {tr("Tiêu chuẩn"), tr("Tính điểm"), tr("Giới hạn thời gian")};
+					const int rule = panel.choices("victory", tr("Điều kiện thắng"), rules, 3, cfg.victory_mode);
+					if (rule != cfg.victory_mode) { cfg.victory_mode = rule; save(); }
+					if (rule == int(ScoreMode::score)) {
+						panel.row(tr("Mốc điểm"));
+						const float width = ImGui::GetContentRegionAvail().x;
+						const float step = width * .16f;
+						int points = cfg.score_target;
+						if (panel.button("##minus100", "-100", step, 44*u)) points -= 100;
+						ImGui::SameLine(0, 0);
+						if (panel.button("##minus1", "-1", step, 44*u)) --points;
+						ImGui::SameLine(0, 0);
+						ImGui::SetNextItemWidth(width - 4*step);
+						ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8*u, std::max(0.f, (44*u-ImGui::GetFontSize())/2)));
+						ImGui::InputInt("##score-target", &points, 0, 0, ImGuiInputTextFlags_CharsDecimal);
+						ImGui::PopStyleVar();
+						ImGui::SameLine(0, 0);
+						if (panel.button("##plus1", "+1", step, 44*u)) ++points;
+						ImGui::SameLine(0, 0);
+						if (panel.button("##plus100", "+100", step, 44*u)) points += 100;
+						points = std::clamp(points, 1, int(ScoreGoal::max_points));
+						if (points != cfg.score_target) { cfg.score_target = points; save(); }
+						panel.paragraph(tr("Đạt điểm trung bình đội đã chọn hoặc chinh phục. Cùng đạt mốc và bằng điểm: hòa."), amber);
+					} else if (rule == int(ScoreMode::time)) {
+						const char *years[] = {"3000", "5000", "7000", "9000", "11000", "13000", "15000"};
+						const int index = panel.choices("years", tr("Thời hạn (năm)"), years, 7, (cfg.time_years-3000)/2000);
+						const int duration = 3000 + 2000*index;
+						if (duration != cfg.time_years) { cfg.time_years = duration; save(); }
+						panel.paragraph(tr("Hết giờ, đội có điểm trung bình cao nhất thắng. Bằng điểm: hòa."), amber);
+					}
 				}
 				const int pace = panel.choices("speed", tr("Tốc độ"), speeds, 3, cfg.pace);
 				int rmode = cfg.death_match ? 2 : (cfg.rich_start ? 1 : 0);

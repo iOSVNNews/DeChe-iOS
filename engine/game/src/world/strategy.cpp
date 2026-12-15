@@ -5,30 +5,43 @@
 #include "pc_random_maps.hpp"
 #include "techtree.hpp"
 #include "campaign_goals.hpp"
+#include "pc_clock.hpp"
 
+#include <bitset>
 #include <cmath>
 #include <limits>
 #include <string_view>
 
 namespace aoe {
 
-Entity *World::nearest_enemy(const Entity &unit, float radius) {
+Entity *World::nearest_enemy(const Entity &unit, float radius, std::vector<Entity *> *targets) {
 	Entity *nearest = nullptr;
 	float best = radius < 0 ? std::numeric_limits<float>::max() : radius * radius;
-	unsigned team = players.at(unit.playerid).init.team;
-	for (auto &kv : entities) {
-		Entity &other = kv.second;
+	const WorldView view(*this);
+	auto consider = [&](Entity &other) {
 		if (!other.is_alive() || other.is_garrisoned() || other.playerid == Player::gaia || other.playerid == unit.playerid ||
-		    other.type == EntityType::bird1 || is_resource(other.type) || is_objective(other.type)) continue;
-		if (team && team == players.at(other.playerid).init.team) continue;
+		    other.type == EntityType::bird1 || is_resource(other.type) || is_objective(other.type)) return;
+		if (view.is_allied(unit.playerid, other.playerid) || !view.campaign_auto_target(unit, other)) return;
 		float dx = other.x - unit.x, dy = other.y - unit.y;
 		float distance = dx * dx + dy * dy;
-		if (distance >= best) continue;
+		if (distance >= best) return;
 		unsigned rng = unit.attack_range(&other);
 		if (!unit.is_building() && !is_boat(unit.type) && distance > float(rng * rng) &&
-		    !WorldView(*this).reachable(unit.x,unit.y,other)) continue;
+		    !WorldView(*this).reachable(unit.x,unit.y,other)) return;
 		best=distance;
 		nearest=&other;
+	};
+	// An offline scenario can have nearly 9,000 trees. Collect the non-Gaia
+	// entries once per combat pass, in the same order as the full scan so
+	// equal-distance targets tie exactly as before. Recheck live state on use.
+	if (targets && match_mode == MatchMode::Offline && map_mode == 2 && campaign_loaded) {
+		if (targets->empty()) {
+			for (auto &kv : entities)
+				if (kv.second.playerid != Player::gaia) targets->push_back(&kv.second);
+		}
+		for (auto *other : *targets) consider(*other);
+	} else {
+		for (auto &kv : entities) consider(kv.second);
 	}
 	return nearest;
 }
@@ -40,6 +53,11 @@ bool World::ai_build(Entity &worker, EntityType type, int x, int y) {
 			for (int dx = -radius; dx <= radius; ++dx) {
 				if (std::abs(dx) != radius && std::abs(dy) != radius) continue;
 				if (!can_place(type, x + dx, y + dy)) continue;
+				if ((type == EntityType::town_center && nomad_start()) ||
+				    (type == EntityType::wonder && campaign_kills.needs_wonder(worker.playerid))) {
+					Entity footprint(invalid_ref, type, worker.playerid, float(x + dx), float(y + dy));
+					if (!WorldView(*this).reachable(worker.x, worker.y, footprint)) continue;
+				}
 				task_build(worker, invalid_ref, type, x + dx, y + dy);
 				return true;
 			}
@@ -55,45 +73,128 @@ Development World::development(unsigned pid) {
 
 unsigned World::age_buildings(unsigned pid, unsigned current_age) const {
 	using E = EntityType;
-	unsigned count = 0;
+	// Original AoE manual, Advances in ages: distinct completed building
+	// types are counted. Dock is a Stone Age building only.
+	std::bitset<unsigned(E::max)> types;
 	auto qualifies = [&](E t) {
 		if (current_age == 1) return t == E::barracks || t == E::granary || t == E::storage_pit || t == E::dock;
-		if (current_age == 2) return t == E::market || t == E::range || t == E::stable || t == E::dock;
+		if (current_age == 2) return t == E::market || t == E::range || t == E::stable;
 		if (current_age == 3) return t == E::temple || t == E::academy || t == E::siege || t == E::government;
 		return false;
 	};
 	for (const auto &kv : entities) {
 		const Entity &e = kv.second;
-		if (e.playerid == pid && e.is_alive() && !e.is_constructing() && qualifies(e.type)) ++count;
+		if (e.playerid == pid && e.is_alive() && !e.is_constructing() && qualifies(e.type))
+			types.set(unsigned(e.type));
 	}
-	return count;
+	return types.count();
 }
 
 bool World::can_advance(unsigned pid) const {
 	if (pid >= players.size()) return false;
 	const Development &dev = players[pid].development;
-	if (!dev.available(false)) return false;
-	return age_buildings(pid, dev.age) >= 2;
+	if (!dev.available(false) || age_buildings(pid, dev.age) < 2) return false;
+	for (const auto &kv : entities) {
+		const auto &e = kv.second;
+		if (e.type == EntityType::town_center && e.playerid == pid &&
+		    e.is_alive() && !e.is_constructing())
+			return true;
+	}
+	return false;
 }
 
-bool World::research(unsigned pid, bool gear) {
+bool World::research(unsigned pid, bool gear, IdPoolRef ref) {
 	Player &player = players.at(pid);
 	Development &dev = player.development;
+	prune_research(pid);
+	if (ref != invalid_ref && dev.busy(ref, gear ? EntityType::storage_pit : EntityType::town_center)) return false;
 	Resources cost = dev.cost(gear);
 	if (!dev.available(gear) || (!gear && !can_advance(pid)) || !player.res.can_afford(cost)) return false;
 	player.res -= cost;
 	resources_out.emplace(pid);
 	dev.equipping = gear;
+	dev.lab = ref;
 	dev.seconds = gear ? 15 : pc::ages[dev.age-1].seconds;
 	return true;
 }
 
+void World::prune_research(unsigned pid) {
+	Development &dev = players.at(pid).development;
+	auto valid = [&](IdPoolRef ref, EntityType type) {
+		const auto *e = entities.try_get(ref);
+		return e && e->playerid == pid && e->is_alive() && !e->is_constructing() && e->type == type;
+	};
+	for (auto it = dev.jobs.begin(); it != dev.jobs.end(); ) {
+		if (!valid(it->first, lab_for(it->second.upgrade))) it = dev.jobs.erase(it);
+		else ++it;
+	}
+	auto type = is_upgrade(dev.project) ? lab_for(dev.project) :
+	            (dev.equipping ? EntityType::storage_pit : EntityType::town_center);
+	if (dev.seconds && (dev.lab != invalid_ref || is_upgrade(dev.project)) && !valid(dev.lab, type)) {
+		dev.seconds = 0;
+		dev.project = Upgrade::count;
+		dev.lab = invalid_ref;
+		dev.equipping = false;
+	}
+}
+
+bool World::start_technology(const Entity &lab, Upgrade u) {
+	if (!is_upgrade(u) || !lab.is_alive() || lab.is_constructing() || lab.type != lab_for(u)) return false;
+	const auto pid = lab.playerid;
+	auto &owner = players.at(pid);
+	auto &dev = owner.development;
+	prune_research(pid);
+	if (dev.busy(lab.ref, lab.type) || !civ_allows_upgrade(owner.init.civilization(), u) || !dev.can_learn(u)) return false;
+	const auto price = dev.price(u);
+	if (!owner.res.can_afford(price)) return false;
+	dev.jobs.emplace(lab.ref, TechnologyJob{u, pc::techs[unsigned(u)].seconds});
+	owner.res -= price;
+	resources_out.emplace(pid);
+	return true;
+}
+
 void World::equip_unit(Entity &unit, unsigned levels) {
-	if (!is_soldier(unit.type) || unit.type==EntityType::priest || is_boat(unit.type)) return;
+	if (!is_soldier(unit.type) || unit.type==EntityType::priest || is_boat(unit.type) || is_campaign_hero(unit.type)) return;
 	unit.stats.attack += levels;
 	unit.stats.attack_bld += levels;
 	unit.stats.maxhp += 5 * levels;
 	unit.stats.hp += 5 * levels;
+}
+
+// On these Standard missions each completed Wonder has its own clock. The
+// otherwise-unused V4 work_credit on *that building* stores simulation ticks
+// remaining. Replacements start from zero credit; repairs do not restart it.
+void World::tick_standard_wonders(bool advance) {
+	unsigned first = pc::wonder_duration + 1, lead = 0;
+	bool tie = false;
+	for (auto it = wonder_sites.begin(); it != wonder_sites.end();) {
+		Entity *site = entities.try_get(*it);
+		if (!site || site->type != EntityType::wonder || !site->is_alive()) {
+			it = wonder_sites.erase(it);
+			continue;
+		}
+		++it;
+		if (site->is_constructing() || !site->playerid || site->playerid >= players.size()) continue;
+		const auto &owner = players[site->playerid];
+		if (!owner.alive) continue;
+		const unsigned team = owner.init.team ? owner.init.team : site->playerid;
+		auto &left = site->work_credit;
+		// Foundation became complete in this tick's preceding entity phase:
+		// do not also charge its first elapsed tick on that same update.
+		if (!left) left = pc::wonder_duration;
+		else if (advance) --left;
+		if (left < first) { first = left; lead = team; tie = false; }
+		else if (left == first && lead != team) tie = true;
+	}
+	wonder_team = tie ? 0 : lead;
+	wonder_ticks = lead ? (first + DEFAULT_TICKS_PER_SECOND - 1) / DEFAULT_TICKS_PER_SECOND : 0;
+	wonder_years = lead ? (first + pc::ticks_per_year - 1) / pc::ticks_per_year : 0;
+	// No documented PC tie-break. A same-tick finish by opposing teams
+	// draws rather than allowing entity order to pick the winner.
+	if (advance && !first) {
+		if (tie) drawn = true;
+		stop(wonder_team);
+	}
 }
 
 void World::update_objectives() {
@@ -111,6 +212,7 @@ void World::update_objectives() {
 			if (!wonder_t) wonder_t = tm;
 			else if (wonder_t != tm) mixed_wonder = true;
 		}
+		if (e.type == EntityType::discovery_site || e.type == EntityType::syracuse_forum_flag) continue;
 		if (!is_objective(e.type)) {
 			if (skirmish && e.playerid < MAX_PLAYERS && !is_resource(e.type)) has_pieces[e.playerid] = true;
 			continue;
@@ -154,9 +256,22 @@ void World::update_objectives() {
 			dirty_entities.emplace(e.ref);
 		}
 	}
+	// Both Score and Time Limit count these holdings as points, not as
+	// separate countdown victories. Capture itself still occurs above.
+	if (scored_skirmish()) {
+		wonder_team = wonder_ticks = objective_team = objective_ticks = 0;
+		return;
+	}
+	if (standard_wonders) {
+		// None of these three original rosters contains artifacts or ruins.
+		objective_team = objective_ticks = 0;
+		return;
+	}
 	// Still capture objectives above, but neither a held relic nor a preplaced
 	// Wonder can substitute for the scenario's own victory/loss conditions.
-	if (match_mode == MatchMode::Offline && map_mode == 2 && campaign_loaded && campaign::rule(map_index)) {
+	if (const auto *rule = campaign::rule(map_index);
+	    match_mode == MatchMode::Offline && map_mode == 2 && campaign_loaded &&
+	    rule && rule->applies_to(campaign_briefing, !campaign_entity_ids.empty(), campaign_kills.map != 0)) {
 		wonder_team = wonder_ticks = objective_team = objective_ticks = 0;
 		return;
 	}
@@ -173,6 +288,9 @@ void World::update_objectives() {
 		objective_team = objective_ticks = 0;
 	}
 	if (map_mode == 2 && campaign_loaded && players.size() > first_player_idx) {
+		// Legacy 15/16 saves retain their serialized seconds; the mere
+		// mention of a Wonder in the original text must not bypass the timer.
+		if (match_mode == MatchMode::Offline && campaign::standard_mission(map_index)) return;
 		// Known solo scenarios have explicit goals in tick_players. In particular
 		// Foraging mentions hunting and food costs, neither of which wins it.
 		if (map_index == 0 || map_index == 1 || map_index == 3 || map_index == 59) return;
@@ -220,13 +338,29 @@ void World::update_objectives() {
 }
 
 void World::tick_strategy() {
+	if (standard_wonders) {
+		if (gameover) return;
+		tick_standard_wonders(true);
+		if (gameover) return;
+	}
 	// Strategy runs once per game second, independently of the rendering frame rate.
 	if (++strategy_ticks % DEFAULT_TICKS_PER_SECOND) return;
 	update_objectives();
 	if (gameover) return;
+	unsigned previous_high = 0;
+	for (unsigned pid = first_player_idx; pid < players.size(); ++pid)
+		previous_high = std::max(previous_high, players[pid].development.age);
 	for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
 		Player &player = players[pid];
 		if (!player.alive) continue;
+		const bool cpu = player.type == PlayerType::cpu;
+		const pc_ai::Profile *profile = nullptr;
+		if (cpu && match_mode == MatchMode::Offline && map_mode <= 1) {
+			if (!player.ai_profile)
+				player.ai_profile = pc_ai::load(game_root, player.init.civilization(), pc_ai::naval_map(pc_tiles));
+			if (!player.ai_profile->buildings.empty()) profile = &*player.ai_profile;
+		}
+		std::array<unsigned, unsigned(EntityType::max)> strength{};
 		std::vector<IdPoolRef> workers, soldiers;
 		std::map<EntityType,Entity*> buildings;
 		unsigned farms=0;
@@ -235,11 +369,15 @@ void World::tick_strategy() {
 		unsigned queued = 0;
 		for (const auto &q : train_queues) {
 			Entity *b = entities.try_get(q.first);
-			if (b && b->playerid == pid) queued += (unsigned)q.second.units.size();
+			if (b && b->playerid == pid) {
+				queued += (unsigned)q.second.units.size();
+				if (profile) for (auto type : q.second.units) ++strength.at(unsigned(type));
+			}
 		}
 		for (auto &kv : entities) {
 			Entity &e = kv.second;
 			if (e.playerid != pid || !e.is_alive()) continue;
+			if (profile) ++strength.at(unsigned(e.type));
 			if (is_worker(e.type)) workers.push_back(e.ref);
 			if (is_soldier(e.type) && e.type!=EntityType::priest) soldiers.push_back(e.ref);
 			if (e.is_building()) {
@@ -258,26 +396,21 @@ void World::tick_strategy() {
 			if (e.type == EntityType::house && e.is_constructing()) house_pending = true;
 		}
 		Development &dev = player.development;
-		if (cheat_steroids && dev.seconds > 1) dev.seconds = 1;
-		if (dev.project!=Upgrade::count) {
-			auto *lab=entities.try_get(dev.lab);
-			if (!lab || !lab->is_alive() || lab->playerid!=pid) {
-				dev.seconds=0;
-				dev.lab=invalid_ref;
-				dev.project=Upgrade::count;
-			}
+		prune_research(pid);
+		bool completed = false, upgraded = false;
+		for (auto it = dev.jobs.begin(); it != dev.jobs.end(); ) {
+			auto &job = it->second;
+			if (cheat_steroids && job.seconds > 1) job.seconds = 1;
+			if (--job.seconds) { ++it; continue; }
+			dev.completed.set(job.upgrade);
+			upgraded = completed = true;
+			it = dev.jobs.erase(it);
 		}
+		if (cheat_steroids && dev.seconds > 1) dev.seconds = 1;
 		if (dev.seconds && --dev.seconds == 0) {
-			if (dev.project!=Upgrade::count) {
+			if (is_upgrade(dev.project)) {
 				dev.completed.set(dev.project);
-				for (auto &kv : entities) {
-					auto &unit=kv.second;
-					if (unit.playerid!=pid || !unit.is_alive()) continue;
-					unit.apply_upgrades(dev.completed);
-					dirty_entities.emplace(unit.ref);
-				}
-				dev.project=Upgrade::count;
-				dev.lab=invalid_ref;
+				upgraded = true;
 			} else if (dev.equipping) {
 				++dev.gear;
 				for (IdPoolRef ref : soldiers) {
@@ -285,10 +418,52 @@ void World::tick_strategy() {
 					dirty_entities.emplace(ref);
 				}
 			} else ++dev.age;
+			dev.project = Upgrade::count;
+			dev.lab = invalid_ref;
 			dev.equipping = false;
-			push_hud_sync();
+			completed = true;
 		}
-		bool cpu = player.type == PlayerType::cpu;
+		if (upgraded) {
+			for (auto &kv : entities) {
+				auto &unit = kv.second;
+				if (unit.playerid != pid || !unit.is_alive()) continue;
+				unit.apply_upgrades(campaign_kills.keep_tier(unit, dev.completed));
+				dirty_entities.emplace(unit.ref);
+			}
+		}
+		if (completed) push_hud_sync();
+		// These destroy-Wonder missions do not preplace the required P3/P2
+		// Wonder. Issue a normal paid order from the authored city workers;
+		// subsequent passes can resume an abandoned foundation.
+		if (cpu && campaign_kills.needs_wonder(pid)) {
+			const auto project = buildings.find(EntityType::wonder);
+			auto *site = project == buildings.end() ? nullptr : project->second;
+			for (auto ref : workers) {
+				if (site && !site->is_constructing()) break;
+				auto &worker = entities.at(ref);
+				if (worker.delivering() || worker.is_garrisoned()) continue;
+				const auto *target = entities.try_get(worker.target_ref);
+				if (target && worker.can_build(*target)) continue;
+				if (!site) {
+					if (!ai_build(worker, EntityType::wonder, int(worker.x), int(worker.y))) continue;
+					site = entities.try_get(worker.target_ref);
+					if (!site || site->type != EntityType::wonder) break;
+				} else if (WorldView(*this).reachable(worker.x, worker.y, *site) && worker.task_attack(*site)) {
+					dirty_entities.emplace(ref);
+				}
+			}
+		}
+		if (cpu && !center && !workers.empty() && nomad_start()) {
+			auto site = buildings.find(EntityType::town_center);
+			for (const auto ref : workers) {
+				Entity &worker = entities.at(ref);
+				if (site == buildings.end()) {
+					if (ai_build(worker, EntityType::town_center, int(worker.x), int(worker.y))) break;
+				} else if (worker.target_ref != site->second->ref && worker.task_attack(*site->second)) {
+					dirty_entities.emplace(ref);
+				}
+			}
+		}
 		if (cpu && center && !workers.empty()) {
 			Entity *builder = nullptr;
 			for (IdPoolRef ref : workers) {
@@ -314,11 +489,16 @@ void World::tick_strategy() {
 					if (need!=E::max && (!buildings.count(need) || buildings[need]->is_constructing())) return false;
 					return ai_build(*builder,type,int(center->x),int(center->y));
 				};
+				auto profile_build = [&] {
+					if (profile) for (const auto &step : profile->buildings)
+						if (step.age <= dev.age && plan(step.type)) return true;
+					return false;
+				};
 				if (!plan(E::granary) && dev.age>=2 && !plan(E::market) && buildings.count(E::market) &&
 				    !buildings[E::market]->is_constructing()) {
 					if (farms<2+ai_level && (!farms || !buildings[E::farm]->is_constructing()))
 						ai_build(*builder,E::farm,int(center->x),int(center->y));
-					else if (!plan(E::range) && !plan(E::stable) && !plan(E::government)) {
+					else if (!profile_build() && !plan(E::range) && !plan(E::stable) && !plan(E::government)) {
 						if (!plan(E::academy) && !plan(E::siege) && !plan(E::temple)) {
 							if (!buildings.count(E::dock) && !pc_tiles.empty()) plan(E::dock);
 							else if (dev.learned(Upgrade::tower) && !buildings.count(E::tower) && player.res.stone >= 150)
@@ -336,7 +516,7 @@ void World::tick_strategy() {
 				EntityType::stone, EntityType::berries, EntityType::grass_tree1};
 			// Tool Age costs only food. Once the first gear upgrade is covered,
 			// put surplus miners on food until the age-up starts.
-			const bool opening = match_mode == MatchMode::Offline && dev.age == 1 && !dev.seconds;
+			const bool opening = match_mode == MatchMode::Offline && dev.age == 1 && !dev.seconds && dev.jobs.empty();
 			const Resources gear_cost = dev.cost(true);
 			const int gold_goal = opening ? gear_cost.gold : (dev.age >= 3 ? 900 : 240);
 			const int stone_goal = opening ? gear_cost.stone : 200;
@@ -361,42 +541,61 @@ void World::tick_strategy() {
 					site = view.try_get_alive(worker.x, worker.y, job == EntityType::berries ? EntityType::grass_tree1 : EntityType::berries);
 				if (site && worker.target_ref!=site->ref && worker.task_attack(*site)) dirty_entities.emplace(ref);
 			}
-			if (workers.size() >= (ai_level == 0 ? 5u : 4u) && !dev.seconds) {
+			if (workers.size() >= (ai_level == 0 ? 5u : 4u) && !dev.seconds && dev.jobs.empty()) {
 				if (dev.available(true)) {
 					// Missing minerals or a destroyed storage pit must not block a legal age-up.
-					const bool equipping = storage && research(pid, true);
-					if (!equipping && match_mode == MatchMode::Offline) research(pid, false);
-				} else if (!research(pid, false)) {
+					const bool equipping = storage && research(pid, true, buildings.at(EntityType::storage_pit)->ref);
+					if (!equipping && match_mode == MatchMode::Offline) research(pid, false, center->ref);
+				} else if (!research(pid, false, center->ref)) {
 					// Also research key economic & military PC upgrades when idle.
 					const Upgrade priority[] = {
 						Upgrade::wood, Upgrade::domestication, Upgrade::axeman, Upgrade::gold, Upgrade::stone,
 						Upgrade::tool_working, Upgrade::inf_armor1, Upgrade::arch_armor1, Upgrade::tower, Upgrade::wheel,
-						Upgrade::plow, Upgrade::improved_bow, Upgrade::broad_sword, Upgrade::composite_bow,
+						Upgrade::plow, Upgrade::improved_bow, Upgrade::short_sword, Upgrade::broad_sword, Upgrade::composite_bow,
 						Upgrade::long_sword, Upgrade::heavy_cavalry, Upgrade::phalanx, Upgrade::nobility, Upgrade::bronze_shield
 					};
-					for (Upgrade upg : priority) {
+					auto study = [&](Upgrade upg) {
 						auto bit = buildings.find(lab_for(upg));
-						if (bit == buildings.end() || bit->second->is_constructing()) continue;
-						if (!civ_allows_upgrade(player.init.civilization(), upg) || !dev.can_learn(upg)) continue;
-						Resources pc = dev.price(upg);
-						if (!player.res.can_afford(pc)) continue;
-						player.res -= pc;
-						resources_out.emplace(pid);
-						dev.project = upg;
-						dev.lab = bit->second->ref;
-						dev.seconds = pc::techs[unsigned(upg)].seconds;
-						break;
-					}
+						return bit != buildings.end() && start_technology(*bit->second, upg);
+					};
+					if (profile) for (const auto &step : profile->research)
+						if (step.age <= dev.age && study(step.tech)) break;
+					if (dev.jobs.empty()) for (Upgrade upg : priority)
+						if (study(upg)) break;
 				}
 			}
 			// Reserve food for the next age once the economy and guard are established.
 			bool saving = dev.available(false) && workers.size() >= 6 && soldiers.size() >= 2 &&
 				player.res.food < dev.cost(false).food + 50;
-			if (!saving && workers.size() < 8 + ai_level * 2 && train_queues[center->ref].units.empty())
-				queue_unit(*center, EntityType::villager);
-			if (!saving && barracks && workers.size() >= 6 && (dev.age >= 2 || soldiers.size()<2) && train_queues[barracks->ref].units.empty())
-				queue_unit(*barracks, dev.age >= 3 && civ_allows_unit(player.init.civilization(), EntityType::swordsman) && player.res.gold >= 30 ? EntityType::swordsman : EntityType::melee1);
-			if (!saving && dev.age>=2 && player.res.food>150 && pop+queued<cap) {
+			if (!saving && workers.size() < 8 + ai_level * 2 && train_queues[center->ref].units.empty()) {
+				if (queue_unit(*center, EntityType::villager) && profile) ++queued;
+			}
+
+			// Fill the largest proportional shortage in this age's PC force,
+			// including units already in production. Never mint a unit or a tier.
+			bool ordered = false;
+			if (profile && !saving && dev.age >= 2 && dev.age <= 4 && player.res.food > 150 && pop + queued < cap) {
+				const pc_ai::Profile::Unit *best = nullptr;
+				Entity *producer = nullptr;
+				for (const auto &choice : profile->forces[dev.age - 1]) {
+					const auto type = choice.type;
+					const auto have = strength[unsigned(type)];
+					if (have >= choice.weight || dev.age < unlock_age(type) || !dev.permits(type) ||
+					    !civ_allows_unit(player.init.civilization(), type) || !player.res.can_afford(player.init.cost(type))) continue;
+					auto found = buildings.find(producer_for(type));
+					if (found == buildings.end() || found->second->is_constructing()) continue;
+					const auto queue = train_queues.find(found->second->ref);
+					if (queue != train_queues.end() && !queue->second.units.empty()) continue;
+					if (!best || (have + 1) * best->weight < (strength[unsigned(best->type)] + 1) * choice.weight) {
+						best = &choice;
+						producer = found->second;
+					}
+				}
+				if (best) ordered = queue_unit(*producer, best->type);
+			}
+			if (!ordered && !saving && barracks && workers.size() >= 6 && (dev.age >= 2 || soldiers.size()<2) && train_queues[barracks->ref].units.empty())
+				queue_unit(*barracks, dev.age >= 3 && dev.permits(EntityType::swordsman) && civ_allows_unit(player.init.civilization(), EntityType::swordsman) && player.res.gold >= 30 ? EntityType::swordsman : EntityType::melee1);
+			if (!ordered && !saving && dev.age>=2 && player.res.food>150 && pop+queued<cap) {
 				const EntityType pool[] = {
 					EntityType::swordsman, EntityType::chariot_archer, EntityType::horse_archer,
 					EntityType::archer, EntityType::slinger, EntityType::war_elephant, EntityType::camel,
@@ -421,10 +620,12 @@ void World::tick_strategy() {
 		bool raid = cpu && dev.age >= 2 && soldiers.size() >= 4 - ai_level &&
 			strategy_ticks >= ((ai_level == 0 ? 240 : ai_level == 1 ? 150 : 105) + travel) * DEFAULT_TICKS_PER_SECOND;
 		Entity *scout_unit = nullptr;
+		// Rebuild per player, after this player's possible construction orders.
+		std::vector<Entity *> targets;
 		for (IdPoolRef ref : soldiers) {
 			Entity &soldier = entities.at(ref);
 			if (soldier.state != EntityState::alive || soldier.is_garrisoned()) continue;
-			Entity *enemy = nearest_enemy(soldier, raid ? -1.0f : 7.0f);
+			Entity *enemy = nearest_enemy(soldier, raid ? -1.0f : 7.0f, &targets);
 			if (enemy && soldier.task_attack(*enemy)) { dirty_entities.emplace(soldier.ref); continue; }
 			if (cpu && dev.age >= 2 && !scout_unit && (soldier.type == EntityType::scout || !raid) &&
 			    pid < player_fog.size() && t.w && t.h) {
@@ -437,6 +638,22 @@ void World::tick_strategy() {
 			}
 		}
 	}
+	// A configured starting age or reloaded position is not an advance.
+	// Never break simultaneous completions by player ID.
+	for (unsigned age = 3; age <= 4; ++age) {
+		if (previous_high >= age) continue;
+		unsigned first = 0;
+		for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
+			if (players[pid].development.age < age) continue;
+			if (first) { first = 0; break; }
+			first = pid;
+		}
+		if (!first) continue;
+		auto &a = players[first].achievements;
+		if (age == 3) a.bronze_first = true;
+		else a.iron_first = true;
+	}
+	if (!scored_skirmish() || score_goal.mode == ScoreMode::time) refresh_scores();
 }
 
 bool WorldView::is_steroids() const {
@@ -569,7 +786,7 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 		player.development.age = 4;
 		if (code != "age4") {
 			for (unsigned i = 0; i < unsigned(Upgrade::count); ++i)
-				player.development.completed.set(Upgrade(i));
+				if (is_upgrade(Upgrade(i))) player.development.completed.set(Upgrade(i));
 			for (auto &kv : entities) {
 				Entity &e = kv.second;
 				if (e.playerid == pid && e.is_alive()) {
@@ -766,11 +983,11 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 		}
 	}
 	if (code == "diediedie") {
-		unsigned my_team = player.init.team;
+		const WorldView view(*this);
 		for (auto &kv : entities) {
 			Entity &e = kv.second;
 			if (!e.is_alive() || e.playerid < first_player_idx || e.playerid == pid) continue;
-			if (my_team && my_team == players[e.playerid].init.team) continue;
+			if (view.is_allied(pid, e.playerid)) continue;
 			e.die();
 			died_entities.emplace(e.ref);
 			dirty_entities.emplace(e.ref);

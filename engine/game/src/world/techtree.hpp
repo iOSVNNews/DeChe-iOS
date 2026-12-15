@@ -5,10 +5,19 @@
 
 namespace aoe {
 
+// DAT 9 is available to eight civilizations; Macedonia lacks Engineering
+// for the final upgrade. The existing DAT 25 restrictions remain separate.
+inline bool civ_has_catapult_trireme(const std::string &civ) {
+	return civ == "Egyptian" || civ == "Greek" || civ == "Minoan" || civ == "Phoenician" ||
+	       civ == "Persian" || civ == "Yamato" || civ == "Roman" || civ == "Macedonian";
+}
+
 // Unit unlocks: follow type-2 effects from reachable (non-disabled)
 // technologies in Rise of Rome data2/empires.dat, including hidden ones.
 inline bool civ_allows_unit(const std::string &civ, EntityType t) {
 	using E = EntityType;
+	if (t == E::catapult_trireme) return civ_has_catapult_trireme(civ);
+	if (t == E::juggernaught) return civ_has_catapult_trireme(civ) && civ != "Macedonian";
 	if (civ == "Egyptian") return t != E::horse_archer && t != E::cavalry && t != E::ballista && t != E::fire_galley;
 	if (civ == "Greek") return t != E::chariot && t != E::chariot_archer && t != E::horse_archer && t != E::elephant_archer && t != E::war_elephant && t != E::camel && t != E::fire_galley;
 	if (civ == "Babylonian") return t != E::war_elephant && t != E::elephant_archer && t != E::ballista;
@@ -23,13 +32,19 @@ inline bool civ_allows_unit(const std::string &civ, EntityType t) {
 	if (civ == "Choson") return t != E::chariot && t != E::chariot_archer && t != E::war_elephant && t != E::elephant_archer && t != E::camel && t != E::fire_galley;
 	if (civ == "Roman") return t != E::chariot_archer && t != E::horse_archer && t != E::elephant_archer && t != E::war_elephant && t != E::camel && t != E::fire_galley;
 	if (civ == "Carthaginian") return t != E::chariot && t != E::chariot_archer;
-	if (civ == "Palmyran") return t != E::wall && t != E::gate && t != E::elephant_archer;
+	if (civ == "Palmyran") return t != E::elephant_archer;
 	if (civ == "Macedonian") return t != E::chariot && t != E::chariot_archer && t != E::elephant_archer && t != E::priest && t != E::temple && t != E::camel && t != E::fire_galley;
 	return true;
 }
 
 inline bool civ_allows_upgrade(const std::string &civ, Upgrade u) {
 	using U = Upgrade;
+	if (!is_upgrade(u)) return false;
+	if (u == U::catapult_trireme) return civ_has_catapult_trireme(civ);
+	if (u == U::massive_catapult)
+		return civ != "Egyptian" && civ != "Phoenician" && civ != "Persian" &&
+		       civ != "Shang" && civ != "Yamato" && civ != "Choson" &&
+		       civ != "Carthaginian" && civ != "Macedonian";
 	if (civ == "Egyptian") {
 		switch (u) {
 		case U::broad_sword: case U::long_sword: case U::legion: case U::heavy_horse_archer:
@@ -162,27 +177,28 @@ inline bool civ_allows_upgrade(const std::string &civ, Upgrade u) {
 		default: return true;
 		}
 	}
+	// Rise of Rome data2/empires.dat civilization effects 207/206.
+	// Include both direct tech disables and requirements made unreachable
+	// by those disables (such as Irrigation without Plow).
 	if (civ == "Palmyran") {
 		switch (u) {
-		case U::logistics: // Explicitly disabled in the Rise of Rome DAT.
-		case U::wall: case U::med_wall: case U::fortified_wall:
-		case U::engineering: case U::aristocracy: case U::cataphract:
-		case U::long_sword: case U::legion:
-		case U::centurion: case U::irrigation: case U::monotheism:
-		case U::mysticism: case U::polytheism: case U::medicine: case U::martyrdom:
-		case U::metallurgy: case U::tower_shield: case U::heavy_transport:
-		case U::helepolis: case U::juggernaught: return false;
+		case U::plow: case U::irrigation: case U::engineering: case U::craftsmanship:
+		case U::coinage: case U::logistics: case U::aristocracy:
+		case U::long_sword: case U::legion: case U::cataphract: case U::centurion:
+		case U::helepolis: case U::juggernaught: case U::heavy_transport:
+		case U::metallurgy: case U::tower_shield: case U::mysticism: case U::polytheism:
+		case U::monotheism: case U::medicine: case U::martyrdom: return false;
 		default: return true;
 		}
 	}
 	if (civ == "Macedonian") {
 		switch (u) {
-		case U::siege_craft: // Explicitly disabled in the Rise of Rome DAT.
-		case U::fortified_wall: case U::wheel: case U::nobility: case U::engineering:
-		case U::heavy_catapult: case U::helepolis: case U::scythe_chariot:
-		case U::long_sword: case U::legion: case U::afterlife:
-		case U::monotheism: case U::fanaticism: case U::mysticism: case U::astrology:
-		case U::jihad: case U::polytheism: case U::medicine: case U::martyrdom: case U::juggernaught: return false;
+		case U::wheel: case U::nobility: case U::engineering: case U::fortified_wall:
+		case U::craftsmanship: case U::siege_craft: case U::long_sword: case U::legion:
+		case U::scythe_chariot: case U::heavy_catapult: case U::helepolis: case U::juggernaught:
+		case U::astrology: case U::mysticism: case U::polytheism: case U::afterlife:
+		case U::monotheism: case U::fanaticism: case U::medicine: case U::jihad: case U::martyrdom:
+			return false;
 		default: return true;
 		}
 	}

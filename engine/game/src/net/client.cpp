@@ -142,6 +142,10 @@ void LocalClient::entity_infer(IdPoolRef r1, IdPoolRef r2) {
 	// TODO use this
 }
 
+void LocalClient::entity_repair(IdPoolRef worker, IdPoolRef site) {
+	w.add_event(invalid_ref, WorldEventType::entity_task, EntityTask(EntityTaskType::repair, worker, site));
+}
+
 void LocalClient::entity_train(IdPoolRef ref, EntityType type) {
 	// TODO use this
 }
@@ -191,19 +195,24 @@ void Client::mainloop() {
 				}
 				case NetPkgType::gameover: {
 					std::lock_guard<std::mutex> lk(m);
-					g.gameover(pkg.get_gameover());
+					const auto winner = pkg.get_gameover();
+					g.gameover(winner);
 
 					// TODO this is racey, victory may be determined later
 					auto maybe_pv = g.try_pv(playerindex);
 					if (maybe_pv.has_value()) {
 						unsigned me_team = maybe_pv.value().init.team;
-						victory = me_team == g.winning_team();
+						victory = me_team == winner;
 					} else {
 						LOGF("%s: unable to determine winning team: playerindex=%u\n", __func__, playerindex);
 						victory = false;
 					}
 					gameover = true;
-
+#ifdef BB_IOS
+					// Zero can also mean a failed mission. Only the local engine
+					// knows whether the host actually declared a draw.
+					if (!winner) break;
+#endif
 					EngineView ev;
 
 					if (victory)
@@ -522,6 +531,12 @@ void Client::entity_move(IdPoolRef ref, float x, float y) {
 void Client::entity_infer(IdPoolRef r1, IdPoolRef r2) {
 	NetPkg pkg;
 	pkg.entity_task(r1, r2);
+	send(pkg);
+}
+
+void Client::entity_repair(IdPoolRef worker, IdPoolRef site) {
+	NetPkg pkg;
+	pkg.entity_task(worker, site, EntityTaskType::repair);
 	send(pkg);
 }
 

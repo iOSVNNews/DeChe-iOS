@@ -56,7 +56,7 @@ static io::DrsId unit_slp(const Entity &ent, EntityState state, const EntityImgI
 		if (ent.type == ET::transport_boat && ent.has(U::heavy_transport)) return (io::DrsId)(state == ST::dying ? 262 : 648);
 		if (ent.type == ET::trade_boat && ent.has(U::merchant_ship)) return (io::DrsId)(state == ST::dying ? 262 : 640);
 		if (ent.type == ET::warship) {
-			if (ent.has(U::trireme) || ent.has(U::juggernaught)) return (io::DrsId)(state == ST::dying ? 262 : 693);
+			if (ent.has(U::trireme)) return (io::DrsId)(state == ST::dying ? 262 : 693);
 			if (ent.has(U::war_galley)) return (io::DrsId)(state == ST::dying ? 262 : 691);
 		}
 	}
@@ -79,6 +79,7 @@ static unsigned safe_unit_frame(const ImageSet &set, const Entity &ent, const En
 		ent.state == EntityState::decaying ? info.decaying :
 		ent.state == EntityState::attack ? info.attack : info.moving;
 	if (info_mult == 0) info_mult = 1;
+	if (uses_war4_hull(ent.type) && ent.state == EntityState::dying) return raw % info_mult;
 	const auto cheat_sheet = cheat_sprite_sheet(ent.type, cheat_pose(ent.state));
 	if (cheat_direction_step(cheat_sheet) > 1 && n == 5 * cheat_sheet.frames)
 		return cheat_sheet_frame(cheat_sheet, raw, info_mult, true);
@@ -138,7 +139,8 @@ void UICache::load_entities() {
 			float x = ent.x, y = ent.y;
 			uint8_t h = e->gv.t.h_at((int)x, (int)y);
 			ImVec2 tpos(e->tilepos(x + 1, y, left, top, h));
-			io::DrsId gif = (io::DrsId)(ent.type == EntityType::artifact ? 244 : 248);
+			io::DrsId gif = (io::DrsId)(ent.type == EntityType::artifact ? 244 : ent.type == EntityType::discovery_site ? 246 :
+			                           ent.type == EntityType::syracuse_forum_flag ? 460 : 248);
 			if (a.has_animation(gif)) {
 				const ImageSet &s_tc = a.anim_at(gif);
 				const gfx::ImageRef &tc = a.at(s_tc.try_at(pal_id(ent.playerid), 0));
@@ -275,12 +277,24 @@ void UICache::load_entities() {
 			float x = ent.x, y = ent.y;
 			uint8_t h = e->gv.t.h_at((int)x, (int)y);
 			ImVec2 tpos(e->tilepos(x + 1, y, left, top, h));
-			io::DrsId gif = (io::DrsId)(ent.type == EntityType::artifact ? 244 : 248);
+			io::DrsId gif = (io::DrsId)(ent.type == EntityType::artifact ? 244 : ent.type == EntityType::discovery_site ? 246 :
+			                                   ent.type == EntityType::syracuse_forum_flag ? 460 : 248);
 			if (a.has_animation(gif)) {
 				const ImageSet &s_tc = a.anim_at(gif);
-				const gfx::ImageRef &tc = a.at(s_tc.try_at(pal_id(ent.playerid), 0));
+				const gfx::ImageRef &tc = a.at(s_tc.try_at(ent.type == EntityType::syracuse_forum_flag ? 3u : pal_id(ent.playerid), 0));
 				entities.emplace_back(ent.ref, tc.ref, tpos.x - tc.hotspot_x, tpos.y - tc.hotspot_y,
 					tc.bnds.w, tc.bnds.h, tc.s0, tc.t0, tc.s1, tc.t1, tpos.y, false);
+			}
+			if (ent.type == EntityType::discovery_site && a.has_animation((io::DrsId)459)) {
+				const ImageSet &flags = a.anim_at((io::DrsId)459);
+				unsigned placed = 0;
+				for (unsigned pid = first_player_idx; pid < MAX_PLAYERS; ++pid) {
+					if (!(unsigned(ent.subimage) & (1u << pid))) continue;
+					const auto &flag = a.at(flags.try_at(pal_id(pid), 0));
+					const float fx = tpos.x - flag.hotspot_x + 9.f + placed++ * 12.f;
+					entities.emplace_back(ent.ref, flag.ref, fx, tpos.y - flag.hotspot_y,
+						flag.bnds.w, flag.bnds.h, flag.s0, flag.t0, flag.s1, flag.t1, tpos.y + .01f, false);
+				}
 			}
 		} else if (is_resource(ent.type)) {
 			float x = ent.x, y = ent.y;
@@ -390,6 +404,25 @@ void UICache::load_entities() {
 			io::DrsId gif = io::DrsId::gif_bird1;
 			const EntityImgInfo &info = ent.img_info();
 
+			// The PC DAT references three same-origin layers for the catapult ships and the barge.
+			if (uses_war4_hull(ent.type) && ent.state != EntityState::dying) {
+				const unsigned raw = unsigned(std::max(0.f, ent.subimage));
+				const unsigned facing = std::min(4u, raw / 9u) * 2u;
+				const unsigned indices[] = {facing, facing, facing * 9u + raw % 9u};
+				const io::DrsId sheets[] = {(io::DrsId)693, (io::DrsId)695, (io::DrsId)584};
+				for (unsigned i = 0; i < 3; ++i) {
+					if (!a.has_animation(sheets[i])) continue;
+					const ImageSet &layer = a.anim_at(sheets[i]);
+					if (layer.imgs.empty()) continue;
+					const auto &tc = a.at(layer.try_at(pal_id(ent.playerid), indices[i]));
+					const float x0 = tpos.x - (ent.xflip ? tc.bnds.w - tc.hotspot_x : tc.hotspot_x);
+					const float y0 = tpos.y - tc.hotspot_y;
+					entities.emplace_back(ent.ref, tc.ref, x0, y0, tc.bnds.w, tc.bnds.h,
+						ent.xflip ? tc.s1 : tc.s0, tc.t0, ent.xflip ? tc.s0 : tc.s1, tc.t1,
+						tpos.y + float(i)*.01f, ent.xflip);
+				}
+				continue;
+			}
 			gif = unit_slp(ent, ent.state, info);
 			if (ent.state == EntityState::attack && ent.type == EntityType::hunter) {
 				for (const Entity &other : e->gv.entities) {
@@ -417,7 +450,7 @@ void UICache::load_entities() {
 			float y0 = tpos.y - tc.hotspot_y;
 
 			const bool xflip = ent.xflip && !(ent.state == EntityState::dying &&
-				cheat_sprite_sheet(ent.type, CheatPose::dying).directions == 1);
+				(uses_war4_hull(ent.type) || cheat_sprite_sheet(ent.type, CheatPose::dying).directions == 1));
 			if (xflip) {
 				x0 = tpos.x - tc.bnds.w + tc.hotspot_x;
 				entities.emplace_back(ent.ref, tc.ref, x0, y0, tc.bnds.w, tc.bnds.h, tc.s1, tc.t0, tc.s0, tc.t1, tpos.y, xflip);

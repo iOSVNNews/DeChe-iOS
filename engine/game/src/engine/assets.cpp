@@ -270,24 +270,27 @@ void Assets::load_gfx(Engine &eng, UI_TaskInfo &info) {
 		// Extra PC animation sheets share the asset cache across world, units, and units2 atlases.
 		for (const auto &unit : entity_img_info) {
 			if (unit.type < EntityType::builder || unit.type==EntityType::melee1 || unit.type==EntityType::priest) continue;
-			bool in_units2 = is_cheat_unit(unit.type) || unit.type == EntityType::elephant_archer || unit.type == EntityType::fire_galley;
+			bool in_units2 = unit.type == EntityType::campaign_legion || is_campaign_hero(unit.type) || is_cheat_unit(unit.type) || unit.type == EntityType::elephant_archer || unit.type == EntityType::fire_galley;
 			bool in_extra = !in_units2 && (unit.type >= EntityType::horse_archer && unit.type <= EntityType::chariot);
 			auto &target = in_units2 ? extra_units2 : in_extra ? extra_units : buildings;
 			for (auto id : {unit.slp_die,unit.slp_decay,unit.slp_attack,unit.slp_moving,unit.slp_alive}) {
 				if (id==DrsId::gif_villager_move || buildings.count(id) || extra_units.count(id) || extra_units2.count(id)) continue;
+				// These four sheets are always loaded into the UI atlas with the standard priest.
+				if (is_campaign_hero(unit.type) && (id == DrsId::gif_priest_stand || id == DrsId::gif_priest_move ||
+				    id == DrsId::gif_priest_die || id == DrsId::gif_priest_decay)) continue;
 				if (drs_graphics.contains(id, DrsKind::slp))
 					target[id].load(drs_graphics,pal.get(),id);
 			}
 		}
 		for (unsigned key : {217u,433u,673u,391u,222u,497u,680u,397u,626u,479u,478u,331u,392u,428u,667u,324u,386u,215u,458u,
-		                     25u,44u,23u,42u,593u,236u,31u,50u,474u,648u,691u,693u,639u,640u,244u,248u,250u})
+		                     25u,44u,23u,42u,593u,236u,31u,50u,474u,648u,691u,693u,639u,640u,244u,246u,248u,250u,459u,460u})
 			if (!buildings.count((DrsId)key) && !extra_units.count((DrsId)key) && !extra_units2.count((DrsId)key) &&
 			    drs_graphics.contains((DrsId)key, DrsKind::slp))
 				buildings[(DrsId)key].load(drs_graphics,pal.get(),(DrsId)key);
 		for (unsigned key : {415u,654u,205u,311u,437u,678u,220u,334u,436u,677u,219u,333u,
 		                     414u,653u,204u,309u,439u,681u,223u,337u,423u,662u,210u,319u,
 		                     781u,794u,764u,771u,776u,789u,760u,768u,438u,679u,221u,335u,
-		                     420u,659u,208u,316u,804u,805u,806u,807u,808u})
+		                     420u,659u,208u,316u,804u,805u,806u,807u,808u,584u,695u})
 			if (!buildings.count((DrsId)key) && !extra_units.count((DrsId)key) && !extra_units2.count((DrsId)key) &&
 			    drs_graphics.contains((DrsId)key, DrsKind::slp))
 				extra_units2[(DrsId)key].load(drs_graphics,pal.get(),(DrsId)key);

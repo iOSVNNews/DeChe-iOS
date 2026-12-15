@@ -38,12 +38,11 @@ public:
 		eng->cfg.random_map=1;
 		eng->cfg.random_size=3;
 	}
-	static void checkAgeChoices() {
+	static void checkAgeChoices(int player, int ai = 0) {
 		const auto &cfg = eng->cfg;
 		IniParser ini(cfg.path.empty() ? "config.ini" : cfg.path.c_str());
-		if (cfg.player_start_age != 2 || cfg.ai_start_age != 3 ||
-		    ini.get_or_default("match", "player_start_age", 0.) != 2 ||
-		    ini.get_or_default("match", "ai_start_age", 0.) != 3)
+		if (cfg.player_start_age != player || ini.get_or_default("match", "player_start_age", -1.) != player ||
+		    (ai && (cfg.ai_start_age != ai || ini.get_or_default("match", "ai_start_age", 0.) != ai)))
 			throw std::runtime_error("Independent starting age choices did not persist");
 	}
 	static unsigned startSector() {
@@ -141,10 +140,13 @@ public:
 		if (eng->gv.t.w != eng->cfg.map_tiles() || eng->gv.players.size() != eng->cfg.opponents + 2u)
 			throw std::runtime_error("Match configuration did not reach the client");
 		for (unsigned i = 1; i < eng->gv.players.size(); ++i) {
-			const unsigned age = i == 1 ? eng->cfg.player_start_age : eng->cfg.ai_start_age;
-			if (server->development(i).age != age || eng->gv.hud.ages[i] != age ||
-			    eng->gv.players.at(i).age != age)
-				throw std::runtime_error("Starting age did not reach simulation, HUD and score");
+			const unsigned choice = eng->cfg.player_start_age == 0 ? 1u :
+			                        unsigned(i == 1 ? eng->cfg.player_start_age : eng->cfg.ai_start_age);
+			const auto dev = server->development(i);
+			const unsigned age = std::min(choice,4u);
+			if (dev.age != age || eng->gv.hud.ages[i] != age || eng->gv.players.at(i).age != age ||
+			    (choice == 5 && !dev.learned(Upgrade::tower)))
+				throw std::runtime_error("Starting age and research did not reach simulation, HUD and score");
 		}
 		if (eng->cfg.team_mode==5) {
 			if (eng->ui.display_color(1)!=2 || eng->ui.display_color(2)!=1)
@@ -304,15 +306,20 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			auto *p = setup();
 			click(p->Pos.x + p->Size.x - 160, p->Pos.y + 42); // Rules & starting ages
 		}
-		if (stage==4 && (home_frames==42 || home_frames==48)) {
+		if (stage==4 && (home_frames==42 || home_frames==48 || home_frames==56)) {
 			auto *p = setup();
-			// These two rows share the same four age columns at 1280x600.
-			bool human = home_frames==42;
-			float left = p->Pos.x + 20 + 148 + 10, cell = (p->Size.x - 40 - 148 - 10) / 4;
-			click(left + (human ? 1.5f : 2.5f)*cell, p->Pos.y + (human ? 98 : 150));
+			const bool human = home_frames != 56;
+			const float left = p->Pos.x + 20 + 148 + 10;
+			const float cell = (p->Size.x - 40 - 148 - 10) / (human ? 6 : 5);
+			if (home_frames == 48) {
+				Smoke::checkAgeChoices(0);
+				screenshot("nomad-settings.png");
+			}
+			const float column = home_frames == 42 ? .5f : human ? 5.5f : 2.5f;
+			click(left + column*cell, p->Pos.y + (human ? 98 : 150));
 		}
-		if (stage==4 && home_frames==56) {
-			Smoke::checkAgeChoices();
+		if (stage==4 && home_frames==64) {
+			Smoke::checkAgeChoices(5,3);
 			screenshot("starting-ages.png");
 			launch();
 		}

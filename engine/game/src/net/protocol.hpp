@@ -34,6 +34,7 @@ enum class MatchCmdType : uint8_t {
 	cycle_speed,
 	cheat,
 	lobby_cfg,
+	trade_goods,
 };
 
 struct NetMatchCmd final {

@@ -165,6 +165,7 @@ NetEntityMod NetPkg::get_entity_mod() {
 
 				return NetEntityMod(EntityTask(IdPoolRef(u32(1), u32(2)), u32(3), u32(4)));
 			}
+			case EntityTaskType::repair:
 			case EntityTaskType::attack:
 			case EntityTaskType::infer: {
 				pos += read("4I", args, pos);

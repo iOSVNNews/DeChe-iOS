@@ -89,6 +89,25 @@ enum class EntityType {
 	medusa,
 	big_momma,
 	stormbilly,
+	// Append only: numeric values of every pre-existing save entity stay intact.
+	hero_perseus,
+	hero_alexander,
+	hero_xerxes,
+	hero_jason,
+	hero_blind_priest,
+	hero_invisible_demon,
+	hero_hector,
+	hero_12,
+	hero_hannibal,
+	hero_caesar,
+	hero_cleopatra,
+	hero_vercingetorix,
+	hero_archimedes,
+	catapult_trireme, // DAT 250: separate Dock line, not an upgrade of the existing ships
+	juggernaught,     // DAT 277: upgraded or preplaced; never a separate training order
+	campaign_legion,  // authored PC kind 282, not globally researched swordsmen
+	discovery_site,
+	syracuse_forum_flag,
 	max,
 };
 
@@ -109,7 +128,8 @@ static bool constexpr is_resource(EntityType t) {
 }
 
 static bool constexpr is_objective(EntityType t) {
-	return t == EntityType::artifact || t == EntityType::ruins;
+	return t == EntityType::artifact || t == EntityType::ruins ||
+	       t == EntityType::discovery_site || t == EntityType::syracuse_forum_flag;
 }
 
 static bool constexpr is_worker(EntityType t) {
@@ -132,19 +152,36 @@ constexpr bool is_huntable(EntityType t) {
 	return is_live_animal(t) || is_carcass(t);
 }
 
+constexpr bool is_campaign_hero(EntityType t) {
+	return t >= EntityType::hero_perseus && t <= EntityType::hero_archimedes;
+}
+
+constexpr bool is_conversion_unit(EntityType t) {
+	return t == EntityType::priest || t == EntityType::hero_blind_priest;
+}
+
+constexpr bool is_catapult_ship(EntityType t) {
+	return t == EntityType::catapult_trireme || t == EntityType::juggernaught;
+}
+
+constexpr bool uses_war4_hull(EntityType t) {
+	return is_catapult_ship(t) || t == EntityType::hero_cleopatra;
+}
+
 constexpr bool is_boat(EntityType t) {
-	return t>=EntityType::fishing_boat && t<=EntityType::trade_boat;
+	return (t >= EntityType::fishing_boat && t <= EntityType::trade_boat) || uses_war4_hull(t);
 }
 
 constexpr bool is_mounted(EntityType t) {
 	return t==EntityType::scout || t==EntityType::cavalry || t==EntityType::camel ||
-	       t==EntityType::horse_archer || t==EntityType::chariot || t==EntityType::chariot_archer;
+	       t==EntityType::horse_archer || t==EntityType::chariot || t==EntityType::chariot_archer ||
+	       t==EntityType::hero_alexander || t==EntityType::hero_hector || t==EntityType::hero_caesar || t==EntityType::hero_vercingetorix;
 }
 
 constexpr bool is_ranged_unit(EntityType t) {
 	return t==EntityType::archer || t==EntityType::horse_archer || t==EntityType::chariot_archer ||
 	       t==EntityType::elephant_archer || t==EntityType::slinger || t==EntityType::ballista ||
-	       t==EntityType::warship || t==EntityType::tower ||
+	       t==EntityType::warship || t==EntityType::tower || t==EntityType::hero_perseus || uses_war4_hull(t) ||
 	       (t>=EntityType::bigdaddy && t<=EntityType::stormbilly);
 }
 
@@ -153,7 +190,8 @@ constexpr bool is_cheat_unit(EntityType t) {
 }
 
 constexpr bool is_soldier(EntityType t) {
-	return (t>=EntityType::melee1 && t<=EntityType::chariot) || t==EntityType::warship || t==EntityType::fire_galley || is_cheat_unit(t);
+	return (t>=EntityType::melee1 && t<=EntityType::chariot) || t==EntityType::warship || t==EntityType::fire_galley || is_catapult_ship(t) || is_cheat_unit(t) ||
+	       (is_campaign_hero(t) && t != EntityType::hero_archimedes) || t==EntityType::campaign_legion;
 }
 
 constexpr EntityType producer_for(EntityType t) {
@@ -166,7 +204,8 @@ constexpr EntityType producer_for(EntityType t) {
 	case E::priest: return E::temple;
 	case E::hoplite: return E::academy;
 	case E::catapult: case E::ballista: return E::siege;
-	case E::fishing_boat: case E::warship: case E::transport_boat: case E::fire_galley: case E::trade_boat: return E::dock;
+	case E::fishing_boat: case E::warship: case E::transport_boat: case E::fire_galley: case E::trade_boat:
+	case E::catapult_trireme: return E::dock;
 	default: return E::max;
 	}
 }
@@ -175,7 +214,7 @@ constexpr EntityType producer_for(EntityType t) {
 // (class 39) consume half a slot. Keep exact halves for training and HUD.
 constexpr unsigned population_halves_for(EntityType t, bool logistics) {
 	using E = EntityType;
-	return logistics && (t == E::melee1 || t == E::swordsman || t == E::slinger) ? 1u : 2u;
+	return logistics && (t == E::melee1 || t == E::swordsman || t == E::campaign_legion || t == E::slinger) ? 1u : 2u;
 }
 
 constexpr unsigned unlock_age(EntityType type) {
@@ -189,7 +228,7 @@ constexpr unsigned unlock_age(EntityType type) {
 	case E::cavalry: case E::camel: case E::priest:
 	case E::hoplite: case E::catapult: return 3;
 	case E::wonder: case E::war_elephant: case E::elephant_archer: case E::ballista:
-	case E::horse_archer: case E::fire_galley: return 4;
+	case E::horse_archer: case E::fire_galley: case E::catapult_trireme: case E::juggernaught: case E::campaign_legion: return 4;
 	default: return 1;
 	}
 }

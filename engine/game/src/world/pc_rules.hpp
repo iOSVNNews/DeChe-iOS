@@ -31,6 +31,8 @@ inline constexpr Rule cavalry{150, 0, 70, 80, 0, 40, 11, 5, 8, 0, 1500, 2.00f};
 inline constexpr Rule hoplite{120, 0, 60, 40, 0, 36, 16, 5, 17, 0, 1500, 0.90f};
 inline constexpr Rule catapult{75, 180, 0, 80, 0, 60, 14, 5, 50, 10, 5000, 0.80f};
 inline constexpr Rule fishing_boat{45, 50, 0, 0, 0, 40, 18, 5, 0, 0, 0, 1.40f};
+inline constexpr Rule catapult_trireme{120, 135, 0, 75, 0, 90, 30, 5, 35, 9, 5000, 1.35f}; // 250
+inline constexpr Rule juggernaught{200, 135, 0, 75, 0, 90, 52, 5, 35, 10, 5000, 1.35f}; // 277
 inline constexpr Rule warship{120, 135, 0, 0, 0, 60, 22, 5, 5, 5, 1500, 1.75f};
 inline constexpr Rule horse_archer{60, 0, 50, 70, 0, 40, 29, 5, 7, 7, 1500, 2.20f};
 inline constexpr Rule camel{125, 0, 70, 60, 0, 30, 57, 5, 6, 0, 1500, 2.00f};
@@ -132,6 +134,10 @@ inline constexpr Tech techs[] = {
     {119, 4,  50,  97,    0,    0,  150,   0}, // 68 Medicine
     {23,  4,  60,  13,    0,    0,  120,   0}, // 69 Jihad
     {120, 4, 100,  95,    0,    0,  600,   0}, // 70 Martyrdom
+    {}, // 71 reserved legacy no-research sentinel
+    {64,  3,  50,  46,    0,  120,   50,   0}, // 72 Short Sword
+    {36,  4, 150,  82,  900, 1800,    0,   0}, // 73 Massive Catapult
+    {9,   4, 100,  27,  100,  300,    0,   0}, // 74 Catapult Trireme
 };
 
 inline unsigned architecture(const std::string &name) {

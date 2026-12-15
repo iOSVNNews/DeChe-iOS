@@ -49,8 +49,10 @@ Resources PlayerSetting::cost(EntityType type) const {
 		result.wood /= 2;
 		result.gold /= 2;
 	}
-	if (civ == "Minoan" && is_boat(type))
+	if (civ == "Minoan" && is_boat(type)) {
 		result.wood = result.wood * 70 / 100;
+		if (is_catapult_ship(type)) result.gold = result.gold * 70 / 100;
+	}
 	return result;
 }
 

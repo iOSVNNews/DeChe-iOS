@@ -8,8 +8,10 @@
 #include "../debug.hpp"
 
 #include "../server.hpp"
+#include "repair.hpp"
 #include "entity_info.hpp"
 #include "carcass.hpp"
+#include "pc_campaign_heroes.hpp"
 
 namespace aoe {
 
@@ -82,6 +84,7 @@ unsigned Entity::tier_hp(const TechMask &tech) const {
 	using E = EntityType;
 	using U = Upgrade;
 	unsigned hp = entity_info.at(unsigned(type)).hp;
+	if (is_campaign_hero(type)) return hp;
 	switch (type) {
 	case E::melee1: if (tech.has(U::axeman)) hp = 50; break;
 	case E::swordsman:
@@ -96,9 +99,11 @@ unsigned Entity::tier_hp(const TechMask &tech) const {
 		break;
 	case E::horse_archer: if (tech.has(U::heavy_horse_archer)) hp = 90; break;
 	case E::chariot: if (tech.has(U::scythe_chariot)) hp = 120; break;
+	case E::catapult: if (tech.has(U::massive_catapult)) hp = 150; break;
 	case E::cavalry: if (tech.has(U::cataphract)) hp = 180; break;
 	case E::hoplite: if (tech.has(U::centurion)) hp = 160; break;
 	case E::fishing_boat: if (tech.has(U::fishing_ship)) hp = 75; break;
+	case E::catapult_trireme: if (tech.has(U::juggernaught)) hp = pc::juggernaught.hp; break;
 	case E::warship:
 		if (tech.has(U::trireme)) hp = 200;
 		else if (tech.has(U::war_galley)) hp = 160;
@@ -117,6 +122,7 @@ unsigned Entity::tier_hp(const TechMask &tech) const {
 }
 
 void Entity::apply_upgrades(const TechMask &learned) {
+	if (is_campaign_hero(type)) { upgrades = learned; return; }
 	if (type == EntityType::catapult && bonus_range == classic_cheats::big_bertha_range) {
 		upgrades = learned;
 		return; // Big Bertha is a separate PC unit, even though this port shares its entity type.
@@ -163,7 +169,6 @@ void Entity::apply_upgrades(const TechMask &learned) {
 	if (type == EntityType::warship) {
 		boost(Upgrade::war_galley, 0, 3);
 		boost(Upgrade::trireme, 0, 4);
-		boost(Upgrade::juggernaught, 0, 23);
 	}
 	if (type == EntityType::wall || type == EntityType::gate) {
 		boost(Upgrade::med_wall, 100, 0);
@@ -180,7 +185,7 @@ void Entity::apply_upgrades(const TechMask &learned) {
 	if (is_worker(type) && fresh(Upgrade::jihad)) { stats.maxhp += 40; stats.attack += 2; }
 
 	// Storage Pit attack upgrades (+2/+2/+3) and Siege Craft / Alchemy
-	bool melee_or_cav = type == EntityType::melee1 || type == EntityType::swordsman ||
+	bool melee_or_cav = type == EntityType::melee1 || type == EntityType::swordsman || type == EntityType::campaign_legion ||
 		type == EntityType::hoplite || type == EntityType::scout || type == EntityType::cavalry ||
 		type == EntityType::camel || type == EntityType::chariot || type == EntityType::war_elephant;
 	if (melee_or_cav) {
@@ -192,16 +197,23 @@ void Entity::apply_upgrades(const TechMask &learned) {
 		unsigned aadd = (type == EntityType::catapult || type == EntityType::warship) ? 2 : 1;
 		boost(Upgrade::alchemy, 0, aadd);
 	}
-	if ((type == EntityType::slinger || type == EntityType::catapult || type == EntityType::ballista) &&
-	    fresh(Upgrade::siege_craft)) {
-		stats.attack += 2; stats.attack_bld += 2;
+	// Rise of Rome effects 108/110 affect Slinger weapon damage;
+	// catapults do not get a generic Siege Craft attack bonus.
+	if (type == EntityType::slinger) {
+		boost(Upgrade::stone, 0, 1);
+		boost(Upgrade::siege_craft, 0, 1);
 	}
 
+	// Effect 121 replaces DAT 250 only, not the ordinary Trireme (21).
+	// Keep the existing reference, wounds, orders and paid training queue.
+	if (type == EntityType::catapult_trireme && learned.has(Upgrade::juggernaught))
+		type = stats.type = EntityType::juggernaught;
 	if (!is_constructing() && stats.maxhp > old) stats.hp += stats.maxhp - old;
 	upgrades=learned;
 }
 
 unsigned Entity::melee_armor() const noexcept {
+	if (const auto *h = campaign::hero(type)) return h->melee_armor;
 	if (is_cheat_unit(type)) return (type == EntityType::photon_man || type == EntityType::medusa) ? 2u : type == EntityType::stormbilly ? 5u : 10u;
 	unsigned arm = 0;
 	if (type == EntityType::hoplite) arm += has(Upgrade::centurion) ? 8 : has(Upgrade::phalanx) ? 7 : 5;
@@ -209,7 +221,8 @@ unsigned Entity::melee_armor() const noexcept {
 	else if (type == EntityType::chariot && has(Upgrade::scythe_chariot)) arm += 2;
 	else if (type == EntityType::war_elephant && has(Upgrade::armored_elephant)) arm += 2;
 	else if (type == EntityType::swordsman) arm += has(Upgrade::long_sword) || has(Upgrade::legion) ? 2 : 1;
-	bool inf = type == EntityType::melee1 || type == EntityType::swordsman || type == EntityType::hoplite;
+	else if (type == EntityType::campaign_legion) arm += 2;
+	bool inf = type == EntityType::melee1 || type == EntityType::swordsman || type == EntityType::campaign_legion || type == EntityType::hoplite;
 	bool arch = type == EntityType::archer || type == EntityType::chariot_archer || type == EntityType::horse_archer || type == EntityType::elephant_archer;
 	bool cav = (is_mounted(type) && !arch) || type == EntityType::war_elephant;
 	if (inf) arm += 2u * (has(Upgrade::inf_armor1) + has(Upgrade::inf_armor2) + has(Upgrade::inf_armor3));
@@ -219,19 +232,23 @@ unsigned Entity::melee_armor() const noexcept {
 }
 
 unsigned Entity::pierce_armor() const noexcept {
+	if (const auto *h = campaign::hero(type)) return h->pierce_armor;
 	if (is_cheat_unit(type)) return (type == EntityType::photon_man || type == EntityType::medusa) ? 2u : type == EntityType::stormbilly ? 5u : 10u;
 	unsigned arm = 0;
 	if (type == EntityType::slinger || type == EntityType::horse_archer) arm += 2;
 	if (type == EntityType::hoplite && civ_tag == "Macedonian") arm += 2;
 	if (type == EntityType::war_elephant && has(Upgrade::armored_elephant)) ++arm;
 	if (type == EntityType::cavalry && (has(Upgrade::heavy_cavalry) || has(Upgrade::cataphract))) ++arm;
-	if (type == EntityType::melee1 || type == EntityType::swordsman || type == EntityType::hoplite ||
+	if (type == EntityType::melee1 || type == EntityType::swordsman || type == EntityType::campaign_legion || type == EntityType::hoplite ||
 	    type == EntityType::slinger)
 		arm += has(Upgrade::bronze_shield) + has(Upgrade::iron_shield) + has(Upgrade::tower_shield);
 	return arm;
 }
 
 unsigned Entity::attack_range(const Entity *target) const {
+	// Monotheism grants permission, not ranged building conversion.
+	if (is_conversion_unit(type) && target && target->is_building()) return 0;
+	if (const auto *h = campaign::hero(type)) return h->range;
 	if (type == EntityType::hunter)
 		return (target && is_live_animal(target->type)) ? 4 : 0;
 	if (type == EntityType::ballista && bonus_range == classic_cheats::icbm_range)
@@ -260,11 +277,13 @@ unsigned Entity::attack_range(const Entity *target) const {
 	if (type==EntityType::warship) {
 		if (has(Upgrade::war_galley)) ++range;
 		if (has(Upgrade::trireme)) ++range;
-		if (has(Upgrade::juggernaught)) range+=3;
 		if (civ_tag=="Hittite" && !has(Upgrade::trireme)) range+=4;
 	}
-	if ((type==EntityType::catapult || type==EntityType::ballista) && has(Upgrade::engineering)) range+=2;
-	if (type==EntityType::catapult && has(Upgrade::heavy_catapult)) range+=2;
+	if ((type==EntityType::catapult || type==EntityType::ballista || is_catapult_ship(type)) && has(Upgrade::engineering)) range+=2;
+	if (type==EntityType::catapult) {
+		if (has(Upgrade::massive_catapult)) range += 3;
+		else if (has(Upgrade::heavy_catapult)) range += 2;
+	}
 	if (type==EntityType::ballista && has(Upgrade::helepolis)) ++range;
 	if (type==EntityType::priest) {
 		if (civ_tag=="Egyptian") range+=3;
@@ -276,17 +295,16 @@ unsigned Entity::attack_range(const Entity *target) const {
 
 unsigned Entity::reload_ms() const {
 	using E = EntityType;
+	if (is_catapult_ship(type) && civ_tag == "Phoenician") return 2900;
 	if (type == E::warship) {
-		if (has(Upgrade::juggernaught)) return civ_tag == "Phoenician" ? 2900 : 5000;
 		if (has(Upgrade::trireme)) return civ_tag == "Persian" ? 1300 : 1800;
 		if (has(Upgrade::war_galley)) return 1700;
 	}
 	if (type == E::ballista && has(Upgrade::helepolis)) return 1500;
 	if ((type == E::catapult || type == E::ballista) && civ_tag == "Sumerian") return 3500;
 	if ((type == E::archer || type == E::chariot_archer || type == E::horse_archer) && civ_tag == "Assyrian") return 1100;
-	if (type == E::swordsman && civ_tag == "Roman") return 1000;
-	const unsigned ms = entity_info.at(unsigned(type)).reload_ms;
-	return type == E::priest && has(Upgrade::fanaticism) ? ms * 2 / 3 : ms;
+	if ((type == E::swordsman || type == E::campaign_legion) && civ_tag == "Roman") return 1000;
+	return entity_info.at(unsigned(type)).reload_ms;
 }
 
 float Entity::movement_speed() const {
@@ -299,8 +317,7 @@ float Entity::movement_speed() const {
 		if (civ_tag=="Greek") speed+=.3f;
 		if (has(Upgrade::aristocracy)) speed+=0.25f;
 	}
-	if (type==EntityType::warship && has(Upgrade::juggernaught)) speed=1.35f;
-	if (type==EntityType::warship && civ_tag=="Greek") speed+=.3f;
+	if ((type==EntityType::warship || is_catapult_ship(type)) && civ_tag=="Greek") speed+=.3f;
 	if (type==EntityType::fishing_boat && has(Upgrade::fishing_ship)) speed=2.0f;
 	if (type==EntityType::transport_boat && has(Upgrade::heavy_transport)) speed=1.75f;
 	if (type==EntityType::trade_boat && has(Upgrade::merchant_ship)) speed=2.5f;
@@ -346,40 +363,47 @@ bool Entity::move(WorldView &wv, const Entity *target) noexcept {
 
 bool Entity::attack(WorldView &wv) noexcept {
 	Entity *t = wv.try_get(target_ref);
+	// Revalidate on every tick. In particular, a converted building must
+	// not silently turn a previously friendly order into an attack.
+	if (repair::ordered(*this)) {
+		if (!t || !repair::eligible(*this, *t)) return task_cancel(true);
+		if (repair::adjacent(x, y, *t)) {
+			lookat(t->x, t->y);
+			return try_state(EntityState::attack);
+		}
+		const bool changed = try_state(EntityState::attack_follow);
+		target_x = t->x;
+		target_y = t->y;
+		return move(wv, t) || changed;
+	}
 	if (!t) {
 		// cannot find target, just move there
 		target_ref = invalid_ref;
 		return set_state(EntityState::moving);
 	}
 
+	// A directed truce also stops an attack already in progress. The
+	// priest below still needs to follow a wounded ally to heal them.
+	if (!is_conversion_unit(type) && wv.campaign_stance(playerid, t->playerid) == CampaignStance::ally)
+		return task_cancel(true);
+
+	// Revalidate orders against the current owner, including after a capture or reload.
+	const bool priest_ally = is_conversion_unit(type) && wv.is_allied(playerid, t->playerid);
+	if (is_conversion_unit(type) && !can_board(*t) && !can_heal(*t, priest_ally) && !can_convert(*t, priest_ally))
+		return task_cancel(true);
+
 	// A hunted animal keeps its reference when it becomes food. Only a
 	// worker may continue the order, even if another unit got the kill.
 	if (is_carcass(t->type) && !is_worker(type)) return task_cancel();
 
-	// stop attacking if dead or same player (except building/farming/boarding/healing/trading)
-	bool trade_visit = can_trade(*t) && wv.is_allied(playerid, t->playerid);
-	if ((type == EntityType::trade_boat && !trade_visit) || !t->is_alive() || t->is_garrisoned() || (t->playerid == playerid && !can_build(*t) && !can_farm(*t) && !can_board(*t) && !can_heal(*t) && !trade_visit)) {
+	// Trade orders are handled separately and must never strike a dock.
+	if (!t->is_alive() || t->is_garrisoned() || (t->playerid == playerid && !can_build(*t) && !can_farm(*t) && !can_board(*t) && !can_heal(*t))) {
 		target_ref = invalid_ref;
 		return set_state(EntityState::alive);
 	}
 
 	// determine if we have to follow the target to stay in range of attack
-	if (in_range(*t)) {
-		if (trade_visit) {
-			unsigned gold = has(Upgrade::merchant_ship) ? 32u : 24u;
-			if (has(Upgrade::coinage)) gold = gold * 125 / 100;
-			if (drop != invalid_ref && drop != t->ref) wv.collect(playerid, Resources(0, 0, gold, 0));
-			drop = t->ref;
-			if (Entity *next = wv.find_trade_partner(*this, t->ref)) {
-				target_ref = next->ref;
-				target_x = next->x;
-				target_y = next->y;
-				route.clear();
-				return try_state(EntityState::attack_follow);
-			}
-			target_ref = invalid_ref;
-			return set_state(EntityState::alive);
-		}
+	if (in_range(*t, priest_ally)) {
 		if (can_board(*t)) {
 			wv.board_unit(*this, *t);
 			return true;
@@ -454,6 +478,9 @@ bool Entity::tick(WorldView &wv) noexcept {
 		x+=dx; y+=dy;
 		return true;
 	}
+	if (type == EntityType::trade_boat &&
+	    (is_attacking() || (state == EntityState::alive && target_ref != invalid_ref)))
+		return wv.trade_tick(*this);
 	if (delivering()) {
 		auto *site = wv.try_get(drop);
 		if (!site || !site->is_alive() || site->playerid != playerid) {
@@ -544,8 +571,10 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 		return true;
 	}
 
-	if (aggressor.can_heal(*this)) {
-		unsigned heal = aggressor.has(Upgrade::medicine) ? 7u : 4u;
+	if (is_conversion_unit(aggressor.type) && aggressor.can_heal(*this, wv.is_allied(aggressor.playerid, playerid))) {
+		if (!aggressor.in_range(*this, true)) return false;
+		// Priest task 105, plus the Medicine bonus (resource 56).
+		const unsigned heal = aggressor.has(Upgrade::medicine) ? 6u : 3u;
 		stats.hp = std::min(stats.maxhp, stats.hp + heal);
 		if (stats.hp >= stats.maxhp) aggressor.task_cancel();
 		return true;
@@ -601,14 +630,22 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 	unsigned atk = is_resource(type) && !is_tree(type) ? 1 : get_atk(aggressor.stats);
 	if (aggressor.type == EntityType::camel && is_mounted(type))
 		atk += 6;
+	// Siege Craft activates the villagers' dedicated anti-fortification
+	// attack (DAT effect 110, target armor class 10).
+	if (is_worker(aggressor.type) && aggressor.has(Upgrade::siege_craft)) {
+		if (type == EntityType::wall || type == EntityType::gate) atk += 80;
+		else if (type == EntityType::tower) atk += 40;
+	}
 	if (aggressor.type == EntityType::slinger && (type == EntityType::archer || type == EntityType::chariot_archer || type == EntityType::horse_archer))
 		atk += 2;
-	if (!is_resource(type) && !is_objective(type) && aggressor.type != EntityType::priest && aggressor.type != EntityType::catapult) {
+	if (!is_resource(type) && !is_objective(type) && !is_conversion_unit(aggressor.type) &&
+	    aggressor.type != EntityType::catapult && !is_catapult_ship(aggressor.type)) {
 		unsigned arm = is_ranged_unit(aggressor.type) ? pierce_armor() : melee_armor();
 		atk = atk > arm ? atk - arm : 1u;
 	}
 
 	switch (aggressor.type) {
+	case EntityType::hero_blind_priest:
 	case EntityType::priest:
 		if (wv.try_convert(*this, aggressor)) {
 			aggressor.target_ref = invalid_ref;
@@ -680,9 +717,25 @@ bool Entity::hit(WorldView &wv, Entity &aggressor) noexcept {
 	// TODO do we need to recompute target_ref?
 
 	// if we don't have a target ourselves, make this our target or if we are collecting resources and get attack by something else
-	if (target_ref == invalid_ref || (is_worker(type) && !is_resource(aggressor.type)))
+	if ((target_ref == invalid_ref || (is_worker(type) && !is_resource(aggressor.type))) &&
+	    wv.campaign_auto_target(*this, aggressor))
 		task_attack(aggressor);
 
+	return true;
+}
+
+bool Entity::task_repair(const Entity &site) noexcept {
+	if (!repair::eligible(*this, site)) return false;
+	route.clear();
+	drop = invalid_ref;
+	autotask = false;
+	target_ref = site.ref;
+	target_x = site.x;
+	target_y = site.y;
+	set_type(EntityType::builder); // PC repairer shares the builder's work graphic.
+	build_ticks = repair::tag;
+	lookat(site.x, site.y);
+	set_state(repair::adjacent(x, y, site) ? EntityState::attack : EntityState::attack_follow);
 	return true;
 }
 
@@ -690,6 +743,7 @@ bool Entity::task_cancel(bool user) noexcept {
 	if (!is_alive() || is_garrisoned())
 		return false;
 
+	if (repair::ordered(*this)) build_ticks = 0;
 	bool b = try_state(EntityState::alive);
 
 	if (b)
@@ -702,9 +756,11 @@ bool Entity::task_cancel(bool user) noexcept {
 }
 
 bool Entity::task_move(float x, float y) noexcept {
-	if (!is_alive() || is_garrisoned() || is_building() || type == EntityType::ruins || (is_resource(type) && !is_live_animal(type)))
+	if (type == EntityType::hero_blind_priest) return false;
+	if (!is_alive() || is_garrisoned() || is_building() || (is_objective(type) && type != EntityType::artifact) || (is_resource(type) && !is_live_animal(type)))
 		return false;
 	unload_pending = false;
+	if (repair::ordered(*this)) build_ticks = 0;
 
 	route.clear();
 	drop = invalid_ref;
@@ -719,7 +775,10 @@ bool Entity::task_move(float x, float y) noexcept {
 	return true;
 }
 
-bool Entity::task_attack(Entity &e) noexcept {
+bool Entity::task_attack(Entity &e, bool allied) noexcept {
+	if (type == EntityType::hero_archimedes || type == EntityType::discovery_site ||
+	    type == EntityType::syracuse_forum_flag) return false;
+	if (type == EntityType::hero_blind_priest && !in_range(e, allied)) return false;
 	// no we cannot attack ourself :p
 	if (e.ref == ref)
 		return false;
@@ -728,19 +787,25 @@ bool Entity::task_attack(Entity &e) noexcept {
 	    !e.is_alive() || e.is_garrisoned() || (playerid == e.playerid && !can_build(e) && !can_farm(e) && !can_board(e) && !can_heal(e) && type != EntityType::trade_boat))
 		return false;
 
-	if (e.type==EntityType::bird1 || e.type==EntityType::artifact) return false;
+	if (e.type==EntityType::bird1 || e.type==EntityType::artifact || e.type==EntityType::discovery_site ||
+	    e.type==EntityType::syracuse_forum_flag) return false;
 	if (type==EntityType::artifact && !can_board(e)) return false;
 	if ((e.type==EntityType::fish) != (type==EntityType::fishing_boat)) return false;
 	if (type==EntityType::trade_boat) {
-		if (!can_trade(e)) return false;
-	} else if (type==EntityType::priest) {
-		bool can_monotheism = has(Upgrade::monotheism) && e.is_building() && e.type != EntityType::town_center && e.type != EntityType::wonder;
-		if ((e.is_building() && !can_monotheism) || is_boat(e.type) || is_resource(e.type) || is_objective(e.type)) return false;
-		if (e.type == EntityType::priest && !has(Upgrade::monotheism)) return false;
+		// Our own dock can only accept a paid return.
+		if (!can_trade(e) || (e.playerid == playerid && !cargo.gold)) return false;
+		if (cargo.gold && e.playerid != playerid && is_attacking()) {
+			drop = e.ref;
+			return true;
+		}
+	} else if (is_conversion_unit(type)) {
+		if (!can_board(e) && !can_heal(e, allied) && !can_convert(e, allied)) return false;
+		if (target_ref != e.ref || !is_attacking()) convert_progress = 0;
 	}
 	if (type==EntityType::transport_boat) return false;
+	if (repair::ordered(*this)) build_ticks = 0;
 	route.clear();
-	drop = invalid_ref;
+	drop = type == EntityType::trade_boat && cargo.gold && e.playerid != playerid ? e.ref : invalid_ref;
 	this->target_ref = e.ref;
 	// also set target_x, target_y in case the entity cannot be found anymore
 	this->target_x = e.x;
@@ -794,7 +859,7 @@ bool Entity::task_attack(Entity &e) noexcept {
 		return task_move(e.x, e.y);
 	}
 
-	set_state(in_range(e) ? EntityState::attack : EntityState::attack_follow);
+	set_state(in_range(e, allied) ? EntityState::attack : EntityState::attack_follow);
 
 	return true;
 }
@@ -813,7 +878,7 @@ const EntityBldInfo &Entity::bld_info() const {
 
 const EntityImgInfo &Entity::img_info() const {
 	// Object IDs between ships and special units have no unit animation rows.
-	const unsigned index = is_cheat_unit(type)
+	const unsigned index = (is_cheat_unit(type) || is_campaign_hero(type) || is_catapult_ship(type) || type == EntityType::campaign_legion)
 		? unsigned(EntityType::trade_boat) + 1 - unsigned(EntityType::bird1) + unsigned(type) - unsigned(EntityType::bigdaddy)
 		: unsigned(type) - unsigned(EntityType::bird1);
 	return entity_img_info.at(index);
@@ -855,7 +920,8 @@ std::optional<SfxId> Entity::sfxtick() noexcept {
 	return std::nullopt;
 }
 
-bool Entity::in_range(const Entity &e) const noexcept {
+bool Entity::in_range(const Entity &e, bool allied) const noexcept {
+	if (can_heal(e, allied)) return std::hypot(e.x-x, e.y-y) <= 1.01f;
 	if (can_board(e)) return std::hypot(e.x-x, e.y-y)<=2.6f;
 	if (is_worker(type) && is_carcass(e.type)) return within_meat_reach(e.x-x, e.y-y);
 	float reach=attack_range(&e);
@@ -882,7 +948,7 @@ bool Entity::imgtick(unsigned n) noexcept {
 	unsigned face = faces[uface];
 	xflip = uface < 3;
 
-	if ((type >= EntityType::bird1 && type <= EntityType::trade_boat) || is_cheat_unit(type)) {
+	if ((type >= EntityType::bird1 && type <= EntityType::trade_boat) || is_cheat_unit(type) || is_campaign_hero(type) || is_catapult_ship(type) || type == EntityType::campaign_legion) {
 		const EntityImgInfo &img = img_info();
 
 		switch (state) {

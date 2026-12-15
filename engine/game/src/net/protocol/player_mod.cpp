@@ -164,9 +164,13 @@ void NetPkg::set_hud_sync(const NetHudState &h) {
 	push_u8(data, uint8_t(h.dev.age));
 	push_u8(data, uint8_t(h.dev.gear));
 	push_u8(data, h.dev.equipping ? 1 : 0);
-	push_u16(data, uint16_t(h.dev.project));
-	push_ref(data, h.dev.lab);
-	push_u16(data, uint16_t(h.dev.seconds));
+	// Old HUD readers show a representative countdown. The optional tail
+	// carries independent timers and identifies an informational projection.
+	const bool projected = !h.dev.seconds && !h.dev.jobs.empty();
+	const auto first = h.dev.jobs.begin();
+	push_u16(data, uint16_t(research_id(projected ? first->second.upgrade : h.dev.project)));
+	push_ref(data, projected ? first->first : h.dev.lab);
+	push_u16(data, uint16_t(projected ? first->second.seconds : h.dev.seconds));
 	push_u64(data, h.dev.completed.lo);
 	push_u64(data, h.dev.completed.hi);
 	for (size_t i = 0; i < 9; ++i) push_u8(data, h.ages[i]);
@@ -218,6 +222,28 @@ void NetPkg::set_hud_sync(const NetHudState &h) {
 		push_u16(data, kv.second);
 	}
 	push_str(data, h.mission_brief);
+	// Optional, owner-only extension. Never displace transport cargo entries.
+	if (!h.trades.empty() || !h.dev.jobs.empty()) {
+		const auto n = uint16_t(std::min<size_t>(h.trades.size(), 256));
+		push_u16(data, n);
+		idx = 0;
+		for (const auto &kv : h.trades) {
+			if (idx++ >= n) break;
+			push_ref(data, kv.first);
+			push_u8(data, uint8_t(kv.second.good));
+			push_u16(data, kv.second.gold);
+		}
+	}
+	if (!h.dev.jobs.empty()) {
+		push_u8(data, 1); // Research extension version.
+		push_u8(data, projected ? 1 : 0);
+		push_u16(data, uint16_t(h.dev.jobs.size()));
+		for (const auto &entry : h.dev.jobs) {
+			push_ref(data, entry.first);
+			push_u16(data, uint16_t(research_id(entry.second.upgrade)));
+			push_u16(data, uint16_t(entry.second.seconds));
+		}
+	}
 }
 
 NetHudState NetPkg::get_hud_sync() {
@@ -227,7 +253,7 @@ NetHudState NetPkg::get_hud_sync() {
 	h.dev.age = std::max<unsigned>(1u, r.u8());
 	h.dev.gear = r.u8();
 	h.dev.equipping = r.u8() != 0;
-	h.dev.project = Upgrade(r.u16());
+	h.dev.project = research_from_id(r.u16());
 	h.dev.lab = r.ref();
 	h.dev.seconds = r.u16();
 	h.dev.completed.lo = r.u64();
@@ -271,6 +297,37 @@ NetHudState NetPkg::get_hud_sync() {
 		h.farms[ref] = r.u16();
 	}
 	h.mission_brief = r.str();
+	if (r.off < data.size()) {
+		const auto n = std::min<uint16_t>(r.u16(), 256);
+		for (unsigned i = 0; i < n && r.off + 11 <= data.size(); ++i) {
+			auto ref = r.ref();
+			auto good = r.u8();
+			auto gold = r.u16();
+			if (good <= uint8_t(TradeGood::stone)) h.trades[ref] = {TradeGood(good), gold};
+		}
+	}
+	if (data.size() - r.off >= 4) {
+		const auto ext = r.u8(), projected = r.u8();
+		const auto n = r.u16();
+		if (ext != 1 || projected > 1 || !n || n > unsigned(Upgrade::count) ||
+		    data.size() - r.off != 12u * n) return h;
+		std::map<IdPoolRef, TechnologyJob> jobs;
+		TechMask pending{};
+		for (unsigned i = 0; i < n; ++i) {
+			auto ref = r.ref();
+			auto u = research_from_id(r.u16());
+			auto seconds = r.u16();
+			if (ref == invalid_ref || !is_upgrade(u) || !seconds || seconds > pc::techs[unsigned(u)].seconds ||
+			    pending.has(u) || !jobs.emplace(ref, TechnologyJob{u, seconds}).second) return h;
+			pending.set(u);
+		}
+		if (projected) {
+			h.dev.project = Upgrade::count;
+			h.dev.lab = invalid_ref;
+			h.dev.seconds = 0;
+		}
+		h.dev.jobs = std::move(jobs);
+	}
 	return h;
 }
 

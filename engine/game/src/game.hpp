@@ -24,6 +24,7 @@
 
 #include "world/game/game_settings.hpp"
 #include "world/entity.hpp"
+#include "world/pc_ai.hpp"
 
 #include "engine/audio.hpp"
 
@@ -36,6 +37,8 @@ public:
 	// too lazy to check if smaller types will fit, this should be fine.
 	uint32_t kills, losses, razings;
 	size_t military_size;
+	bool largest_army, largest_population, most_explored, most_conversions, all_objectives;
+	unsigned team;
 	uint32_t military_score;
 
 	uint64_t food, wood, stone, gold;
@@ -60,6 +63,7 @@ public:
 	int64_t score;
 
 	int64_t recompute() noexcept;
+	bool same_score_packet(const PlayerAchievements &) const noexcept;
 };
 
 class PlayerView;
@@ -68,6 +72,9 @@ static_assert(sizeof(pc::techs)/sizeof(pc::Tech)==unsigned(Upgrade::count));
 
 constexpr EntityType lab_for(Upgrade u) {
 	using U = Upgrade; using E = EntityType;
+	if (u == U::short_sword) return E::barracks;
+	if (u == U::massive_catapult) return E::siege;
+	if (u == U::catapult_trireme) return E::dock;
 	if (u <= U::tower || (u >= U::med_wall && u <= U::ballista_tower)) return E::granary;
 	if (u <= U::wheel || (u >= U::artisanship && u <= U::siege_craft)) return E::market;
 	if (u <= U::architecture || (u >= U::writing && u <= U::alchemy)) return E::government;
@@ -95,17 +102,21 @@ constexpr Upgrade prerequisite_upgrade(Upgrade u) {
 	case U::craftsmanship: return U::artisanship;
 	case U::coinage: return U::gold;
 	case U::siege_craft: return U::stone;
+	case U::short_sword: return U::axeman;
+	case U::broad_sword: return U::short_sword;
 	case U::long_sword: return U::broad_sword;
 	case U::legion: return U::long_sword;
 	case U::composite_bow: return U::improved_bow;
 	case U::heavy_horse_archer: return U::arch_armor3;
 	case U::scythe_chariot: return U::wheel;
+	case U::massive_catapult: return U::heavy_catapult;
 	case U::helepolis: return U::craftsmanship;
 	case U::cataphract: return U::heavy_cavalry;
 	case U::armored_elephant: return U::iron_shield;
 	case U::centurion: return U::phalanx;
 	case U::trireme: return U::war_galley;
-	case U::juggernaught: return U::trireme;
+	case U::catapult_trireme: return U::trireme;
+	case U::juggernaught: return U::catapult_trireme;
 	case U::metal_working: return U::tool_working;
 	case U::metallurgy: return U::metal_working;
 	case U::inf_armor2: return U::inf_armor1;
@@ -121,18 +132,48 @@ constexpr Upgrade prerequisite_upgrade(Upgrade u) {
 }
 
 // Trainable at the correct age only after the PC unlock effect's
-// additional prerequisites (DAT techs 59, 68 and 118).
+// additional prerequisites (DAT techs 9, 59, 64, 68 and 118).
 constexpr Upgrade training_technology(EntityType t) {
 	if (t == EntityType::chariot || t == EntityType::chariot_archer) return Upgrade::wheel;
 	if (t == EntityType::fire_galley) return Upgrade::war_galley;
+	if (t == EntityType::catapult_trireme) return Upgrade::catapult_trireme;
+	if (t == EntityType::swordsman) return Upgrade::short_sword;
 	return Upgrade::count;
 }
+
+struct TechnologyJob {
+	Upgrade upgrade = Upgrade::count;
+	unsigned seconds = 0;
+};
 
 struct Development {
 	TechMask completed{};
 	Upgrade project=Upgrade::count;
 	IdPoolRef lab=invalid_ref;
-	bool learned(Upgrade u) const { return completed.has(u); }
+	// The old single slot still holds age/gear or a project from a legacy save.
+	std::map<IdPoolRef, TechnologyJob> jobs;
+	unsigned technology_remaining(Upgrade u) const {
+		if (!is_upgrade(u)) return 0;
+		if (project == u && seconds) return seconds;
+		for (const auto &entry : jobs)
+			if (entry.second.upgrade == u) return entry.second.seconds;
+		return 0;
+	}
+	bool busy(IdPoolRef ref, EntityType type) const {
+		if (jobs.count(ref)) return true;
+		if (!seconds) return false;
+		if (lab != invalid_ref) return lab == ref;
+		// Legacy age/gear saves do not identify the source building.
+		return project == Upgrade::count &&
+		       type == (equipping ? EntityType::storage_pit : EntityType::town_center);
+	}
+	bool learned(Upgrade u) const {
+		// Before Short Sword had its own bit, saved matches could already
+		// have upgraded swordsmen. Keep their unlock and place in the chain.
+		if (u == Upgrade::short_sword && (completed.has(Upgrade::broad_sword) ||
+		    completed.has(Upgrade::long_sword) || completed.has(Upgrade::legion))) return true;
+		return completed.has(u);
+	}
 	bool permits(EntityType t) const {
 		if (t == EntityType::tower) return learned(Upgrade::tower);
 		if (t == EntityType::wall || t == EntityType::gate) return learned(Upgrade::wall);
@@ -143,6 +184,7 @@ struct Development {
 		const Upgrade pre = prerequisite_upgrade(u);
 		if (pre != Upgrade::count && !learned(pre)) return pre;
 		if (u == Upgrade::ballista_tower && !learned(Upgrade::ballistics)) return Upgrade::ballistics;
+		if (u == Upgrade::massive_catapult && !learned(Upgrade::siege_craft)) return Upgrade::siege_craft;
 		if (u == Upgrade::juggernaught && !learned(Upgrade::engineering)) return Upgrade::engineering;
 		if (u == Upgrade::centurion && !learned(Upgrade::aristocracy)) return Upgrade::aristocracy;
 		if (u == Upgrade::legion && !learned(Upgrade::fanaticism)) return Upgrade::fanaticism;
@@ -151,8 +193,8 @@ struct Development {
 		return Upgrade::count;
 	}
 	bool can_learn(Upgrade u) const {
-		return u < Upgrade::count && !learned(u) && age >= pc::techs[unsigned(u)].age &&
-		       !seconds && missing_upgrade(u) == Upgrade::count;
+		return is_upgrade(u) && !learned(u) && age >= pc::techs[unsigned(u)].age &&
+		       !technology_remaining(u) && missing_upgrade(u) == Upgrade::count;
 	}
 	Resources price(Upgrade u) const {
 		const auto &t=pc::techs[unsigned(u)];
@@ -178,15 +220,17 @@ public:
 	Development development;
 	Resources yield_credit;
 private:
+	friend class World;
+	friend class WorldView;
+	friend class Server;
 	PlayerAchievements achievements;
 	std::set<IdPoolRef> entities;
 public:
 	uint64_t explored_max;
 	bool alive;
 	PlayerType type;
-	// TODO add std::optional<AI> ai;
-
-	// ai stuff
+	// Local skirmish preferences only; relearn from the installed pack on resume.
+	std::optional<pc_ai::Profile> ai_profile;
 
 	static constexpr unsigned gaia = 0;
 
@@ -247,6 +291,11 @@ struct NetHudState {
 	std::map<IdPoolRef, uint16_t> cargos;
 	std::map<IdPoolRef, uint16_t> farms;
 	std::string mission_brief;
+	std::map<IdPoolRef, TradeStatus> trades;
+	TradeStatus trade_status(IdPoolRef ref) const {
+		auto it = trades.find(ref);
+		return it != trades.end() ? it->second : TradeStatus{};
+	}
 
 	ProductionStatus production(IdPoolRef ref) const;
 	UnitStance stance(IdPoolRef ref) const;

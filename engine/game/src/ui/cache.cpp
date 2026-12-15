@@ -8,6 +8,8 @@
 #include "bb_ios.h"
 #include "bb_diagnostics.hpp"
 #include "mobile-choices.hpp"
+#include "../world/repair.hpp"
+#include "../world/campaign_identity.hpp"
 #include "../world/techtree.hpp"
 #endif
 
@@ -89,6 +91,9 @@ void UICache::mouse_left_process() {
 }
 
 void UICache::select_at(float mx, float my, bool select_area) {
+#ifdef BB_IOS
+	const bool explicit_repair = mobile_panel == bb::repair;
+#endif
 	if (place_type < 0) mobile_panel = 0;
 	portrait_start = 0;
 	train_page = 0;
@@ -116,6 +121,32 @@ void UICache::select_at(float mx, float my, bool select_area) {
 			// Use a finger-sized target around the nearest friendly unit.
 			// Keep direct and nearby resource/enemy/transport taps intact while issuing orders.
 			const Entity *direct = hit.empty() ? nullptr : e->gv.try_get(hit.front());
+			// A repair costs materials: require a direct hit, never infer one
+			// from a near miss. Don't let an invalid explicit tap fall through
+			// into boarding, combat or movement.
+			bool sent_repair = false;
+			if (direct) for (IdPoolRef r : selected) {
+				const auto *u = e->gv.try_get(r);
+				if (!u || !repair::tap(*u, *direct, player_index(), explicit_repair)) continue;
+				if (!e->client || !e->client->is_running()) {
+					notify(tr("Bấm Tiếp tục để ra lệnh"));
+					return;
+				}
+				e->client->entity_repair(r, direct->ref);
+				sent_repair = true;
+			}
+			if (sent_repair) {
+				const auto &owner = e->gv.players.at(player_index());
+				// Client snapshots omit any material already prepaid by the host.
+				const bool shortfall = !owner.res.can_afford(repair::next(*direct, owner.init.cost(direct->type)).price);
+				notify(shortfall ? tr("Thiếu tài nguyên có thể làm gián đoạn việc sửa") : tr("Đã gửi lệnh sửa"), true);
+				return;
+			}
+			if (explicit_repair) {
+				mobile_panel = bb::repair;
+				notify(tr("Chạm nhà hoặc thuyền bị hỏng của bạn"));
+				return;
+			}
 			float radius = 29.f * ImGui::GetIO().DisplaySize.y / 600.f;
 			float tap_tol = 24.f * ImGui::GetIO().DisplaySize.y / 600.f;
 			float best = radius * radius;
@@ -125,7 +156,7 @@ void UICache::select_at(float mx, float my, bool select_area) {
 				Entity *se = e->gv.try_get(r);
 				if (se && se->playerid == player_index() && se->is_alive() && !se->is_garrisoned() && !is_building(se->type) && !is_resource(se->type)) {
 					own_units_selected = true;
-					if (se->type != EntityType::priest) only_priests = false;
+					if (!is_conversion_unit(se->type)) only_priests = false;
 					if (!is_boat(se->type)) has_land_unit = true;
 				}
 			}
@@ -133,7 +164,7 @@ void UICache::select_at(float mx, float my, bool select_area) {
 			bool board_tap = direct && own_units_selected && has_land_unit && direct->playerid == player_index() && direct->type == EntityType::transport_boat;
 			bool heal_tap = direct && own_units_selected && only_priests && direct->playerid == player_index() &&
 				!is_building(direct->type) && !is_boat(direct->type) && direct->stats.hp < direct->stats.maxhp;
-			if (direct && !board_tap && !heal_tap && direct->playerid == player_index() && (is_worker(direct->type) || is_soldier(direct->type) || is_boat(direct->type) || direct->type == EntityType::artifact)) {
+			if (direct && !board_tap && !heal_tap && direct->playerid == player_index() && (is_worker(direct->type) || is_soldier(direct->type) || is_campaign_hero(direct->type) || is_boat(direct->type) || direct->type == EntityType::artifact)) {
 				nearest = direct;
 			} else if (!direct) {
 				if (own_units_selected) {
@@ -153,7 +184,7 @@ void UICache::select_at(float mx, float my, bool select_area) {
 					if (d >= best) continue;
 					const Entity *unit = e->gv.try_get(v.ref);
 					if (!unit || !unit->is_alive() || unit->is_garrisoned() || unit->playerid != player_index() ||
-					    (!is_worker(unit->type) && !is_soldier(unit->type) && !is_boat(unit->type) && unit->type != EntityType::artifact)) continue;
+					    (!is_worker(unit->type) && !is_soldier(unit->type) && !is_campaign_hero(unit->type) && !is_boat(unit->type) && unit->type != EntityType::artifact)) continue;
 					best = d;
 					nearest = unit;
 				}
@@ -171,6 +202,11 @@ void UICache::select_at(float mx, float my, bool select_area) {
 					auto *u=e->gv.try_get(r);
 					if (u && u->type==EntityType::trade_boat) own_unit_hit=false;
 				}
+			}
+			if (own_unit_hit && he->type == EntityType::government && selected.size() == 1 &&
+			    e->gv.hud.map_mode == 2 && e->gv.hud.map_size == campaign::xenophon_map) {
+				const auto *u = e->gv.try_get(selected.front());
+				if (u && u->type == EntityType::artifact) own_unit_hit = false;
 			}
 			if (own_unit_hit && he->type==EntityType::farm) {
 				for (IdPoolRef r : selected) {
@@ -367,6 +403,30 @@ bool UICache::bb_action(int action) {
 		e->sfx.play_sfx(SfxId::hud_click);
 		return notify(tr("Đã yêu cầu đổi tốc độ"), true);
 	}
+	if (action >= bb::trade_wood && action <= bb::trade_stone) {
+		if (e->cv.gameover || !e->client->is_running()) return false;
+		auto *host = dynamic_cast<Server *>(e->server.get());
+		const auto good = unsigned(action - bb::trade_wood);
+		bool any = false;
+		for (auto ref : selected) {
+			const auto *ship = e->gv.try_get(ref);
+			if (!ship || ship->playerid != player_index() || !ship->is_alive() || ship->type != EntityType::trade_boat) continue;
+			if (host) {
+				if (!host->select_trade_good(player_index(), ref, good)) continue;
+			} else {
+				NetMatchCmd mc;
+				mc.cmd = MatchCmdType::trade_goods;
+				mc.a = ref.first; mc.b = ref.second; mc.c = good;
+				e->client->send_match_cmd(mc);
+			}
+			any = true;
+		}
+		if (any) {
+			feedback.clear();
+			e->sfx.play_sfx(SfxId::hud_click);
+		}
+		return any;
+	}
 	if (action == bb::cycle_stance) {
 		auto *host = dynamic_cast<Server *>(e->server.get());
 		if (selected.empty()) return false;
@@ -496,6 +556,11 @@ bool UICache::bb_action(int action) {
 					}
 					if (pick != invalid_ref) selected = {pick};
 				}
+				if (auto *host = dynamic_cast<Server *>(e->server.get());
+				    host && host->can_found_nomad_center(player_index())) {
+					for (unsigned i = 0; i < choice_count; ++i)
+						if (building_choices[i].type == EntityType::town_center) build_page = i / 4;
+				}
 				mobile_panel = bb::build_menu;
 			} else {
 				mobile_panel = 0;
@@ -503,7 +568,7 @@ bool UICache::bb_action(int action) {
 			return true;
 		}
 		if ((action >= bb::build_menu && action <= bb::leave_menu) ||
-		    action == bb::diplomacy_menu || action == bb::scores_menu ||
+		    action == bb::repair || action == bb::diplomacy_menu || action == bb::scores_menu ||
 		    action == bb::cheat_menu || action == bb::chat_menu || action == bb::save_game) {
 			auto *host = dynamic_cast<Server *>(e->server.get());
 			if (action == bb::save_game) confirm_slot = 0;
@@ -535,6 +600,13 @@ bool UICache::bb_action(int action) {
 			    action == bb::find_barracks ? u.type == EntityType::barracks && !u.is_constructing() : u.type == EntityType::town_center)
 				pick.push_back(u.ref);
 		}
+		if (pick.empty() && (action == bb::center_camera || action == bb::home)) {
+			if (auto *host = dynamic_cast<Server *>(e->server.get());
+			    host && host->can_found_nomad_center(player_index())) {
+				for (const Entity &u : all)
+					if (mine(u) && !u.is_garrisoned() && is_worker(u.type)) { pick.push_back(u.ref); break; }
+			}
+		}
 		if (pick.empty()) {
 			if (action == bb::center_camera) return false;
 			return notify(action == bb::idle ? tr("Không có dân rảnh") : action == bb::army ? tr("Chưa có quân") : action == bb::find_barracks ? tr("Cần nhà lính") : tr("Không còn nhà chính"));
@@ -556,7 +628,7 @@ bool UICache::bb_action(int action) {
 		auto *lab=selected.size()==1 ? e->gv.try_get(selected.front()) : nullptr;
 		if (!lab || !mine(*lab) || lab->type!=lab_for(u) || lab->is_constructing()) return false;
 		auto dev=host ? host->development(player_index()) : e->gv.hud.dev;
-		if (dev.seconds) return notify(tr("Đang nghiên cứu"));
+		if (dev.busy(lab->ref, lab->type) || dev.technology_remaining(u)) return notify(tr("Đang nghiên cứu"));
 		if (dev.learned(u)) return notify(tr("Đã nâng cấp"));
 		if (!civ_allows_upgrade(e->gv.players[player_index()].init.civilization(), u))
 			return notify(tr("Văn minh này không hỗ trợ"));
@@ -579,11 +651,11 @@ bool UICache::bb_action(int action) {
 		Development dev = server ? server->development(player_index()) : e->gv.hud.dev;
 		if (action == bb::advance || action == bb::equip) {
 			bool gear = action == bb::equip;
-			if (dev.seconds) return notify(tr("Đang nghiên cứu"));
+			if (dev.seconds || dev.busy(b->ref, b->type)) return notify(tr("Đang nghiên cứu"));
 			if (!dev.available(gear)) return notify(gear ? tr("Đã đạt giới hạn trang bị của đời này") : tr("Đã lên đời cao nhất"));
 			unsigned have_blds = server ? server->age_buildings(player_index()) : unsigned(e->gv.hud.age_blds);
 			if (!gear && have_blds < 2) {
-				std::string msg = tr("Cần 2 nhà đời ") + std::to_string(dev.age);
+				std::string msg = tr("Cần 2 loại nhà khác nhau ở đời ") + std::to_string(dev.age);
 				return notify(msg.c_str());
 			}
 			if (!res.can_afford(dev.cost(gear))) return notify(tr("Chưa đủ tài nguyên để nghiên cứu"));
@@ -613,7 +685,8 @@ bool UICache::bb_action(int action) {
 		mobile_panel=bb::build_menu;
 		auto *host=dynamic_cast<Server *>(e->server.get());
 		auto dev=host ? host->development(player_index()) : e->gv.hud.dev;
-		auto need=build_requirement(type,dev,player_index(),all,e->gv.players[player_index()].init.civilization());
+		auto need=build_requirement(type,dev,player_index(),all,e->gv.players[player_index()].init.civilization(),
+			host && type == EntityType::town_center && host->can_found_nomad_center(player_index()));
 		if (!need.empty()) return notify(need.c_str());
 		if (!res.can_afford(e->gv.players[player_index()].init.cost(type))) return notify(tr("Chưa đủ tài nguyên để xây"));
 		place_type = (int)type;

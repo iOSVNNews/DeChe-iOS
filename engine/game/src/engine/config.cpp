@@ -64,6 +64,7 @@ std::array<unsigned, MAX_PLAYERS> Config::match_teams(unsigned n, unsigned seed)
 void Config::reset() {
 	pace = 1;
 	player_start_age = ai_start_age = 1;
+	victory_mode = 0; score_target = 900; time_years = 9000;
 	language = UiLanguage::Vietnamese;
 	set_ui_language(language);
 	path.clear();
@@ -75,6 +76,7 @@ void Config::reset() {
 ipStatus Config::load(const std::string &path) {
 	ZoneScoped;
 	player_start_age = ai_start_age = 1;
+	victory_mode = 0; score_target = 900; time_years = 9000;
 	language = UiLanguage::Vietnamese;
 	set_ui_language(language);
 	IniParser ini(path.c_str());
@@ -106,8 +108,12 @@ ipStatus Config::load(const std::string &path) {
 	if (ini.try_clamp("match", "random_map", choice, 0, 9) == ipStatus::ok) random_map = (int)choice;
 	if (ini.try_clamp("match", "random_size", choice, 0, 3) == ipStatus::ok) random_size = (int)choice;
 	if (ini.try_clamp("match", "team_mode", choice, 0, 5) == ipStatus::ok) team_mode = (int)choice;
-	if (ini.try_clamp("match", "player_start_age", choice, 1, 4) == ipStatus::ok) player_start_age = int(choice);
-	if (ini.try_clamp("match", "ai_start_age", choice, 1, 4) == ipStatus::ok) ai_start_age = int(choice);
+	if (ini.try_clamp("match", "player_start_age", choice, 0, 5) == ipStatus::ok) player_start_age = int(choice);
+	if (ini.try_clamp("match", "ai_start_age", choice, 1, 5) == ipStatus::ok) ai_start_age = int(choice);
+	if (ini.try_clamp("match", "victory_mode", choice, 0, 2) == ipStatus::ok) victory_mode = int(choice);
+	if (ini.try_clamp("match", "score_target", choice, 1, ScoreGoal::max_points) == ipStatus::ok) score_target = int(choice);
+	if (ini.try_clamp("match", "time_years", choice, 3000, 15000) == ipStatus::ok &&
+	    ScoreGoal{ScoreMode::time, unsigned(choice)}.valid()) time_years = int(choice);
 	if (ini.try_clamp("match", "color", choice, 0, 8) == ipStatus::ok) player_color = (int)choice;
 	if (ini.try_clamp("match", "last_sector", choice, 0, 8) == ipStatus::ok) last_sector = unsigned(choice);
 	if (ini.try_clamp("match", "brightness", choice, 0, 2) == ipStatus::ok) brightness = int(choice);
@@ -168,6 +174,9 @@ void Config::save(const std::string &path) {
 	ini.add_cache("match", "team_mode", (double)team_mode);
 	ini.add_cache("match", "player_start_age", double(player_start_age));
 	ini.add_cache("match", "ai_start_age", double(ai_start_age));
+	ini.add_cache("match", "victory_mode", double(victory_mode));
+	ini.add_cache("match", "score_target", double(score_target));
+	ini.add_cache("match", "time_years", double(time_years));
 	ini.add_cache("match", "last_sector", double(last_sector));
 	ini.add_cache("match", "brightness", double(brightness));
 	ini.add_cache("match", "color", (double)player_color);

@@ -102,6 +102,9 @@ bool Server::process_match_cmd(const Peer &p, const NetMatchCmd &c) {
 	case MatchCmdType::cycle_speed:
 		if (m_running) cycle_speed();
 		return true;
+	case MatchCmdType::trade_goods:
+		if (opt_pid) select_trade_good(*opt_pid, IdPoolRef(c.a, c.b), c.c);
+		return true;
 	case MatchCmdType::cycle_stance: {
 		if (!opt_pid.has_value()) return true;
 		IdPoolRef er(c.a, c.b);

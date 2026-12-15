@@ -1,12 +1,16 @@
 #include "classic_cheats.hpp"
+#include "pc_campaign_heroes.hpp"
 #include "../localization.hpp"
 #include "../server.hpp"
+#include "repair.hpp"
 #ifdef BB_IOS
 #include "bb_diagnostics.hpp"
 #endif
 #include "pc_random_maps.hpp"
 #include "techtree.hpp"
 #include "campaign_goals.hpp"
+#include "campaign_identity.hpp"
+#include "pc_clock.hpp"
 
 #include "../legacy/legacy.hpp"
 
@@ -143,7 +147,8 @@ void World::create_terrain() {
 	if (map_mode == 1 && t.random_map_pc(random_map, (unsigned)std::max(2, int(scn.players.size()) - int(first_player_idx)), pc_tiles)) {
 		printf("[map] PC random map %u (%s) %u x %u\n", random_map, pc_random_maps[random_map].title, t.w, t.h);
 	} else if (map_mode == 2) {
-		campaign_loaded = t.campaign_scenario(game_root, map_index, pc_tiles, campaign_data);
+		campaign_loaded = t.campaign_scenario(game_root, map_index, pc_tiles, campaign_data,
+		                                      match_mode == MatchMode::Offline);
 		campaign_briefing = campaign_data.instructions;
 		if (!campaign_loaded) t.generate();
 		else printf("[map] PC campaign scenario %u x %u (%zu objects)\n", t.w, t.h, campaign_data.objects.size());
@@ -170,25 +175,32 @@ void World::set_gate(int x, int y, unsigned pid) {
 }
 
 bool WorldView::try_convert(Entity &e, Entity &aggressor) {
-	unsigned need = e.civ_tag == "Macedonian" ? 6 : 3;
-	if (e.stats.hp * 2 < e.stats.maxhp) need = std::max(1u, need - 1);
-	if (++e.convert_progress < need) {
-		if (aggressor.has(Upgrade::astrology) && e.convert_progress < need) ++e.convert_progress;
-		if (aggressor.has(Upgrade::martyrdom) && e.convert_progress < need) ++e.convert_progress;
-		if (e.convert_progress < need) return false;
-	}
+	if (aggressor.target_ref != e.ref || !aggressor.can_convert(e, is_allied(aggressor.playerid, e.playerid)) ||
+	    !aggressor.in_range(e)) return false;
+
+	// Deterministic approximation: three chants for ordinary units, with
+	// resistance from the PC manuals. Progress belongs to this priest/order.
+	unsigned need = 3;
+	if (is_boat(e.type) || e.type == EntityType::chariot || e.type == EntityType::chariot_archer) need *= 2;
+	if (!e.is_building() && e.civ_tag == "Macedonian") need *= 4;
+	if (aggressor.has(Upgrade::astrology)) need = (need * 10 + 6) / 13;
+	if (++aggressor.convert_progress < need) return false;
+	aggressor.convert_progress = 0;
+	aggressor.work_credit = 1000 * DEFAULT_TICKS_PER_SECOND;
+
+	// Cancel the previous owner's orders. Passengers keep their own allegiance.
+	const unsigned previous = e.playerid;
+	w.players.at(previous).lost_entity(e.ref, false);
+	if (e.is_building()) w.train_queues.erase(e.ref);
+	else e.task_cancel(true);
+	e.unload_pending = false;
 	e.convert_progress = 0;
-
-	for (Player &p : w.players)
-		p.lost_entity(e.ref, false);
-
-	unsigned player = aggressor.playerid;
-
+	const unsigned player = aggressor.playerid;
 	e.playerid = player;
+	if (e.is_building()) w.prune_research(previous);
 	e.civ_tag = w.players.at(player).init.civilization();
-	if (e.type == EntityType::gate && e.is_alive() && !e.is_constructing())
-		w.set_gate(int(std::round(e.x)), int(std::round(e.y)), player);
 	w.players.at(player).new_entity(e);
+	++w.players.at(player).achievements.conversions;
 
 	return true;
 }
@@ -208,7 +220,58 @@ bool WorldView::board_unit(Entity &unit, Entity &ship) {
 	return true;
 }
 
+static int sight_radius(const Entity &e) {
+	int r = 4;
+	if (const auto *hero = campaign::hero(e.type)) {
+		r = int(hero->sight);
+		if (!r) return 0;
+	}
+	else if (e.is_building()) {
+		r = e.is_constructing() ? 3 :
+			e.type == EntityType::town_center ? 7 :
+			e.type == EntityType::tower ? (8 + (e.civ_tag == "Choson" ? 2 : 0)) : 5;
+	} else {
+		switch (e.type) {
+		case EntityType::ballista: r = 9; break;
+		case EntityType::catapult_trireme: case EntityType::juggernaught:
+			r = (e.type == EntityType::juggernaught ? 13 : 12) + (e.has(Upgrade::engineering) ? 2 : 0);
+			break;
+		case EntityType::scout: case EntityType::horse_archer: case EntityType::chariot: case EntityType::chariot_archer: r = 7; break;
+		case EntityType::slinger: r = 4 + int(e.has(Upgrade::stone)) + int(e.has(Upgrade::siege_craft)); break;
+		case EntityType::warship: case EntityType::fire_galley: r = 7; break;
+		case EntityType::fishing_boat: case EntityType::transport_boat: case EntityType::trade_boat: r = 6; break;
+		case EntityType::archer: case EntityType::cavalry: case EntityType::camel:
+		case EntityType::swordsman: case EntityType::elephant_archer: r = 5; break;
+		case EntityType::bigdaddy: case EntityType::big_momma: case EntityType::photon_man:
+		case EntityType::emc2: case EntityType::pow: case EntityType::medusa:
+		case EntityType::stormbilly: r = 9; break;
+		default: r = 4; break;
+		}
+	}
+	// DAT bonus excludes naval combat class 22.
+	if (e.civ_tag == "Macedonian" && !e.is_building() && !is_catapult_ship(e.type)) r += 2;
+	return r;
+}
+
+std::optional<CampaignStance> WorldView::campaign_stance(unsigned from, unsigned to) const {
+	if (!w.uses_campaign_stances() || !from || !to || from == to || from > 8 || to > 8 ||
+	    from >= w.players.size() || to >= w.players.size()) return std::nullopt;
+	return CampaignStance(w.campaign_data.players[from - 1].diplomacy[to - 1]);
+}
+
+// Original manual, Diplomacy: Neutral protects civilians, not nearby
+// military or buildings. Scouts do not initiate attacks against enemies.
+bool WorldView::campaign_auto_target(const Entity &unit, const Entity &target) const {
+	const auto rel = campaign_stance(unit.playerid, target.playerid);
+	if (!rel) return true;
+	if (*rel == CampaignStance::ally) return false;
+	if (*rel == CampaignStance::enemy) return unit.type != EntityType::scout;
+	return (target.is_building() || is_soldier(target.type)) &&
+	       std::hypot(unit.x - target.x, unit.y - target.y) <= sight_radius(unit);
+}
+
 bool WorldView::is_allied(unsigned pid_a, unsigned pid_b) const {
+	if (const auto rel = campaign_stance(pid_a, pid_b)) return *rel == CampaignStance::ally;
 	if (pid_a == pid_b) return true;
 	if (pid_a >= w.players.size() || pid_b >= w.players.size()) return false;
 	unsigned ta = w.players[pid_a].init.team, tb = w.players[pid_b].init.team;
@@ -219,17 +282,79 @@ const Development *WorldView::player_dev(unsigned pid) const {
 	return pid < w.players.size() ? &w.players[pid].development : nullptr;
 }
 
-Entity *WorldView::find_trade_partner(const Entity &ship, IdPoolRef avoid) {
-	Entity *best = nullptr;
-	float best_d = -1.f;
-	for (auto &kv : w.entities) {
-		Entity &d = kv.second;
-		if (d.ref == avoid || d.type != EntityType::dock || !d.is_alive() || d.is_constructing()) continue;
-		if (!is_allied(ship.playerid, d.playerid)) continue;
-		float dist = std::hypot(d.x - ship.x, d.y - ship.y);
-		if (dist > best_d && can_dock(ship,d)) { best_d = dist; best = &d; }
+// The Trade lesson and the PC manual (Trading, pp. 33–34) describe a
+// paid exchange at a foreign dock, then a deposit at one of our own.
+// target_ref is the current destination; drop remembers the selected
+// foreign dock on the homeward leg. A legacy drop alone is never payment.
+bool WorldView::trade_tick(Entity &ship) {
+	auto stop = [&]() {
+		ship.target_ref = ship.drop = invalid_ref;
+		ship.route.clear();
+		return ship.try_state(EntityState::alive);
+	};
+	auto sail = [&](Entity &dock) {
+		ship.target_ref = dock.ref;
+		ship.target_x = dock.x;
+		ship.target_y = dock.y;
+		ship.route.clear();
+		ship.try_state(EntityState::attack_follow);
+		return true;
+	};
+	auto home = [&]() -> Entity * {
+		Entity *best = nullptr;
+		float nearest = FLT_MAX;
+		for (auto &kv : w.entities) {
+			Entity &d = kv.second;
+			if (d.playerid != ship.playerid || !ship.can_trade(d)) continue;
+			const float dist = std::hypot(d.x - ship.x, d.y - ship.y);
+			if (dist < nearest && can_dock(ship, d)) { nearest = dist; best = &d; }
+		}
+		return best;
+	};
+
+	Entity *dock = try_get(ship.target_ref);
+	const bool laden = ship.cargo.gold > 0;
+	if (!dock || !ship.can_trade(*dock) || (dock->playerid == ship.playerid) != laden) {
+		// A destroyed/converted home dock cannot receive gold. Keep the
+		// already-paid cargo even if the player must later build another.
+		if (laden) {
+			if (auto *next = home()) return sail(*next);
+		}
+		return stop();
 	}
-	return best;
+	if (!ship.in_range(*dock)) {
+		ship.try_state(EntityState::attack_follow);
+		ship.target_x = dock->x;
+		ship.target_y = dock->y;
+		return ship.move(*this, dock);
+	}
+
+	auto &owner = w.players.at(ship.playerid);
+	if (laden) {
+		// Not mining: neither Coinage nor worker yield bonuses apply.
+		const int before = owner.res.gold;
+		owner.res.gold = std::min(owner.res.gold, max_resource_value - ship.cargo.gold) + ship.cargo.gold;
+		owner.achievements.gold += std::max(0, owner.res.gold - before);
+		w.resources_out.emplace(ship.playerid);
+		ship.cargo = {};
+		auto *next = try_get(ship.drop);
+		ship.drop = invalid_ref;
+		if (next && ship.can_trade(*next) && next->playerid != ship.playerid) return sail(*next);
+		return stop();
+	}
+
+	const auto price = ship.trade_status().price();
+	if (!owner.res.can_afford(price)) return ship.try_state(EntityState::alive); // wait at the foreign dock
+	auto *next = home();
+	if (!next) return stop(); // no reachable deposit site, no charge
+	owner.res -= price;
+	w.resources_out.emplace(ship.playerid);
+	// Keep this port's base rates pending a verified PC distance curve.
+	// Rise of Rome: Palmyrans earn double per trip, not a worker bonus.
+	const int base = ship.has(Upgrade::merchant_ship) ? 32 : 24;
+	ship.cargo.gold = base * (owner.init.civilization() == "Palmyran" ? 2 : 1);
+	ship.drop = dock->ref;
+	return sail(*next);
 }
 
 const std::string &WorldView::civ_name(unsigned player) const {
@@ -239,6 +364,7 @@ const std::string &WorldView::civ_name(unsigned player) const {
 
 void WorldView::building_done(Entity &bld) {
 	w.dirty_entities.emplace(bld.ref);
+	if (bld.type == EntityType::temple) ++w.players.at(bld.playerid).achievements.temples;
 	if (bld.type == EntityType::gate) w.set_gate(int(std::round(bld.x)), int(std::round(bld.y)), bld.playerid);
 }
 
@@ -262,6 +388,7 @@ Entity *WorldView::drop_site(const Entity &worker) {
 
 void WorldView::collect(unsigned player, const Resources &res) {
 	Player &p = w.players.at(player);
+	const int before = p.res.gold;
 	p.res += res;
 	// Accumulate fractional civilization bonuses across deliveries.
 	const auto &civ = p.init.civilization();
@@ -275,6 +402,7 @@ void WorldView::collect(unsigned player, const Resources &res) {
 	bonus(res.gold, p.yield_credit.gold, p.res.gold, civ == "Egyptian");
 	bonus(res.stone, p.yield_credit.stone, p.res.stone, civ == "Babylonian");
 	p.res.clamp();
+	p.achievements.gold += std::max(0, p.res.gold - before);
 	w.resources_out.emplace(player);
 }
 
@@ -390,23 +518,35 @@ void World::tick_entities() {
 	WorldView wv(*this);
 	died_entities.clear();
 	killed_entities.clear();
+	// Credit only the transition from alive to dead caused by this attack.
+	// Conversion, hiding, deletion, resource exhaustion and decay are not kills.
+	auto credit = [&](unsigned attacker, const Entity &victim, bool complete) {
+		if (victim.is_building()) players[attacker].killed_building();
+		else players[attacker].killed_unit();
+		if (!campaign_kills.map) return;
+		const auto leader = campaign_entity_ids.find(2722);
+		campaign_kills.record(attacker, victim, complete,
+		                      leader != campaign_entity_ids.end() && leader->second == victim.ref);
+	};
 
+	// Only reused during this pass, before any dead entities are erased.
+	std::vector<Entity *> targets;
 	for (auto &kv : entities) {
 		Entity &ent = kv.second;
 
 		if (ent.type==EntityType::tower && ent.state==EntityState::alive) {
 			if (ent.cooldown) { --ent.cooldown; continue; }
-			Entity *enemy=nearest_enemy(ent, float(ent.attack_range()));
+			Entity *enemy=nearest_enemy(ent, float(ent.attack_range()), &targets);
 			unsigned cd = enemy ? pc::tower.reload_ms*DEFAULT_TICKS_PER_SECOND/1000 : DEFAULT_TICKS_PER_SECOND/2;
 			if (enemy && (ent.civ_tag == "Roman" || ent.has(Upgrade::ballista_tower))) cd = std::max(1u, cd * 3 / 4);
 			ent.cooldown = cd;
 			if (enemy) {
+				const bool complete = !enemy->is_constructing();
 				enemy->hit(wv,ent);
 				dirty_entities.emplace(enemy->ref);
 				if (!enemy->is_alive()) {
 					died_entities.emplace(enemy->ref);
-					if (enemy->is_building()) players[ent.playerid].killed_building();
-					else players[ent.playerid].killed_unit();
+					credit(ent.playerid, *enemy, complete);
 				}
 			}
 			continue;
@@ -418,12 +558,11 @@ void World::tick_entities() {
 		    (fog_ticks & 7) == (unsigned(ent.ref.first) & 7)) {
 			Entity *prey = nullptr;
 			float best_p = 3.5f * 3.5f;
-			for (auto &pkv : entities) {
-				Entity &u = pkv.second;
+			auto consider_prey = [&](Entity &u) {
 				if (!u.is_alive() || u.is_garrisoned() || u.playerid < first_player_idx ||
-				    u.is_building() || is_boat(u.type) || u.type == EntityType::bird1) continue;
+				    u.is_building() || is_boat(u.type) || u.type == EntityType::bird1) return;
 				float d2 = (u.x - ent.x) * (u.x - ent.x) + (u.y - ent.y) * (u.y - ent.y);
-				if (d2 >= best_p) continue;
+				if (d2 >= best_p) return;
 				bool near_tc = false;
 				for (const auto &tckv : entities) {
 					const Entity &tc = tckv.second;
@@ -431,10 +570,24 @@ void World::tick_entities() {
 					    std::hypot(tc.x - u.x, tc.y - u.y) < 10.f) { near_tc = true; break; }
 				}
 				if (!near_tc) { best_p = d2; prey = &u; }
+			};
+			// Predators only chase player units, so the same ordered candidate
+			// list is valid once the first tower or soldier has populated it.
+			if (!targets.empty()) {
+				for (auto *u : targets) consider_prey(*u);
+			} else {
+				for (auto &pkv : entities) consider_prey(pkv.second);
 			}
 			if (prey) ent.task_attack(*prey);
 		}
 
+		if (is_conversion_unit(ent.type) && ent.work_credit) {
+			// PC resource 35 starts at 2 faith/s. The documented +50% and
+			// +30% bonuses affect rejuvenation only, never healing or attack speed.
+			const unsigned recovery = 20 + (ent.has(Upgrade::fanaticism) ? 10 : 0) +
+			                          (ent.civ_tag == "Babylonian" ? 6 : 0);
+			ent.work_credit -= std::min(ent.work_credit, recovery);
+		}
 		if (ent.cooldown) --ent.cooldown;
 		bool alive = ent.is_alive();
 		bool dirty = ent.tick(wv), tdirty = false;
@@ -449,10 +602,10 @@ void World::tick_entities() {
 			died_entities.emplace(ent.ref);
 
 		if (ent.is_alive() && ent.state == EntityState::alive && is_soldier(ent.type) && !is_boat(ent.type) &&
-		    (fog_ticks & 3) == (unsigned(ent.ref.first) & 3)) {
+		    !is_conversion_unit(ent.type) && (fog_ticks & 3) == (unsigned(ent.ref.first) & 3)) {
 			float rad = ent.stance == UnitStance::stand_ground ? float(ent.attack_range()) + 0.5f :
 				ent.stance == UnitStance::defensive ? float(ent.attack_range()) + 3.0f : float(ent.attack_range()) + 6.0f;
-			if (Entity *foe = nearest_enemy(ent, rad)) {
+			if (Entity *foe = nearest_enemy(ent, rad, &targets)) {
 				if (ent.stance != UnitStance::stand_ground || ent.in_range(*foe)) {
 					if (ent.task_attack(*foe)) dirty = true;
 				}
@@ -472,6 +625,29 @@ void World::tick_entities() {
 			case EntityState::attack: {
 				Entity *t = entities.try_get(ent.target_ref);
 
+				if (repair::ordered(ent)) {
+					if (!t || !repair::eligible(ent, *t) || !repair::adjacent(ent.x, ent.y, *t)) {
+						dirty |= ent.task_cancel(true);
+						break;
+					}
+					auto &owner = players.at(ent.playerid);
+					const auto step = repair::next(*t, owner.init.cost(t->type));
+					if (!owner.res.can_afford(step.price)) {
+						dirty |= ent.task_cancel(true);
+						break;
+					}
+					t->build_ticks = step.credit;
+					if (step.hp) {
+						owner.res -= step.price;
+						t->stats.hp += step.hp;
+						dirty_entities.emplace(t->ref);
+						if (step.price.wood || step.price.food || step.price.gold || step.price.stone)
+							resources_out.emplace(ent.playerid);
+						if (t->stats.hp == t->stats.maxhp) dirty |= ent.task_cancel(true);
+					}
+					break;
+				}
+
 				if (!t || !t->is_alive() || t->is_garrisoned()) {
 					ent.task_cancel();
 					dirty = true;
@@ -481,7 +657,7 @@ void World::tick_entities() {
 				bool harvesting = ent.can_farm(*t) || ent.type==EntityType::fishing_boat || (is_worker(ent.type) && is_resource(t->type) &&
 					!is_live_animal(t->type) && (!is_tree(t->type) || t->type==EntityType::dead_tree1 || t->type==EntityType::dead_tree2));
 				bool building=ent.can_build(*t);
-				bool healing=ent.can_heal(*t);
+				bool healing=is_conversion_unit(ent.type) && ent.can_heal(*t, wv.is_allied(ent.playerid, t->playerid));
 				bool combat=!building && !harvesting && !healing && (!is_resource(t->type) || is_live_animal(t->type));
 				if (building || (harvesting ? ent.gather_tick(t->type) : (combat || healing) ? !ent.cooldown : !more)) {
 					if (combat || healing) {
@@ -489,16 +665,21 @@ void World::tick_entities() {
 						ent.cooldown=std::max(1u,ms*DEFAULT_TICKS_PER_SECOND/1000);
 					}
 					bool was_alive = t->is_alive();
+					const bool complete = !t->is_constructing();
 					if (was_alive) {
 						dirty |= t->hit(wv, ent);
 						dirty_entities.emplace(t->ref);
-						if (combat && (ent.type==EntityType::catapult || ent.type==EntityType::war_elephant ||
+						const auto *hero = campaign::hero(ent.type);
+						if (combat && ((hero && hero->splash > 0) || ent.type==EntityType::catapult || is_catapult_ship(ent.type) ||
+						               ent.type==EntityType::war_elephant ||
 						               ent.type==EntityType::bigdaddy || ent.type==EntityType::emc2) && !is_resource(t->type)) {
-							if (ent.type!=EntityType::war_elephant) spawn_particle(ParticleType::explode1, t->x, t->y);
+							if (ent.type!=EntityType::war_elephant && ent.type!=EntityType::hero_hannibal) spawn_particle(ParticleType::explode1, t->x, t->y);
 							const bool big_bertha = match_mode == MatchMode::Offline && scn.cheating &&
 							                        ent.type == EntityType::catapult &&
 							                        ent.bonus_range == classic_cheats::big_bertha_range;
-							float rad = (ent.type==EntityType::bigdaddy || ent.type==EntityType::emc2) ? 2.0f :
+							float rad = hero && hero->splash > 0 ? hero->splash :
+								ent.type==EntityType::catapult_trireme ? 1.f : ent.type==EntityType::juggernaught ? 1.5f :
+								(ent.type==EntityType::bigdaddy || ent.type==EntityType::emc2) ? 2.0f :
 								ent.type==EntityType::catapult ? (big_bertha ? classic_cheats::big_bertha_blast_radius : 1.6f) : 1.2f;
 							unsigned splash = std::max(1u, ent.stats.attack / (ent.type==EntityType::war_elephant ? 3u : 2u));
 							for (auto &skv : entities) {
@@ -506,16 +687,15 @@ void World::tick_entities() {
 								if (other.ref==t->ref || !other.is_alive() || other.is_garrisoned() || other.playerid==Player::gaia ||
 								    other.playerid==ent.playerid || is_resource(other.type)) continue;
 								if (ent.type==EntityType::war_elephant && other.is_building()) continue;
-								unsigned my_team = players[ent.playerid].init.team;
-								if (my_team && my_team==players[other.playerid].init.team) continue;
+								if (wv.is_allied(ent.playerid, other.playerid)) continue;
 								if (std::hypot(other.x - t->x, other.y - t->y) <= rad) {
+									const bool built = !other.is_constructing();
 									other.stats.hp = other.stats.hp <= splash ? 0 : other.stats.hp - splash;
 									if (!other.stats.hp) other.die();
 									dirty_entities.emplace(other.ref);
 									if (!other.is_alive()) {
 										died_entities.emplace(other.ref);
-										if (other.is_building()) players[ent.playerid].killed_building();
-										else players[ent.playerid].killed_unit();
+										credit(ent.playerid, other, built);
 									}
 								}
 							}
@@ -539,10 +719,7 @@ void World::tick_entities() {
 						} else if (t->type==EntityType::farm && harvesting) {
 							killed_entities.emplace(t->ref);
 						} else if (t->playerid != Player::gaia && ent.playerid != Player::gaia) {
-							if (is_building(t->type))
-								players[ent.playerid].killed_building();
-							else
-								players[ent.playerid].killed_unit();
+							credit(ent.playerid, *t, complete);
 						}
 					}
 				}
@@ -586,7 +763,7 @@ void World::tick_entities() {
 			t.add_building(ent.type,ent.x,ent.y,false);
 			if (ent.type == EntityType::gate) set_gate(int(std::round(ent.x)), int(std::round(ent.y)), 0);
 		}
-		players[ent.playerid].lost_entity(ref);
+		players[ent.playerid].lost_entity(ref, !ent.is_building());
 	}
 
 	// now iterate all killed entities
@@ -612,6 +789,7 @@ void World::tick_particles() {
 
 void World::tick_players() {
 	ZoneScoped;
+	if (standard_wonders && gameover) return; // A Wonder already ended this simulation tick.
 
 	// collect dead players, skip gaia cuz gaia is immortal
 	for (unsigned i = first_player_idx; i < players.size(); ++i) {
@@ -643,14 +821,46 @@ void World::tick_players() {
 		}
 	}
 
+	if (scored_skirmish()) {
+		evaluate_score_goal();
+		return;
+	}
+
 	// Scenario goals take priority over skirmish victory, even after an
 	// opponent disappears. Ownership updates at the same one-second cadence.
 	if (match_mode == MatchMode::Offline && map_mode == 2 && campaign_loaded) {
-		if (const auto *rule = campaign::rule(map_index)) {
+		// Xenophon's P5 has exactly one active record: four P1 villagers.
+		// Its separate P1 object-to-object distance is not inferred here.
+		if (campaign_kills.map == 37 && campaign_kills.winner() == 5) { stop(players[5].init.team); return; }
+		if (const auto *rule = campaign::rule(map_index);
+		    rule && rule->applies_to(campaign_briefing, !campaign_entity_ids.empty(), campaign_kills.map != 0)) {
 			if (!players[1].alive) { stop(0); return; }
-			if (strategy_ticks % DEFAULT_TICKS_PER_SECOND == 0) {
-				unsigned winner = rule->winner({entities, players});
-				if (winner && winner < players.size()) stop(players[winner].init.team);
+			if (map_index == 2) {
+				for (auto &kv : entities) {
+					auto &site = kv.second;
+					if (site.type != EntityType::discovery_site) continue;
+					unsigned mask = unsigned(site.subimage);
+					const unsigned before = mask;
+					for (const auto &other : entities) {
+						const auto &u = other.second;
+						if (u.playerid < first_player_idx || u.playerid >= players.size() ||
+						    (mask & (1u << u.playerid)) || !u.is_alive() || u.is_garrisoned() ||
+						    is_building(u.type) || is_resource(u.type) || is_objective(u.type) ||
+						    is_boat(u.type) || u.type == EntityType::bird1) continue;
+						if (std::abs(u.x - site.x) <= 1.f && std::abs(u.y - site.y) <= 1.f)
+							mask |= 1u << u.playerid;
+					}
+					if (mask != before) {
+						site.subimage = float(mask);
+						dirty_entities.emplace(site.ref);
+					}
+				}
+			}
+			if (map_index == 2 || map_index == 14 || map_index == campaign::xenophon_map ||
+			    campaign_kills.winner() || strategy_ticks % DEFAULT_TICKS_PER_SECOND == 0) {
+				unsigned winner = rule->winner({entities, players, &campaign_entity_ids, &campaign_kills});
+				if (winner == campaign::mission_lost) stop(0);
+				else if (winner && winner < players.size()) stop(players[winner].init.team);
 			}
 			return;
 		}
@@ -688,6 +898,49 @@ void World::tick_players() {
 	}
 }
 
+// Original PC manual, "Choosing a victory condition": average *all*
+// teammates, not just survivors. Cross-multiply instead of rounding a
+// team's average. A player with a dead teammate cannot shed that score.
+void World::evaluate_score_goal() {
+	const bool timed = score_goal.mode == ScoreMode::time;
+	if (timed && strategy_ticks < score_goal.deadline()) return;
+	// In Score, check after each simulation update, including the tick that
+	// crosses the threshold. Fog changes only on visibility updates.
+	refresh_scores(timed || fog_ticks % 4 == 0 || strategy_ticks == 1);
+	struct Team {
+		int64_t points = 0;
+		unsigned members = 0;
+		bool competing = false;
+	};
+	std::map<unsigned, Team> teams;
+	const campaign::State state{entities, players};
+	for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
+		auto &p = players[pid];
+		auto &team = teams[p.init.team ? p.init.team : pid];
+		team.points += p.get_score().score;
+		++team.members;
+		if (p.alive && (timed || state.conquest_survivor(pid))) team.competing = true;
+	}
+	unsigned surviving = 0, winner = 0;
+	Team best{};
+	bool tie = false;
+	for (const auto &[id, team] : teams) {
+		if (!team.competing) continue;
+		++surviving;
+		const auto comparison = team.points * best.members - best.points * team.members;
+		if (!winner || comparison > 0) {
+			best = team;
+			winner = id;
+			tie = false;
+		} else if (!comparison) tie = true;
+	}
+	if (!timed && surviving > 1 && best.points < int64_t(score_goal.target) * best.members) return;
+	// The published rules do not specify exact ties. Our local policy is
+	// a draw, never an arbitrary win based on map order or player number.
+	drawn = tie || !winner;
+	stop(drawn ? 0 : winner);
+}
+
 void World::stop(unsigned team) {
 	ZoneScoped;
 	gameover = true;
@@ -697,11 +950,13 @@ void World::stop(unsigned team) {
 	else
 		puts("gameover. no winner");
 
+	// Publish any offline score match team changes before the client
+	// resolves victory; keep the existing network sequence elsewhere.
+	if (scored_skirmish()) send_scores();
 	NetPkg pkg;
 	pkg.set_gameover(team);
 	s->broadcast(pkg);
-
-	send_scores();
+	if (!scored_skirmish()) send_scores();
 }
 
 void World::update_fog() {
@@ -714,34 +969,20 @@ void World::update_fog() {
 		for (auto &fog : player_fog) std::fill(fog.begin(), fog.end(), uint8_t(2));
 		return;
 	}
+	const bool directed = uses_campaign_stances();
+	if (directed && (campaign_sight.size() != players.size() || campaign_sight.front().size() != size_t(t.w) * t.h))
+		campaign_sight.assign(players.size(), std::vector<uint8_t>(size_t(t.w) * t.h, base_v));
 	if (scn.fog_of_war) {
 		for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
 			for (auto &v : player_fog[pid]) if (v == 2) v = 1;
+			if (directed) for (auto &v : campaign_sight[pid]) if (v == 2) v = 1;
 		}
 	}
 	for (const auto &kv : entities) {
 		const Entity &e = kv.second;
 		if (e.playerid < first_player_idx || e.playerid >= players.size() || !e.is_alive() || e.is_garrisoned()) continue;
-		int r = 4;
-		if (e.is_building()) {
-			r = e.is_constructing() ? 3 :
-				e.type == EntityType::town_center ? 7 :
-				e.type == EntityType::tower ? (8 + (e.civ_tag == "Choson" ? 2 : 0)) : 5;
-		} else {
-			switch (e.type) {
-			case EntityType::ballista: r = 9; break;
-			case EntityType::scout: case EntityType::horse_archer: case EntityType::chariot: case EntityType::chariot_archer:
-			case EntityType::warship: case EntityType::fire_galley: r = 7; break;
-			case EntityType::fishing_boat: case EntityType::transport_boat: case EntityType::trade_boat: r = 6; break;
-			case EntityType::archer: case EntityType::cavalry: case EntityType::camel: case EntityType::slinger:
-			case EntityType::swordsman: case EntityType::elephant_archer: r = 5; break;
-			case EntityType::bigdaddy: case EntityType::big_momma: case EntityType::photon_man:
-			case EntityType::emc2: case EntityType::pow: case EntityType::medusa:
-			case EntityType::stormbilly: r = 9; break;
-			default: r = 4; break;
-			}
-		}
-		if (e.civ_tag == "Macedonian" && !e.is_building()) r += 2;
+		const int r = sight_radius(e);
+		if (!r) continue;
 		int cx = int(std::round(e.x)), cy = int(std::round(e.y));
 		int y0 = std::max(0, cy - r), y1 = std::min(int(t.h) - 1, cy + r);
 		int x0 = std::max(0, cx - r), x1 = std::min(int(t.w) - 1, cx + r);
@@ -749,21 +990,30 @@ void World::update_fog() {
 		for (int yy = y0; yy <= y1; ++yy) {
 			for (int xx = x0; xx <= x1; ++xx) {
 				int dx = xx - cx, dy = yy - cy;
-				if (dx * dx + dy * dy <= r * r) fog[size_t(yy) * t.w + xx] = 2;
+				if (dx * dx + dy * dy <= r * r) {
+					const auto idx = size_t(yy) * t.w + xx;
+					fog[idx] = 2;
+					if (directed) campaign_sight[e.playerid][idx] = 2;
+				}
 			}
 		}
 	}
-	// Writing shares explored and active vision across allied teammates.
+	// Only mutual alliances share Writing. In a campaign A can be
+	// allied to B and C while B and C fight. Read the pre-share views
+	// so this does not reveal C to B through A, now or on a later tick.
+	const auto &before = directed ? campaign_sight : player_fog;
+	const WorldView view(*this);
 	for (unsigned a = first_player_idx; a < players.size(); ++a) {
 		if (!players[a].init.team || !players[a].development.learned(Upgrade::writing)) continue;
 		for (unsigned b = first_player_idx; b < players.size(); ++b) {
-			if (a == b || players[b].init.team != players[a].init.team) continue;
+			if (a == b || !view.is_allied(a, b) || !view.is_allied(b, a)) continue;
 			auto &fa = player_fog[a];
 			auto &fb = player_fog[b];
+			const auto &src_a = before[a];
+			const auto &src_b = before[b];
 			for (size_t i = 0; i < fa.size(); ++i) {
-				uint8_t mval = std::max(fa[i], fb[i]);
-				fa[i] = mval;
-				fb[i] = mval;
+				fa[i] = std::max(fa[i], src_b[i]);
+				fb[i] = std::max(fb[i], src_a[i]);
 			}
 		}
 	}
@@ -780,16 +1030,76 @@ void World::tick() {
 	tick_training();
 	tick_strategy();
 	tick_particles();
-	tick_players();
-	if (++fog_ticks % 4 == 0) update_fog();
+	if (scored_skirmish()) {
+		if (++fog_ticks % 4 == 0) update_fog();
+		tick_players();
+	} else {
+		tick_players();
+		if (++fog_ticks % 4 == 0) update_fog();
+	}
 }
 
-void World::save_scores() {
+// Rebuild holdings on simulation steps, never on the UI render path.
+// Only Score mode needs per-tick holdings to catch first crossings. Gold, tributes, completed temples, research firsts, conversions
+// and combat are counted only at the successful simulation transition.
+void World::refresh_scores(bool territory) {
 	ZoneScoped;
-	player_achievements.clear();
+	for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
+		auto &p = players[pid];
+		auto &a = p.achievements;
+		a.military_size = a.villager_count = 0;
+		a.ruins = a.artifacts = a.wonders = a.technologies = 0;
+		for (unsigned id = 0; id < unsigned(Upgrade::count); ++id)
+			if (is_upgrade(Upgrade(id)) && p.development.completed.has(Upgrade(id))) ++a.technologies;
+		if (!territory) continue;
+		a.explored_tiles = 0;
+		a.explored_max = size_t(t.w) * t.h;
+		if (pid < player_fog.size()) {
+			const auto &fog = player_fog[pid];
+			a.explored_tiles = fog.size() - std::count(fog.begin(), fog.end(), uint8_t(0));
+		}
+	}
+	unsigned ruins = 0, artifacts = 0;
+	for (const auto &kv : entities) {
+		const auto &e = kv.second;
+		if (!e.is_alive() || e.is_constructing()) continue;
+		ruins += e.type == EntityType::ruins;
+		artifacts += e.type == EntityType::artifact;
+		if (e.playerid == Player::gaia) continue;
+		auto &a = players.at(e.playerid).achievements;
+		a.ruins += e.type == EntityType::ruins;
+		a.artifacts += e.type == EntityType::artifact;
+		a.wonders += e.type == EntityType::wonder;
+		if (is_soldier(e.type) || e.type == EntityType::tower) ++a.military_size;
+		else if (is_worker(e.type) || is_boat(e.type)) ++a.villager_count;
+	}
 
-	for (Player &p : players)
-		player_achievements.emplace_back(p.get_score());
+	// A tied category has no clear individual leader. Do not award a
+	// temporary bonus on the basis of player iteration order.
+	auto leader = [&](auto field) {
+		unsigned best_pid = 0;
+		uint64_t best = 0;
+		for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
+			const uint64_t value = players[pid].achievements.*field;
+			if (value > best) { best = value; best_pid = pid; }
+			else if (value == best) best_pid = 0;
+		}
+		return best_pid;
+	};
+	using A = PlayerAchievements;
+	const auto army = leader(&A::military_size), population = leader(&A::villager_count);
+	const auto exploration = leader(&A::explored_tiles), religion = leader(&A::conversions);
+	const auto research = leader(&A::technologies);
+	for (unsigned pid = first_player_idx; pid < players.size(); ++pid) {
+		auto &a = players[pid].achievements;
+		a.largest_army = pid == army;
+		a.largest_population = pid == population;
+		a.most_explored = pid == exploration;
+		a.most_conversions = pid == religion;
+		a.most_technologies = pid == research;
+		a.all_objectives = (ruins && a.ruins == ruins) || (artifacts && a.artifacts == artifacts);
+		players[pid].get_score();
+	}
 }
 
 /** Process all events sent from peers to us. */
@@ -891,6 +1201,9 @@ void World::push_hud_sync() {
 				h.stances[e.ref] = e.stance;
 			if (e.playerid == pid && e.type == EntityType::transport_boat && !e.passengers.empty())
 				h.cargos[e.ref] = uint16_t(e.passengers.size());
+			if (e.playerid == pid && e.type == EntityType::trade_boat &&
+			    (e.trade_good != TradeGood::wood || e.cargo.gold))
+				h.trades[e.ref] = e.trade_status();
 			if (e.playerid == pid && e.type == EntityType::farm)
 				h.farms[e.ref] = uint16_t(e.food_left);
 		}
@@ -959,21 +1272,17 @@ void World::push_scores() {
 	ZoneScoped;
 	NetPkg pkg;
 
-	// check player achievements score
-	assert(player_achievements.empty() || player_achievements.size() == players.size());
-
-	// skip gaia
+	// Compare all fields to the last broadcast, not to the score immediately
+	// before this tick. Losses, team changes or two offsetting categories
+	// can leave the total unchanged.
+	const bool initial = player_achievements.size() != players.size();
+	if (initial) player_achievements.resize(players.size());
 	for (unsigned i = first_player_idx; i < players.size(); ++i) {
-		PlayerAchievements pa(players[i].get_score());
-
-		if (i >= player_achievements.size() || player_achievements[i].score != pa.score ||
-		    player_achievements[i].age != pa.age) {
-			if (i >= player_achievements.size())
-				player_achievements.emplace_back(pa);
-
-			pkg.set_player_score(i, pa, players[i].init.team);
-			s->broadcast(pkg);
-		}
+		const auto pa = players[i].get_score();
+		if (!initial && player_achievements[i].same_score_packet(pa)) continue;
+		player_achievements[i] = pa;
+		pkg.set_player_score(i, pa, pa.team);
+		s->broadcast(pkg);
 	}
 }
 
@@ -991,12 +1300,9 @@ void World::push_resources() {
 }
 
 void World::send_scores() {
-	NetPkg pkg;
-
-	for (unsigned i = first_player_idx; i < players.size(); ++i) {
-		pkg.set_player_score(i, players[i].get_score(), players[i].init.team);
-		s->broadcast(pkg);
-	}
+	refresh_scores();
+	player_achievements.clear();
+	push_scores();
 }
 
 void World::send_resources() {
@@ -1109,7 +1415,7 @@ void World::entity_kill(WorldEvent &ev) {
 			spawn_particle(ParticleType::explode2, ent->x, ent->y);
 		}
 
-		players[ent->playerid].lost_entity(ref);
+		players[ent->playerid].lost_entity(ref, !ent->is_building());
 		dirty_entities.emplace(ent->ref);
 	}
 }
@@ -1163,25 +1469,15 @@ void World::entity_task(WorldEvent &ev) {
 		return;
 
 	switch (task.type) {
-		case EntityTaskType::upgrade: {
-			if (ent->state!=EntityState::alive || task.info_value>=unsigned(Upgrade::count)) break;
-			auto u=Upgrade(task.info_value);
-			auto &owner=players.at(ent->playerid);
-			auto &dev=owner.development;
-			if (lab_for(u)!=ent->type || !civ_allows_upgrade(owner.init.civilization(), u) ||
-			    !dev.can_learn(u) || !owner.res.can_afford(dev.price(u))) break;
-			owner.res-=dev.price(u);
-			resources_out.emplace(ent->playerid);
-			dev.project=u;
-			dev.lab=ent->ref;
-			dev.seconds=pc::techs[task.info_value].seconds;
+		case EntityTaskType::upgrade:
+			if (task.info_value < unsigned(Upgrade::count))
+				start_technology(*ent, Upgrade(task.info_value));
 			break;
-		}
 		case EntityTaskType::advance:
 		case EntityTaskType::equip:
 			if (ent->is_alive() && !ent->is_constructing() &&
 			    ent->type == (task.type == EntityTaskType::equip ? EntityType::storage_pit : EntityType::town_center))
-				research(ent->playerid, task.type == EntityTaskType::equip);
+				research(ent->playerid, task.type == EntityTaskType::equip, ent->ref);
 			break;
 		case EntityTaskType::move: {
 			if (ent->type == EntityType::transport_boat && !ent->passengers.empty()) {
@@ -1212,19 +1508,43 @@ void World::entity_task(WorldEvent &ev) {
 			break;
 		}
 		case EntityTaskType::infer: {
-			// TODO determine task type. for now always assume attack
 			Entity *target = entities.try_get(task.ref2);
 			if (!target)
 				break;
+			// Allow tapping the building as a movement order for the wagon.
+			// A normal move to the occupied center cannot reach its footprint.
+			if (match_mode == MatchMode::Offline && map_mode == 2 && campaign_loaded &&
+			    map_index == campaign::xenophon_map && !campaign_entity_ids.empty() &&
+			    ent->type == EntityType::artifact && ent->playerid == 1 && ent->is_alive() && !ent->is_garrisoned() &&
+			    target->type == EntityType::government && target->playerid == 1 && target->is_alive() &&
+			    !target->is_constructing()) {
+				WorldView view(*this);
+				if (const auto landing = campaign::footprint_approach(view, *ent, *target);
+				    landing && ent->task_move(float(landing->first), float(landing->second)))
+					dirty_entities.emplace(ent->ref);
+				break;
+			}
+			if (is_conversion_unit(ent->type)) {
+				const bool allied = WorldView(*this).is_allied(ent->playerid, target->playerid);
+				if (ent->task_attack(*target, allied)) dirty_entities.emplace(ent->ref);
+				break;
+			}
 			if (ent->type == EntityType::trade_boat) {
-				if (target->type != EntityType::dock || !WorldView(*this).is_allied(ent->playerid,target->playerid)) break;
+				if (!ent->can_trade(*target)) break; // foreign docks need not be allied
 			} else if (target->playerid != ent->playerid && target->playerid != Player::gaia &&
-			    players.at(ent->playerid).init.team != 0 &&
-			    players.at(ent->playerid).init.team == players.at(target->playerid).init.team)
+			    WorldView(*this).is_allied(ent->playerid, target->playerid))
 				break;
 
 			if (ent->task_attack(*target))
 				dirty_entities.emplace(ent->ref);
+			break;
+		}
+		case EntityTaskType::repair: {
+			Entity *site = entities.try_get(task.ref2);
+			if (!site || !repair::eligible(*ent, *site)) break;
+			const auto &owner = players.at(ent->playerid);
+			if (owner.res.can_afford(repair::next(*site, owner.init.cost(site->type)).price) &&
+			    ent->task_repair(*site)) dirty_entities.emplace(ent->ref);
 			break;
 		}
 		case EntityTaskType::train_unit: {
@@ -1428,17 +1748,39 @@ void World::create_players() {
 	for (const PlayerSetting &ps : scn.players)
 		players.emplace_back(ps, size);
 
-	// A fresh offline skirmish starts at the selected ages. Like normal age
-	// advancement this unlocks research, not free technologies, gear or resources.
+	// Local host choices, never a lobby/peer override. The existing saved
+	// scenario age already carries Nomad (0). Per-player progress is saved
+	// in Development, including research granted by a Post-Iron start (5).
 	if (match_mode == MatchMode::Offline && map_mode <= 1 && load_path.empty()) {
+		scn.age = int(player_start_age);
 		for (unsigned i = first_player_idx; i < players.size(); ++i) {
 			auto &p = players[i];
-			p.development.age = p.type == PlayerType::cpu ? ai_start_age : player_start_age;
+			const unsigned start = nomad_start() ? 1 : p.type == PlayerType::cpu ? ai_start_age : player_start_age;
+			p.development.age = std::min(start, 4u);
+			if (start == 5) {
+				auto &dev = p.development;
+				const auto &civ = p.init.civilization();
+				bool progressed;
+				// The technology table isn't ordered by dependencies.
+				do {
+					progressed = false;
+					for (unsigned j = 0; j < unsigned(Upgrade::count); ++j) {
+						const auto upg = Upgrade(j);
+						if (civ_allows_unit(civ, lab_for(upg)) && civ_allows_upgrade(civ, upg) && dev.can_learn(upg)) {
+							dev.completed.set(upg);
+							progressed = true;
+						}
+					}
+				} while (progressed);
+			}
 		}
 	}
 
 	uint8_t base_fog = (scn.full_light || (scn.explored && !scn.fog_of_war)) ? 2 : scn.explored ? 1 : 0;
 	player_fog.assign(players.size(), std::vector<uint8_t>(size, base_fog));
+	campaign_sight.clear();
+	if (!authored_roster) campaign_data.diplomacy_complete = false;
+	else t.players = unsigned(players.size()); // Terrain was loaded before the authored roster replaced the lobby.
 	if (map_mode == 2 && campaign_loaded) {
 		for (unsigned i = first_player_idx; i < players.size() && i - 1 < 8; ++i) {
 			const auto &cp = campaign_data.players[i - 1];
@@ -1448,9 +1790,10 @@ void World::create_players() {
 			// A skirmish team choice must not collide with an authored enemy's player ID.
 			if (authored_roster && i == first_player_idx)
 				players[i].init.team = scn.players[i].team = first_team_idx;
-			// Map Player 1's diplomacy (0 = allied; enemy or neutral -> separate team).
+			// Keep the existing team projection for scores and victory.
+			// Never partially apply an incomplete offline relation table.
 			uint8_t rel = campaign_data.players[0].diplomacy[i - 1];
-			if (i > 1) {
+			if (i > 1 && (!authored_roster || campaign_data.diplomacy_complete)) {
 				unsigned tm = rel == 0 ? players[1].init.team : i;
 				players[i].init.team = tm;
 				scn.players[i].team = tm;
@@ -1483,7 +1826,7 @@ static void apply_civ_bonuses(Entity &e, const std::string &civ) {
 	}
 }
 
-void World::add_building(EntityType t, unsigned player, int x, int y) {
+IdPoolRef World::add_building(EntityType t, unsigned player, int x, int y) {
 	ZoneScoped;
 	assert(is_building(t) && player < MAX_PLAYERS);
 
@@ -1494,9 +1837,17 @@ void World::add_building(EntityType t, unsigned player, int x, int y) {
 	assert(p.second);
 	if (t == EntityType::gate) set_gate(x, y, player);
 	if (t == EntityType::farm) p.first->second.food_left = pc::farm_food;
+	if (t == EntityType::wonder && match_mode == MatchMode::Offline && map_mode == 2 &&
+	    (campaign::standard_mission(map_index) || map_index == 38)) {
+		// Authored Wonders are complete before the first simulation tick.
+		wonder_sites.insert(p.first->first);
+		p.first->second.work_credit = pc::wonder_duration;
+	}
 	apply_civ_bonuses(p.first->second, players.at(player).init.civilization());
+	p.first->second.apply_upgrades(players.at(player).development.completed);
 
 	players.at(player).new_entity(p.first->second);
+	return p.first->first;
 }
 
 IdPoolRef World::spawn_building(EntityType t, unsigned player, int x, int y) {
@@ -1506,6 +1857,7 @@ IdPoolRef World::spawn_building(EntityType t, unsigned player, int x, int y) {
 	auto p = entities.emplace(t, player, x, y, 0.0f, EntityState::constructing);
 	assert(p.second);
 	Entity &e = p.first->second;
+	if (t == EntityType::wonder && standard_wonders) wonder_sites.insert(e.ref);
 	apply_civ_bonuses(e, players.at(player).init.civilization());
 	e.apply_upgrades(players.at(player).development.completed);
 	e.stats.hp = 1;
@@ -1641,6 +1993,14 @@ void World::tick_training() {
 	}
 }
 
+bool World::can_found_nomad_center(unsigned player) const {
+	if (!nomad_start() || player < first_player_idx || player >= players.size()) return false;
+	return std::none_of(entities.begin(), entities.end(), [player](const auto &kv) {
+		const auto &e = kv.second;
+		return e.playerid == player && e.type == EntityType::town_center && e.is_alive();
+	});
+}
+
 void World::task_build(Entity &worker, IdPoolRef src, EntityType type, int x, int y) {
 	if (!is_worker(worker.type) || !worker.is_alive() || !is_building(type))
 		return;
@@ -1661,8 +2021,10 @@ void World::task_build(Entity &worker, IdPoolRef src, EntityType type, int x, in
 	}
 
 	Player &p = players.at(worker.playerid);
-	if (!p.development.permits(type) || p.development.age<unlock_age(type) || !civ_allows_unit(p.init.civilization(), type)) return;
-	EntityType need=prerequisite(type);
+	const bool found_nomad_center = type == EntityType::town_center && can_found_nomad_center(worker.playerid);
+	if (!p.development.permits(type) || (!found_nomad_center && p.development.age<unlock_age(type)) ||
+	    !civ_allows_unit(p.init.civilization(), type)) return;
+	EntityType need = found_nomad_center ? EntityType::max : prerequisite(type);
 	if (need!=EntityType::max && std::none_of(entities.begin(),entities.end(),[&](const auto &kv){
 		const auto &e=kv.second;
 		return e.playerid==worker.playerid && e.type==need && e.state==EntityState::alive;
@@ -1677,6 +2039,8 @@ void World::task_build(Entity &worker, IdPoolRef src, EntityType type, int x, in
 
 	IdPoolRef ref = spawn_building(type, worker.playerid, x, y);
 	Entity *bld = entities.try_get(ref);
+	if (bld && campaign_kills.map == 46 && worker.playerid == 2 && type == EntityType::wonder)
+		bld->work_credit = campaign::Kills::nineveh_paid;
 
 	if (bld && worker.task_attack(*bld))
 		dirty_entities.emplace(worker.ref);
@@ -1686,7 +2050,7 @@ void World::add_unit(EntityType t, unsigned player, float x, float y) {
 	add_unit(t, player, x, y, fmodf(rand(), 360));
 }
 
-void World::add_unit(EntityType t, unsigned player, float x, float y, float angle, EntityState state) {
+IdPoolRef World::add_unit(EntityType t, unsigned player, float x, float y, float angle, EntityState state) {
 	ZoneScoped;
 	assert(!is_building(t) && !is_resource(t) && player < MAX_PLAYERS);
 
@@ -1695,8 +2059,10 @@ void World::add_unit(EntityType t, unsigned player, float x, float y, float angl
 	p.first->second.anchor_x = x;
 	p.first->second.anchor_y = y;
 	apply_civ_bonuses(p.first->second, players.at(player).init.civilization());
+	p.first->second.apply_upgrades(players.at(player).development.completed);
 
 	players.at(player).new_entity(p.first->second);
+	return p.first->first;
 }
 
 IdPoolRef World::add_objective(EntityType t, unsigned player, float x, float y) {
@@ -1763,17 +2129,32 @@ void World::spawn_particle(ParticleType t, float x, float y)
 
 void World::create_entities() {
 	ZoneScoped;
+	campaign_entity_ids.clear();
+	campaign_kills = {};
 	entities.clear();
 	train_queues.clear();
 	strategy_ticks = 0;
+	drawn = false;
 	wonder_team = wonder_ticks = objective_team = objective_ticks = 0;
+	standard_wonders = false;
+	wonder_sites.clear();
+	wonder_years = 0;
 	campaign_has_enemies = false;
 	gate_owners.assign(size_t(t.w) * t.h, 0);
 
 	if (map_mode == 2 && campaign_loaded && !campaign_data.objects.empty()) {
-		auto map_pc_unit = [](uint16_t id, EntityType &out, bool &is_res, bool &is_bld, bool &is_obj) -> bool {
+		const bool authored = match_mode == MatchMode::Offline && campaign_data.roster_complete;
+		const unsigned id_count = authored ? campaign::identity_count(map_index) : 0;
+		bool valid_bindings = true;
+		auto map_pc_unit = [this, authored](uint16_t id, EntityType &out, bool &is_res, bool &is_bld, bool &is_obj) -> bool {
 			using E = EntityType;
 			is_res = is_bld = is_obj = false;
+			if (match_mode == MatchMode::Offline) {
+				if (const auto *h = campaign::hero(id)) { out = h->type; return true; }
+				if (map_index == 2 && id == 10) { out = E::discovery_site; is_obj = true; return true; }
+				if (map_index == 14 && id == 282) { out = E::campaign_legion; return true; }
+				if (map_index == 14 && id == 162) { out = E::syracuse_forum_flag; is_obj = true; return true; }
+			}
 			switch (id) {
 			case 109: case 71: out = E::town_center; is_bld = true; return true;
 			case 12: case 132: out = E::barracks; is_bld = true; return true;
@@ -1810,7 +2191,9 @@ void World::create_entities() {
 			case 11: case 279: out = E::ballista; return true;
 			case 125: case 228: out = E::priest; return true;
 			case 13: case 14: out = E::fishing_boat; return true;
-			case 19: case 20: case 21: case 250: case 277: out = E::warship; return true;
+			case 19: case 20: case 21: out = E::warship; return true;
+			case 250: out = E::catapult_trireme; return true;
+			case 277: out = E::juggernaught; return true;
 			case 360: out = E::fire_galley; return true;
 			case 17: case 18: out = E::transport_boat; return true;
 			case 15: case 16: out = E::trade_boat; return true;
@@ -1825,10 +2208,19 @@ void World::create_entities() {
 			case 52: case 53: case 260: case 263: case 370: out = E::fish; is_res = true; return true;
 			case 159: case 10: out = E::artifact; is_obj = true; return true;
 			case 158: case 163: out = E::ruins; is_obj = true; return true;
+			// DAT class 14: four cacti and a dead-tree decoration carry no wood.
+			case 164: case 165: case 166: case 169: case 343:
+				if (authored) return false;
+				out = desert_tree(id);
+				is_res = true;
+				return true;
+			case 138: case 192:
+				if (!authored) return false;
+				[[fallthrough]];
 			case 113: case 114: case 121: case 129: case 134: case 135: case 136: case 137: case 139: case 140:
 			case 141: case 142: case 143: case 144: case 145: case 146: case 147: case 148: case 149: case 150:
-			case 151: case 152: case 153: case 161: case 164: case 165: case 166: case 169: case 193: case 194:
-			case 195: case 197: case 198: case 203: case 226: case 343: case 365: case 366: case 367: case 391:
+			case 151: case 152: case 153: case 161: case 193: case 194:
+			case 195: case 197: case 198: case 203: case 226: case 365: case 366: case 367: case 391:
 			case 392: case 393: case 56:
 				out = (id >= 365 || id <= 153) ? grass_tree(id) : desert_tree(id);
 				is_res = true;
@@ -1849,24 +2241,40 @@ void World::create_entities() {
 			else if (low.find("advance to the iron age") != std::string::npos)
 				age_cap_p1 = 3;
 		}
+		// One blocking resource per tile. Read the full PC forest, but place it
+		// after play pieces so a tree never replaces a structure or traps a unit.
+		std::vector<EntityType> forest;
+		if (authored) forest.assign(size_t(t.w) * t.h, EntityType::max);
 		size_t tree_count = 0;
 		for (const auto &obj : campaign_data.objects) {
 			if (obj.player >= players.size()) continue;
 			EntityType et{};
 			bool is_res = false, is_bld = false, is_obj = false;
 			if (!map_pc_unit(obj.type, et, is_res, is_bld, is_obj)) continue;
-			if (is_tree(et) && ++tree_count % std::max<size_t>(1, (t.w * t.h) / 5000) != 0) continue;
-			int ix = std::clamp(int(std::round(obj.x)), 1, int(t.w) - 2);
-			int iy = std::clamp(int(std::round(obj.y)), 1, int(t.h) - 2);
+			if (is_tree(et)) {
+				if (authored) {
+					forest[size_t(obj.y) * t.w + size_t(obj.x)] = et;
+					continue;
+				}
+				if (++tree_count % std::max<size_t>(1, (t.w * t.h) / 5000) != 0) continue;
+			}
+			// A PC tile runs from n to n+1; our pathfinder centers it at n.
+			// Keep building anchors unchanged for existing goal checks and saves.
+			const int ix = authored && !is_bld ? int(obj.x) : std::clamp(int(std::round(obj.x)), 1, int(t.w) - 2);
+			const int iy = authored && !is_bld ? int(obj.y) : std::clamp(int(std::round(obj.y)), 1, int(t.h) - 2);
+			IdPoolRef placed = invalid_ref;
 			if (is_res) {
 				if (et == EntityType::fish && !is_water(Terrain::tile_type(t.tile_at(ix, iy)))) continue;
 				if (et != EntityType::fish && t.is_obstructed(ix, iy)) continue;
 				add_resource(et, float(ix), float(iy), et == EntityType::fish ? 12 : 0);
 			} else if (is_obj) {
-				add_objective(et, obj.player, float(ix), float(iy));
+				if (et == EntityType::discovery_site || et == EntityType::syracuse_forum_flag)
+					placed = add_objective(et, Player::gaia, obj.x, obj.y);
+				else
+					placed = add_objective(et, obj.player, float(ix), float(iy));
 			} else if (is_bld) {
 				if (can_place(et, ix, iy) || !t.is_obstructed(ix, iy)) {
-					add_building(et, obj.player, ix, iy);
+					placed = add_building(et, obj.player, ix, iy);
 					if (obj.player >= first_player_idx) {
 						unsigned unlock = unlock_age(et);
 						if (obj.player == 1) unlock = std::min(unlock, age_cap_p1);
@@ -1874,14 +2282,34 @@ void World::create_entities() {
 					}
 				}
 			} else {
-				add_unit(et, obj.player, obj.x, obj.y, obj.angle);
+				placed = add_unit(et, obj.player,
+				         authored ? std::max(0.f, obj.x - .5f) : obj.x,
+				         authored ? std::max(0.f, obj.y - .5f) : obj.y, obj.angle);
 				if (obj.player >= first_player_idx) {
 					unsigned unlock = unlock_age(et);
 					if (obj.player == 1) unlock = std::min(unlock, age_cap_p1);
 					if (players[obj.player].development.age < unlock) players[obj.player].development.age = unlock;
 				}
 			}
+			// Native 76 and 74 are individual Broad Swordsmen and Axemen.
+			// Other troops of the same trainable line must not inherit their tier.
+			if (authored && placed != invalid_ref &&
+			    ((map_index == 47 && obj.player == 1 && obj.type == 76) ||
+			     (map_index == 56 && obj.player == 2 && obj.type == 74))) {
+				auto &actor = entities.at(placed);
+				auto tier = actor.upgrades;
+				tier.set(obj.type == 76 ? Upgrade::broad_sword : Upgrade::axeman);
+				actor.apply_upgrades(tier);
+			}
+			if (id_count) {
+				if (const auto *expected = campaign::identity_target(map_index, obj.uid)) {
+					if (obj.type != expected->native_type || obj.player != expected->native_owner ||
+					    et != expected->type || placed == invalid_ref ||
+					    !campaign_entity_ids.emplace(obj.uid, placed).second) valid_bindings = false;
+				}
+			}
 		}
+		if (!valid_bindings || campaign_entity_ids.size() != id_count) campaign_entity_ids.clear();
 		bool p1_alive = false;
 		unsigned p1_team = first_player_idx < players.size() ? players[first_player_idx].init.team : 1u;
 		for (const auto &kv : entities) {
@@ -1892,9 +2320,35 @@ void World::create_entities() {
 				campaign_has_enemies = true;
 		}
 		if (p1_alive) {
+			if (authored) {
+				for (const auto &kv : entities) {
+					const auto &e = kv.second;
+					const auto x = unsigned(std::round(e.x)), y = unsigned(std::round(e.y));
+					if (x < t.w && y < t.h) forest[y * t.w + x] = EntityType::max;
+				}
+				for (unsigned y = 0; y < t.h; ++y) for (unsigned x = 0; x < t.w; ++x) {
+					const auto tree = forest[y * t.w + x];
+					if (tree == EntityType::max || t.is_obstructed(x, y) ||
+					    is_water(Terrain::tile_type(t.tile_at(x, y)))) continue;
+					add_resource(tree, float(x), float(y), 0);
+				}
+			}
+			if (authored && (!id_count || !campaign_entity_ids.empty())) {
+				campaign::Kills start{uint8_t(map_index)};
+				if (start.valid(map_index, players.size())) {
+					campaign_kills = start;
+					// PC scenario starting-age table: #38 P3 Post-Iron (4),
+					// #46 P2 Iron (3). A building-only inference leaves #38
+					// stuck in Bronze. No resources or technologies are granted.
+					if (map_index == 38) players[3].development.age = 4;
+					if (map_index == 46) players[2].development.age = 4;
+				}
+			}
 			if (match_mode == MatchMode::Offline) {
-				if (const auto *rule = campaign::rule(map_index))
+				if (const auto *rule = campaign::rule(map_index); rule && rule->can_start({entities, players, &campaign_entity_ids, &campaign_kills})) {
 					campaign_briefing = ui_language() == UiLanguage::Vietnamese ? rule->vi : rule->en;
+					if (campaign::standard_mission(map_index) || campaign_kills.map == 38) standard_wonders = true;
+				}
 			}
 			if (map_index==0) campaign_briefing="Săn thú · Phát triển làng đến 7 dân.";
 			if (map_index==1) campaign_briefing="Hái quả · Xây kho chứa, kho lương và bến thuyền.";
@@ -1905,6 +2359,7 @@ void World::create_entities() {
 			update_fog();
 			return;
 		}
+		campaign_entity_ids.clear();
 		campaign_loaded = false;
 		entities.clear();
 		gate_owners.assign(size_t(t.w) * t.h, 0);
@@ -1983,7 +2438,7 @@ void World::create_entities() {
 			}
 		}
 
-		add_building(EntityType::town_center, pid, t_x, t_y);
+		if (!nomad_start()) add_building(EntityType::town_center, pid, t_x, t_y);
 
 		// center t_x, t_y
 		++t_x;
@@ -1992,7 +2447,7 @@ void World::create_entities() {
 		int mil_x = t_x - 5;
 		int mil_y = t_y - 5;
 
-		add_building(EntityType::barracks, pid, mil_x, mil_y);
+		if (!nomad_start()) add_building(EntityType::barracks, pid, mil_x, mil_y);
 
 		unsigned villagers = this->scn.villagers;
 		double angle_villagers = 2 * M_PI / villagers;
@@ -2297,8 +2752,6 @@ void World::eventloop(IServer &s, UI_TaskInfo *info) {
 		if (running) {
 			if (!gameover)
 				send_gameticks(steps);
-
-			save_scores();
 
 			// do steps
 			for (; steps && !gameover; --steps)

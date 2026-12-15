@@ -42,6 +42,7 @@ public:
 	int pace = 1, map_size = 50, opponents = 1, difficulty = 1, civilization = 0;
 	int map_mode = 0, random_map = 3, random_size = 1, team_mode = 0, player_color = 0;
 	int player_start_age = 1, ai_start_age = 1;
+	int victory_mode = 0, score_target = 900, time_years = 9000;
 	int brightness = 1;
 	unsigned last_sector = 0; // 1..8, zero before the first random match
 	unsigned match_seed();

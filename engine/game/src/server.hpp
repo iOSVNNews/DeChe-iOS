@@ -18,6 +18,7 @@
 #include <condition_variable>
 
 #include "game.hpp"
+#include "world/campaign_kills.hpp"
 #include "debug.hpp"
 
 #include <idpool.hpp>
@@ -32,6 +33,7 @@
 #include "net/clientinfo.hpp"
 
 #include "world/world.hpp"
+#include "world/pc_clock.hpp"
 
 #include "async.hpp"
 
@@ -84,10 +86,12 @@ public:
 	bool route(Entity &unit, const Entity *target);
 	bool can_dock(const Entity &ship, const Entity &dock);
 	bool reachable(float x, float y, const Entity &target);
+	std::optional<CampaignStance> campaign_stance(unsigned from, unsigned to) const;
 	bool is_allied(unsigned pid_a, unsigned pid_b) const;
+	bool campaign_auto_target(const Entity &unit, const Entity &target) const;
 	bool is_steroids() const;
 	const Development *player_dev(unsigned pid) const;
-	Entity *find_trade_partner(const Entity &ship, IdPoolRef avoid = invalid_ref);
+	bool trade_tick(Entity &ship);
 };
 
 struct SaveSlotSummary final {
@@ -105,6 +109,31 @@ class Server;
 
 // Chosen by the server before listening, never negotiated with peers.
 enum class MatchMode { Offline, Online };
+
+// Private, offline skirmish settings. Not part of lobby or network commands.
+enum class ScoreMode : uint8_t { standard, score, time };
+struct ScoreGoal {
+	ScoreMode mode = ScoreMode::standard;
+	unsigned target = 0; // whole points or game years
+	static constexpr unsigned max_points = 99999;
+	constexpr bool valid() const {
+		switch (mode) {
+		case ScoreMode::standard: return target == 0;
+		case ScoreMode::score: return target && target <= max_points;
+		// Original language.dll, entries 9780 through 9786.
+		case ScoreMode::time: return target >= 3000 && target <= 15000 && (target - 3000) % 2000 == 0;
+		}
+		return false;
+	}
+	constexpr uint64_t deadline() const { return uint64_t(target) * pc::ticks_per_year; }
+};
+struct ScoreStatus {
+	ScoreGoal goal{};
+	unsigned remaining_years = 0;
+	int64_t team_points = 0;
+	unsigned members = 0;
+	bool draw = false;
+};
 
 class World final {
 	const MatchMode match_mode;
@@ -125,14 +154,29 @@ class World final {
 	std::vector<int> land_regions;
 	std::vector<unsigned> gate_owners;
 	std::vector<std::vector<uint8_t>> player_fog;
+	// Direct observations only. Sharing this instead of already-combined
+	// views prevents an ally of two enemies from relaying their positions.
+	std::vector<std::vector<uint8_t>> campaign_sight;
 	void set_gate(int x, int y, unsigned pid);
 	unsigned fog_ticks = 0, hud_sync_ticks = 0;
 	unsigned wonder_team = 0, wonder_ticks = 0, objective_team = 0, objective_ticks = 0;
+	// Only verified, fresh offline Standard campaign rules opt in.
+	bool standard_wonders = false;
+	unsigned wonder_years = 0;
+	std::set<IdPoolRef> wonder_sites;
+	void tick_standard_wonders(bool advance);
 	bool cheat_steroids = false;
 	uint32_t nofog_mask = 0;
 	Terrain::CampaignData campaign_data;
+	campaign::Kills campaign_kills;
+	std::map<uint32_t, IdPoolRef> campaign_entity_ids; // Offline authored campaign only.
 	bool campaign_loaded = false;
 	bool campaign_has_enemies = false;
+	bool uses_campaign_stances() const noexcept {
+		return match_mode == MatchMode::Offline && map_mode == 2 && campaign_loaded &&
+		       campaign_data.diplomacy_complete;
+	}
+	bool read_campaign_stances(std::istream &in);
 	bool read_save(std::istream &in, bool importing);
 	std::string game_root, load_path, campaign_briefing;
 	int quick_civ = -1;
@@ -142,6 +186,12 @@ class World final {
 	void separate_units();
 	IdPoolRef add_objective(EntityType t, unsigned player, float x, float y);
 	void update_objectives();
+	ScoreGoal score_goal{};
+	bool drawn = false;
+	bool scored_skirmish() const {
+		return match_mode == MatchMode::Offline && map_mode <= 1 && score_goal.mode != ScoreMode::standard;
+	}
+	void evaluate_score_goal();
 	friend class Server;
 	IServer *s;
 	bool gameover;
@@ -191,9 +241,9 @@ private:
 	void send_initial_player_data(unsigned i, PlayerSetting &p);
 	void sanitize_player_settings(Server&);
 
-	void add_building(EntityType t, unsigned player, int x, int y);
+	IdPoolRef add_building(EntityType t, unsigned player, int x, int y);
 	void add_unit(EntityType t, unsigned player, float x, float y);
-	void add_unit(EntityType t, unsigned player, float x, float y, float angle, EntityState state=EntityState::alive);
+	IdPoolRef add_unit(EntityType t, unsigned player, float x, float y, float angle, EntityState state=EntityState::alive);
 	void add_resource(EntityType t, float x, float y, unsigned subimage);
 	void add_berries(float x, float y);
 	void add_gold(float x, float y);
@@ -210,12 +260,16 @@ private:
 	void tick_training();
 	unsigned age_buildings(unsigned player, unsigned current_age) const;
 	bool can_advance(unsigned player) const;
+	bool nomad_start() const { return match_mode == MatchMode::Offline && map_mode <= 1 && scn.age == 0; }
+	bool can_found_nomad_center(unsigned player) const;
 	void unload_transport(Entity &ship);
-	bool research(unsigned player, bool gear);
+	bool research(unsigned player, bool gear, IdPoolRef lab = invalid_ref);
+	bool start_technology(const Entity &lab, Upgrade upgrade);
+	void prune_research(unsigned player);
 	void equip_unit(Entity &unit, unsigned levels);
 	bool queue_unit(Entity &building, EntityType type);
 	void tick_strategy();
-	Entity *nearest_enemy(const Entity &unit, float radius);
+	Entity *nearest_enemy(const Entity &unit, float radius, std::vector<Entity *> *targets = nullptr);
 	bool ai_build(Entity &worker, EntityType type, int base_x, int base_y);
 	void task_build(Entity &worker, IdPoolRef src, EntityType t, int x, int y);
 
@@ -252,7 +306,7 @@ private:
 
 	bool controls_player(IdPoolRef src, unsigned pid);
 
-	void save_scores();
+	void refresh_scores(bool territory = true);
 	void send_scores();
 
 	void send_resources();
@@ -308,17 +362,51 @@ public:
 		int64_t score;
 		bool alive;
 		std::string name, civ;
-		uint32_t kills, losses, razings, economy, religion, tech;
+		uint32_t kills, losses, razings;
+		int32_t economy;
+		uint32_t religion, tech;
 		unsigned color = 0;
+		std::optional<CampaignStance> stance{}, reciprocal{};
 	};
 	struct CountdownStatus {
 		unsigned wonder_team = 0, wonder_sec = 0, objective_team = 0, objective_sec = 0;
+		unsigned wonder_years = 0; // offline campaign HUD only; wire time remains seconds
 	};
 	void set_quick_civ(int civ) { w.quick_civ = civ; }
+	bool can_found_nomad_center(unsigned player) {
+		std::lock_guard<std::mutex> lk(w.m);
+		return w.can_found_nomad_center(player);
+	}
+	// Called only before listening, after configure_match. A save carries its
+	// own policy and cannot inherit the last New Game screen's choice.
+	bool set_offline_score_goal(ScoreGoal goal) {
+		if (online() || w.map_mode > 1 || !w.load_path.empty() || !goal.valid()) return false;
+		w.score_goal = goal;
+		return true;
+	}
+	ScoreStatus score_status(unsigned pid) {
+		std::lock_guard<std::mutex> lock(w.m);
+		ScoreStatus status;
+		status.draw = w.drawn;
+		if (!w.scored_skirmish()) return status;
+		status.goal = w.score_goal;
+		if (status.goal.mode == ScoreMode::time && w.strategy_ticks < status.goal.deadline()) {
+			const uint64_t left = status.goal.deadline() - w.strategy_ticks;
+			status.remaining_years = unsigned((left + pc::ticks_per_year - 1) / pc::ticks_per_year);
+		}
+		if (pid >= first_player_idx && pid < w.players.size()) {
+			for (unsigned i = first_player_idx; i < w.players.size(); ++i) {
+				if (w.players[i].init.team != w.players[pid].init.team) continue;
+				status.team_points += w.players[i].get_score().score;
+				++status.members;
+			}
+		}
+		return status;
+	}
 	void set_offline_start_ages(int player, int ai) {
 		if (online()) return;
-		w.player_start_age = unsigned(std::clamp(player, 1, 4));
-		w.ai_start_age = unsigned(std::clamp(ai, 1, 4));
+		w.player_start_age = player == 0 ? 0u : unsigned(std::clamp(player, 1, 5));
+		w.ai_start_age = unsigned(std::clamp(ai, 1, 5));
 	}
 	void configure_match(const std::string &root, unsigned level, unsigned map, int pace,
 	                     unsigned mode = 0, unsigned rmap = 3, const std::string &save_in = "") {
@@ -355,15 +443,16 @@ public:
 		auto *u = w.entities.try_get(ref);
 		return u ? u->stance : UnitStance::aggressive;
 	}
-	std::vector<DiplomacyRow> diplomacy_rows() {
+	std::vector<DiplomacyRow> diplomacy_rows(unsigned perspective = 0) {
 		std::lock_guard<std::mutex> guard(w.m);
 		std::vector<DiplomacyRow> out;
 		for (unsigned i = first_player_idx; i < w.players.size(); ++i) {
 			Player &p = w.players[i];
 			auto sc = p.get_score();
 			out.push_back({i, p.init.team, sc.score, p.alive, p.init.name, p.init.civilization(),
-				sc.kills, sc.losses, sc.razings, uint32_t(std::max<int64_t>(0, sc.economy_score)),
-				sc.religion_score, sc.technology_score, p.init.color});
+				sc.kills, sc.losses, sc.razings, sc.economy_score,
+				sc.religion_score, sc.technology_score, p.init.color,
+				WorldView(w).campaign_stance(perspective, i), WorldView(w).campaign_stance(i, perspective)});
 		}
 		return out;
 	}
@@ -371,6 +460,15 @@ public:
 		std::lock_guard<std::mutex> guard(w.m);
 		if (me_pid < first_player_idx || other_pid < first_player_idx ||
 		    me_pid >= w.players.size() || other_pid >= w.players.size() || me_pid == other_pid) return;
+		if (const auto stance = WorldView(w).campaign_stance(me_pid, other_pid)) {
+			// A unilateral declaration cannot change the other side's stance,
+			// group existing teams or make the scenario end immediately.
+			const auto next = *stance == CampaignStance::ally ? CampaignStance::enemy :
+			                  *stance == CampaignStance::enemy ? CampaignStance::neutral : CampaignStance::ally;
+			w.campaign_data.players[me_pid - 1].diplomacy[other_pid - 1] = uint8_t(next);
+			w.update_fog();
+			return;
+		}
 		unsigned my_team = w.players[me_pid].init.team ? w.players[me_pid].init.team : me_pid;
 		w.players[me_pid].init.team = my_team;
 		if (me_pid < w.scn.players.size()) w.scn.players[me_pid].team = my_team;
@@ -381,7 +479,8 @@ public:
 	}
 	bool tribute(unsigned from_pid, unsigned to_pid, unsigned kind, int amount) {
 		std::lock_guard<std::mutex> guard(w.m);
-		if (from_pid >= w.players.size() || to_pid >= w.players.size() || from_pid == to_pid || amount <= 0) return false;
+		if (from_pid < first_player_idx || to_pid < first_player_idx || kind > 3 ||
+		    from_pid >= w.players.size() || to_pid >= w.players.size() || from_pid == to_pid || amount <= 0) return false;
 		Player &src = w.players[from_pid], &dst = w.players[to_pid];
 		if (!dst.alive) return false;
 		Resources cost(kind == 1 ? amount : 0, kind == 0 ? amount : 0, kind == 2 ? amount : 0, kind == 3 ? amount : 0);
@@ -390,6 +489,9 @@ public:
 		bool no_fee = src.development.learned(Upgrade::coinage) || src.init.civilization() == "Palmyran";
 		int recv = no_fee ? amount : amount * 3 / 4;
 		dst.res += Resources(kind == 1 ? recv : 0, kind == 0 ? recv : 0, kind == 2 ? recv : 0, kind == 3 ? recv : 0);
+		// Score only the transfer itself, not the resources lost to the fee.
+		src.achievements.tribute += recv;
+		dst.achievements.tribute -= recv;
 		w.resources_out.emplace(from_pid);
 		w.resources_out.emplace(to_pid);
 		return true;
@@ -401,7 +503,7 @@ public:
 	std::string apply_cheat(unsigned pid, const std::string &code) { return w.apply_cheat(pid, code); }
 	CountdownStatus countdown_status() {
 		std::lock_guard<std::mutex> guard(w.m);
-		return {w.wonder_team, w.wonder_ticks, w.objective_team, w.objective_ticks};
+		return {w.wonder_team, w.wonder_ticks, w.objective_team, w.objective_ticks, w.wonder_years};
 	}
 	std::string mission_briefing() {
 		std::lock_guard<std::mutex> guard(w.m);
@@ -426,6 +528,19 @@ public:
 		std::lock_guard<std::mutex> guard(w.m);
 		auto *site = WorldView(w).nearest_prey(x,y,pid,32.f);
 		return site ? site->ref : invalid_ref;
+	}
+	bool select_trade_good(unsigned pid, IdPoolRef ref, unsigned good) {
+		std::lock_guard<std::mutex> guard(w.m);
+		auto *ship = w.entities.try_get(ref);
+		if (!pid || !ship || ship->playerid != pid || !ship->is_alive() ||
+		    ship->type != EntityType::trade_boat || good > unsigned(TradeGood::stone)) return false;
+		ship->trade_good = TradeGood(good);
+		return true;
+	}
+	TradeStatus trade_status(IdPoolRef ref) {
+		std::lock_guard<std::mutex> guard(w.m);
+		auto *ship = w.entities.try_get(ref);
+		return ship ? ship->trade_status() : TradeStatus{};
 	}
 	unsigned cargo_count(IdPoolRef ref) {
 		std::lock_guard<std::mutex> guard(w.m);
@@ -555,6 +670,7 @@ public:
 
 	virtual void entity_move(IdPoolRef, float x, float y) =0;
 	virtual void entity_infer(IdPoolRef, IdPoolRef) =0;
+	virtual void entity_repair(IdPoolRef, IdPoolRef) =0;
 	virtual void entity_train(IdPoolRef, EntityType) =0;
 	virtual void entity_build(IdPoolRef, EntityType, unsigned x, unsigned y) =0;
 	virtual void entity_kill(IdPoolRef) =0;
@@ -599,6 +715,7 @@ public:
 
 	void entity_move(IdPoolRef, float x, float y) override;
 	void entity_infer(IdPoolRef, IdPoolRef) override;
+	void entity_repair(IdPoolRef, IdPoolRef) override;
 	void entity_train(IdPoolRef, EntityType) override;
 	void entity_build(IdPoolRef, EntityType, unsigned x, unsigned y) override;
 
@@ -683,6 +800,7 @@ public:
 
 	void entity_move(IdPoolRef, float x, float y) override;
 	void entity_infer(IdPoolRef, IdPoolRef) override;
+	void entity_repair(IdPoolRef, IdPoolRef) override;
 	void entity_train(IdPoolRef, EntityType) override;
 	void entity_build(IdPoolRef, EntityType, unsigned x, unsigned y) override;
 

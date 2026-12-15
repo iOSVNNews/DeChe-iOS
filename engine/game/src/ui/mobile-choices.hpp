@@ -45,8 +45,9 @@ inline std::string price_label(Resources c) {
 }
 
 template<class Entities>
-std::string build_requirement(EntityType type, const Development &dev, unsigned player, const Entities &all, const std::string &civ = {}) {
+std::string build_requirement(EntityType type, const Development &dev, unsigned player, const Entities &all, const std::string &civ = {}, bool can_found_nomad_center = false) {
 	if (!civ.empty() && !civ_allows_unit(civ, type)) return tr("Văn minh khóa");
+	if (type == EntityType::town_center && can_found_nomad_center) return {};
 	auto need = prerequisite(type);
 	std::string need_name;
 	bool need_missing = false;
@@ -73,7 +74,10 @@ inline std::string training_requirement(EntityType type, const Development &dev,
 	if (!civ_allows_unit(civ, type)) return tr("Văn minh khóa");
 	if (dev.age < unlock_age(type)) return tr("Cần đời ") + std::to_string(unlock_age(type));
 	if (!dev.permits(type)) {
-		const char *name = training_technology(type) == Upgrade::wheel ? tr("Bánh xe") : tr("Thuyền 2");
+		const auto required = training_technology(type);
+		const char *name = required == Upgrade::wheel ? tr("Bánh xe") :
+			required == Upgrade::catapult_trireme ? tr("Thuyền cẩu đá") :
+			required == Upgrade::short_sword ? tr("Kiếm ngắn") : tr("Thuyền 2");
 		return std::string(tr("Cần ")) + name;
 	}
 	return {};
@@ -82,7 +86,7 @@ inline std::string training_requirement(EntityType type, const Development &dev,
 struct UnitCardLook { unsigned icon; const char *name; };
 
 // Portrait indices follow the upgrade effect targets in Rise of Rome's
-// empires.dat. EntityType and action ids stay the same after research.
+// empires.dat. The training order stays the same after research.
 inline UnitCardLook unit_card_look(EntityType type, const TechMask &tech) {
 	using E = EntityType;
 	using U = Upgrade;
@@ -101,12 +105,13 @@ inline UnitCardLook unit_card_look(EntityType type, const TechMask &tech) {
 		{E::war_elephant,U::armored_elephant,58,"Voi điên (Thần)"},
 		{E::hoplite,U::centurion,50,"Xiên thần"},
 		{E::hoplite,U::phalanx,17,"Xiên 2"},
-		{E::catapult,U::heavy_catapult,15,"Cẩu đá 2 (Thần)"},
+		{E::catapult,U::massive_catapult,51,"Cẩu đá thần"},
+		{E::catapult,U::heavy_catapult,15,"Cẩu đá 2"},
 		{E::ballista,U::helepolis,53,"Pháo thần"},
 		{E::fishing_boat,U::fishing_ship,20,"Thuyền cá 2"},
 		{E::transport_boat,U::heavy_transport,25,"Thuyền chở 2"},
 		{E::trade_boat,U::merchant_ship,23,"Thuyền buôn 2"},
-		{E::warship,U::juggernaught,52,"Thuyền cẩu đá"},
+		{E::catapult_trireme,U::juggernaught,52,"Thuyền cẩu đá thần"},
 		{E::warship,U::trireme,26,"Thuyền 3"},
 		{E::warship,U::war_galley,24,"Thuyền 2"},
 	};

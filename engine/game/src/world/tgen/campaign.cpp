@@ -1,5 +1,6 @@
 #include "../terrain.hpp"
 #include "../pc_maps.hpp"
+#include <algorithm>
 #include <fstream>
 #include <cstring>
 #include <cstdlib>
@@ -15,7 +16,8 @@ bool Terrain::campaign_map(const std::string &root, unsigned map, std::vector<un
 	return campaign_scenario(root, map, raw, unused);
 }
 
-bool Terrain::campaign_scenario(const std::string &root, unsigned map, std::vector<unsigned char> &raw, CampaignData &out) {
+bool Terrain::campaign_scenario(const std::string &root, unsigned map, std::vector<unsigned char> &raw,
+                                CampaignData &out, bool align_with_objects) {
 	raw.clear();
 	out = CampaignData{};
 	if (root.empty() || map >= pc_map_count || h != w || w != pc_maps[map].size) return false;
@@ -60,20 +62,6 @@ bool Terrain::campaign_scenario(const std::string &root, unsigned map, std::vect
 	for (size_t pos=0; pos+12+count*3 <= size; ++pos) {
 		if (data[pos]!=0x9d || word(&data[pos])!=0xffffff9d ||
 		    word(&data[pos+4])!=w || word(&data[pos+8])!=h) continue;
-		raw.resize(count);
-		for (unsigned x=0; x<w; ++x) for (unsigned y=0; y<h; ++y) {
-			size_t at = pos+12+3*(x*h+y), j = y*w+x;
-			unsigned char id = raw[j] = data[at];
-			if (id > 35 || data[at+1] > 8) { raw.clear(); return false; }
-			TileType base = id==22 ? TileType::deepwater :
-				(id==1 || id==3 || id==4 || id==15) ? TileType::water :
-				(id==2 || id==6 || id==11 || id==13 || id==14) ? TileType::desert : TileType::grass;
-			tiles[j] = tile_id(base, is_water(base) ? 0 : (x*17+y*31+x*y)%9);
-			hmap[j] = data[at+1];
-		}
-		fix_tile_transitions();
-		fix_heightmap();
-
 		// Parse player starting resources and placed objects immediately after terrain.
 		size_t q = pos + 12 + count * 3;
 		if (q + 4 + 128 <= size) {
@@ -103,36 +91,74 @@ bool Terrain::campaign_scenario(const std::string &root, unsigned map, std::vect
 						uint16_t ut = u16le(rec + 16);
 						float rot = f32le(rec + 19);
 						if (x >= 0 && x < float(w) && y >= 0 && y < float(h))
-							out.objects.push_back({pid, ut, x, y, rot});
+							out.objects.push_back({pid, ut, x, y, rot, word(rec + 12)});
 						q += 23;
 					}
 				}
 				// Only use the object roster if every owner block was read.
 				out.roster_complete = pid == np;
-				// Parse diplomacy / player names after objects.
+				// CPN / CPX 1.10 and 1.11: Gaia plus eight player records.
+				// Each player has a variable name AND a variable number of
+				// 44-byte objectives before the next player. Never scan for names.
 				if (out.roster_complete && q + 4 <= size) {
-					uint32_t tail_np = word(&data[q]);
+					const uint32_t rows = word(&data[q]);
 					q += 4;
-					for (unsigned i = 0; i < 8 && i + 1 < tail_np && q + 2 <= size; ++i) {
-						uint16_t nlen = u16le(&data[q]);
+					unsigned i = 0;
+					for (; i < 8 && i + 1 < rows && q + 2 <= size; ++i) {
+						const uint16_t nlen = u16le(&data[q]);
 						q += 2;
 						if (nlen > 64 || q + nlen + 15 + 9 > size) break;
-						out.players[i].name.assign(reinterpret_cast<const char*>(&data[q]), nlen);
-						while (!out.players[i].name.empty() && out.players[i].name.back() == '\0')
-							out.players[i].name.pop_back();
-						q += nlen;
-						q += 15; // camX(4), camY(4), tileX(2), tileY(2), alliedVictory(1), dipCount(2)
-						for (unsigned d = 0; d < 9 && q < size; ++d) {
-							uint8_t st = data[q++];
-							if (d >= 1 && d <= 8) out.players[i].diplomacy[d - 1] = st;
+						if (!i) {
+							auto &name = out.players[0].name;
+							name.assign(reinterpret_cast<const char*>(&data[q]), nlen);
+							while (!name.empty() && name.back() == '\0') name.pop_back();
 						}
-						if (q + 44 <= size) q += 44; // u32 dip[9](36) + f32(4) + u32(4)?
-						// Advance conservatively by searching for next plausible name header only for player 1+
-						break;
+						q += nlen + 15; // camera, tile, allied victory, stance count
+						const uint8_t *compact = &data[q];
+						if (!align_with_objects) { // Keep the legacy online team projection.
+							std::copy_n(compact + 1, 8, out.players[0].diplomacy);
+							break;
+						}
+						if (rows != 9 || u16le(&data[q - 2]) != 9 || q + 45 + 8 + 9 > size) break;
+						// The second array independently identifies self (1), allies
+						// (2), neutrals (3) and enemies (4). The diagonal byte varies.
+						bool valid = true;
+						for (unsigned j = 0; j < 8; ++j) {
+							const uint8_t st = compact[j + 1];
+							const unsigned expected = j == i ? 1u : st == 0 ? 2u : st == 1 ? 3u : 4u;
+							if (!valid_campaign_stance(st) || word(compact + 9 + (j + 1) * 4) != expected) valid = false;
+						}
+						if (!valid) break;
+						std::copy_n(compact + 1, 8, out.players[i].diplomacy);
+						q += 45 + 4; // compact[9], expanded[9], version
+						const uint32_t goals = word(&data[q]);
+						q += 4;
+						if (goals > (size - q - 9) / 44) break;
+						q += 44 * goals + 9;
 					}
+					out.diplomacy_complete = i == 8 && q == size;
 				}
 			}
 		}
+
+		// A complete mission uses (x,y) object coordinates and row-major
+		// terrain records. Transposing just the land puts fleets on dry ground
+		// and forests out at sea. Keep the old layout for terrain-only and LAN.
+		const bool authored = align_with_objects && out.roster_complete;
+		raw.resize(count);
+		for (unsigned x=0; x<w; ++x) for (unsigned y=0; y<h; ++y) {
+			const size_t j = y*w+x;
+			const size_t at = pos+12+3*(authored ? j : x*h+y);
+			unsigned char id = raw[j] = data[at];
+			if (id > 35 || data[at+1] > 8) { raw.clear(); out = CampaignData{}; return false; }
+			TileType base = id==22 ? TileType::deepwater :
+				(id==1 || id==3 || id==4 || id==15) ? TileType::water :
+				(id==2 || id==6 || id==11 || id==13 || id==14) ? TileType::desert : TileType::grass;
+			tiles[j] = tile_id(base, is_water(base) ? 0 : (x*17+y*31+x*y)%9);
+			hmap[j] = data[at+1];
+		}
+		fix_tile_transitions();
+		fix_heightmap();
 		return true;
 	}
 	return false;

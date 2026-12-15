@@ -1,4 +1,5 @@
 #include "../server.hpp"
+#include "repair.hpp"
 #include "carcass.hpp"
 #include <algorithm>
 #include <cmath>
@@ -11,7 +12,7 @@ bool WorldView::walkable(int x, int y, bool boat, unsigned playerid) {
 	if (x<0 || y<0 || x>=int(t.w) || y>=int(t.h) || t.is_obstructed(x,y)) return false;
 	if (!boat && playerid != 0 && !w.gate_owners.empty()) {
 		unsigned gpid = w.gate_owners[size_t(y) * t.w + x];
-		if (gpid && !is_allied(playerid, gpid)) return false;
+		if (gpid && (!is_allied(playerid, gpid) || !is_allied(gpid, playerid))) return false;
 	}
 	if (boat) return is_water(Terrain::tile_type(t.tile_at(x,y)));
 	if (!w.pc_tiles.empty()) {
@@ -119,12 +120,19 @@ bool WorldView::route(Entity &u, const Entity *target) {
 	int reach=target && (target->is_building() || is_resource(target->type)) ? 1 : 0;
 	if (!target && !pass(gx,gy)) reach=1;
 	if (target && !u.delivering()) {
-		reach = std::max(reach, int(u.attack_range(target)));
+		// Plot a path to the patient, not to the edge of the priest's conversion
+		// radius. in_range stops movement as soon as the actual positions touch.
+		if (!is_conversion_unit(u.type) || !u.can_heal(*target, is_allied(u.playerid, target->playerid)))
+			reach = std::max(reach, int(u.attack_range(target)));
 		if (u.can_board(*target)) reach = std::max(reach, 2);
 		if (u.can_trade(*target)) reach = std::max(reach, 1);
 	}
 	auto estimate = [&](int x,int y) {
 		int dx=std::max({left-x, x-left-size+1,0}), dy=std::max({top-y,y-top-size+1,0});
+		// Shoreline work stops on walkable land, not on the water tile
+		// or at the transport's longer boarding radius.
+		if (target && repair::ordered(u))
+			return repair::adjacent(x, y, *target) ? 0 : std::max(1, 10 * std::max(dx, dy) - 15);
 		// A fleeing animal may die between tiles. A rounded perimeter
 		// is not necessarily close enough to collect meat.
 		if (target && is_huntable(target->type)) {

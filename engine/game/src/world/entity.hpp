@@ -34,6 +34,21 @@ enum class EntityTaskType {
 	train_unit,
 	build, // place a building (or help building one) with a villager
 	advance, equip, upgrade,
+	repair, // append only: keep existing task IDs on the wire
+};
+
+// PC Trade lesson: wood is the default; both DAT units 15/16 carry 20.
+enum class TradeGood : uint8_t { wood, food, stone };
+struct TradeStatus {
+	TradeGood good = TradeGood::wood;
+	uint16_t gold = 0; // in transit, not yet in the stockpile
+	Resources price() const noexcept {
+		switch (good) {
+		case TradeGood::food: return {0,20,0,0};
+		case TradeGood::stone: return {0,0,0,20};
+		default: return {20,0,0,0};
+		}
+	}
 };
 
 class Entity;
@@ -91,9 +106,15 @@ enum class Upgrade : unsigned {
 	cav_armor1,cav_armor2,cav_armor3,
 	bronze_shield,iron_shield,tower_shield,
 	astrology,mysticism,polytheism,afterlife,monotheism,fanaticism,medicine,jihad,martyrdom,
+	legacy_no_research, // v1.0.104 and older serialize 71 for no active project.
+	short_sword,massive_catapult,catapult_trireme, // Append: preserve existing save and wire IDs.
 	count
 };
 static_assert(unsigned(Upgrade::count) <= 128);
+static_assert(unsigned(Upgrade::legacy_no_research) == 71);
+constexpr bool is_upgrade(Upgrade u) { return u < Upgrade::count && u != Upgrade::legacy_no_research; }
+constexpr unsigned research_id(Upgrade u) { return unsigned(is_upgrade(u) ? u : Upgrade::legacy_no_research); }
+constexpr Upgrade research_from_id(unsigned id) { return is_upgrade(Upgrade(id)) ? Upgrade(id) : Upgrade::count; }
 
 struct TechMask {
 	uint64_t lo = 0, hi = 0;
@@ -127,6 +148,8 @@ public:
 
 	// Local simulation only. Clients receive positions and deposited balances.
 	Resources cargo;
+	TradeGood trade_good = TradeGood::wood;
+	TradeStatus trade_status() const noexcept { return {trade_good, uint16_t(cargo.gold)}; }
 	TechMask upgrades{};
 	UnitStance stance = UnitStance::aggressive;
 	float anchor_x = 0, anchor_y = 0;
@@ -138,6 +161,8 @@ public:
 	unsigned melee_armor() const noexcept;
 	unsigned pierce_armor() const noexcept;
 	unsigned attack_range(const Entity *target = nullptr) const;
+	// V4 already saves work_credit. Gatherers accumulate work; priests instead
+	// count down missing faith in tenths of a point * simulation ticks/sec.
 	unsigned work_credit = 0, build_ticks = 0, food_left = 0, cooldown = 0;
 	unsigned convert_progress = 0;
 	uint8_t bonus_range = 0;
@@ -157,12 +182,24 @@ public:
 		       ship.type==EntityType::transport_boat &&
 		       ship.playerid==playerid && ship.is_alive();
 	}
-	bool can_heal(const Entity &mate) const noexcept {
-		return type==EntityType::priest && mate.playerid==playerid && mate.is_alive() && !mate.is_garrisoned() &&
-		       !mate.is_building() && !is_resource(mate.type) && !is_boat(mate.type) && mate.stats.hp<mate.stats.maxhp;
+	bool can_heal(const Entity &mate, bool allied = false) const noexcept {
+		return is_conversion_unit(type) && mate.ref != ref && (mate.playerid == playerid || allied) &&
+		       mate.playerid != 0 && mate.is_alive() && !mate.is_garrisoned() && !is_boat(mate.type) &&
+		       (is_worker(mate.type) || is_soldier(mate.type)) && mate.stats.hp < mate.stats.maxhp;
+	}
+	bool can_convert(const Entity &other, bool allied) const noexcept {
+		if (!is_conversion_unit(type) || work_credit || allied || !other.playerid || other.playerid == playerid ||
+		    !other.is_alive() || other.is_garrisoned() || other.is_constructing()) return false;
+		if (other.is_building()) {
+			return has(Upgrade::monotheism) && other.type != EntityType::town_center &&
+			       other.type != EntityType::wonder && other.type != EntityType::wall && other.type != EntityType::gate;
+		}
+		if (is_conversion_unit(other.type)) return has(Upgrade::monotheism);
+		return is_worker(other.type) || is_soldier(other.type) || is_boat(other.type);
 	}
 	bool can_trade(const Entity &dock) const noexcept {
-		return type==EntityType::trade_boat && dock.type==EntityType::dock && dock.is_alive() && !dock.is_constructing();
+		return type==EntityType::trade_boat && playerid && dock.type==EntityType::dock &&
+		       dock.playerid && dock.is_alive() && !dock.is_constructing();
 	}
 	IdPoolRef drop = invalid_ref;
 	bool delivering() const { return type != EntityType::trade_boat && drop != invalid_ref; }
@@ -235,10 +272,11 @@ public:
 		return state != EntityState::dying && state != EntityState::decaying;
 	}
 
+	bool task_repair(const Entity&) noexcept;
 	bool task_cancel(bool user=false) noexcept;
 
 	bool task_move(float x, float y) noexcept;
-	bool task_attack(Entity&) noexcept;
+	bool task_attack(Entity&, bool allied = false) noexcept;
 	/** ensure specified type can be trained at this entity. */
 	bool task_train_unit(EntityType) noexcept;
 
@@ -247,7 +285,7 @@ public:
 	const EntityImgInfo &img_info() const;
 
 	bool imgtick(unsigned n) noexcept;
-	bool in_range(const Entity&) const noexcept;
+	bool in_range(const Entity&, bool allied = false) const noexcept;
 private:
 	void reset_anim() noexcept;
 	bool set_state(EntityState) noexcept;

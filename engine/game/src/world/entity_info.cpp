@@ -1,5 +1,6 @@
 #include "entity_info.hpp"
 #include "cheat_sprites.hpp"
+#include "pc_campaign_heroes.hpp"
 #include "pc_rules.hpp"
 
 namespace aoe {
@@ -32,7 +33,8 @@ static constexpr DrsId cheat_slp(EntityType type, CheatPose pose) {
 	return (DrsId)(sheet.id ? sheet.id : cheat_sprite_sheet(type, CheatPose::dying).id);
 }
 
-const std::vector<EntityImgInfo> entity_img_info {
+const std::vector<EntityImgInfo> entity_img_info = [] {
+	std::vector<EntityImgInfo> rows {
 	// alive, dying, decaying, attack, attack_follow, moving
 	// alive, dying, ii_dying, decaying, ii_decaying, attack, ii_attack, attack_follow, moving
 	// dying, decaying, attack, attack_follow, moving, alive
@@ -83,14 +85,29 @@ const std::vector<EntityImgInfo> entity_img_info {
 	{EntityType::stormbilly, 10, 6, 5, 10, 20, 15, 15, 15,
 	 cheat_slp(EntityType::stormbilly, CheatPose::dying), cheat_slp(EntityType::stormbilly, CheatPose::dead), cheat_slp(EntityType::stormbilly, CheatPose::attack),
 	 cheat_slp(EntityType::stormbilly, CheatPose::moving), cheat_slp(EntityType::stormbilly, CheatPose::moving), cheat_slp(EntityType::stormbilly, CheatPose::idle)},
-};
+	};
+	for (const auto &h : campaign::pc_heroes)
+		rows.push_back({h.type, h.idle.frames, h.die.frames, h.die.frames - 1, h.decay.frames,
+			h.fire.frames, h.fire.frames - 1, h.walk.frames, h.walk.frames,
+			(DrsId)h.die.slp, (DrsId)h.decay.slp, (DrsId)h.fire.slp,
+			(DrsId)h.walk.slp, (DrsId)h.walk.slp, (DrsId)h.idle.slp});
+	// DAT 801/802 use the same three graphic layers as Cleopatra's Barge.
+	// 693 is the hull; the renderer also draws 695 and 584 from the same atlas.
+	for (auto type : {EntityType::catapult_trireme, EntityType::juggernaught})
+		rows.push_back({type, 9, 9, 8, 1, 9, 1, 9, 9, (DrsId)264, (DrsId)-1,
+		                (DrsId)693, (DrsId)693, (DrsId)693, (DrsId)693});
+	rows.push_back({EntityType::campaign_legion, 8, 10, 9, 6, 15, 14, 10, 10,
+		(DrsId)333, (DrsId)394, (DrsId)219, (DrsId)677, (DrsId)677, (DrsId)436});
+	return rows;
+}();
 
 static EntityInfo from_pc(EntityType type, const pc::Rule &rule, const char *name) {
 	return {type, float(rule.size), rule.hp, rule.attack, type==EntityType::villager ? 1u : rule.attack, rule.icon, name,
 	        Resources(rule.wood, rule.food, rule.gold, rule.stone), rule.seconds, rule.speed, rule.range, rule.reload_ms};
 }
 
-const std::vector<EntityInfo> entity_info {
+const std::vector<EntityInfo> entity_info = [] {
+	std::vector<EntityInfo> rows {
 	from_pc(EntityType::town_center, pc::town_center, "Town Center"),
 	from_pc(EntityType::barracks, pc::barracks, "Barracks"),
 	from_pc(EntityType::house, pc::house, "House"),
@@ -173,6 +190,24 @@ const std::vector<EntityInfo> entity_info {
 	{EntityType::medusa, 5, 125, 20, 20, 11, "Medusa (Cheat)", Resources(), 0, 2.5f, 5, 1000},
 	{EntityType::big_momma, 5, 600, 350, 350, 10, "Big Momma (Xe trắng)", Resources(), 0, 4.5f, 8, 900},
 	{EntityType::stormbilly, 5, 250, 40, 40, 6, "Stormbilly (Robot)", Resources(), 0, 2.2f, 12, 400},
-};
+	};
+	for (const auto &h : campaign::pc_heroes) {
+		rows.push_back({h.type, 5, h.hp, h.attack, h.attack, h.icon, h.name,
+			Resources(), 0, h.speed, h.range, h.reload_ms});
+		// DAT 377, class 22: reference cost/time for repairs only. This
+		// unique scenario ship still has no producer in the training tree.
+		if (h.type == EntityType::hero_cleopatra) {
+			rows.back().cost = Resources(135, 0, 75, 0);
+			rows.back().time = 90;
+		}
+	}
+	rows.push_back(from_pc(EntityType::catapult_trireme, pc::catapult_trireme, "Thuyền cẩu đá"));
+	rows.push_back(from_pc(EntityType::juggernaught, pc::juggernaught, "Thuyền cẩu đá thần"));
+	// Base and Rise of Rome empires.dat, native kind 282 (Legion).
+	rows.push_back({EntityType::campaign_legion, 5, 160, 13, 13, 49, "Quân đoàn (Thần)", {}, 0, 1.2f, 0, 1500});
+	rows.push_back({EntityType::discovery_site, 1, 1, 0, 0, 45, "Dấu ngựa trắng", {}, 0, 0.f});
+	rows.push_back({EntityType::syracuse_forum_flag, 1, 1, 0, 0, 45, "Cờ diễn đàn", {}, 0, 0.f});
+	return rows;
+}();
 
 }
