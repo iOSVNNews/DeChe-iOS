@@ -7,7 +7,7 @@ namespace aoe {
 
 using namespace ui;
 
-void UICache::draw_tile(uint8_t id, uint8_t h, int x, int y, const ImVec2 &size, ImU32 col) {
+void UICache::draw_tile(uint8_t id, uint8_t h, int x, int y, const ImVec2 &size, ImU32 col, bool clickable) {
 	if (e->cfg.brightness==1 && col==IM_COL32_WHITE) col=IM_COL32(235,235,235,255);
 	if (e->cfg.brightness==0 && col==IM_COL32_WHITE) col=IM_COL32(194,200,213,255);
 	if (e->cfg.brightness==2 && col==IM_COL32(128,128,134,255)) col=IM_COL32(168,169,175,255);
@@ -29,10 +29,12 @@ void UICache::draw_tile(uint8_t id, uint8_t h, int x, int y, const ImVec2 &size,
 
 	if (x1 >= 0 && x0 < size.x && y1 >= 0 && y0 < size.y) {
 		const bool base_tile = !Terrain::tile_hasoverlay(id);
-		if (col != IM_COL32(0, 0, 0, 255) && base_tile)
-			display_area.emplace_back(x, y, SDL_Rect{ (int)x0, (int)y0, (int)img.bnds.w + 1, (int)img.bnds.h + 1 });
+		// The solid black diamond has a position but no discoverable terrain or targets.
+		const bool unexplored = col == IM_COL32(0, 0, 0, 255);
+		if (base_tile && clickable)
+			display_area.emplace_back(x, y, SDL_Rect{ (int)x0, (int)y0, (int)img.bnds.w + 1, (int)img.bnds.h + 1 }, unexplored);
 
-		if (col == IM_COL32(0, 0, 0, 255)) {
+		if (unexplored) {
 			x0 -= 0.75f; y0 -= 0.75f;
 			x1 += 0.75f; y1 += 0.75f;
 		}
@@ -95,7 +97,7 @@ void UICache::show_terrain() {
 			uint8_t h = gv.t.h_at(x, y);
 			if (!id || vis == 0) {
 				// Pure black flat diamond (never textured terrain) so unexplored fog has no grid lines
-				draw_tile(Terrain::tile_id(TileType::grass, 0), h, x, y, io.DisplaySize, IM_COL32(0, 0, 0, 255));
+				draw_tile(Terrain::tile_id(TileType::grass, 0), h, x, y, io.DisplaySize, IM_COL32(0, 0, 0, 255), id != 0);
 				continue;
 			}
 			if (vis == 1) col = IM_COL32(128, 128, 134, 255);

@@ -168,6 +168,11 @@ void UICache::select_at(float mx, float my, bool select_area) {
 				nearest = direct;
 			} else if (!direct) {
 				if (own_units_selected) {
+					int tx, ty;
+					if (tile_at(mx, my, tx, ty, true) && fog_at(tx, ty) == 0) {
+						command_at(mx, my);
+						return;
+					}
 					IdPoolRef near_target = nearest_tap_target(mx, my, tap_tol);
 					if (near_target != invalid_ref && e->client && e->client->is_running()) {
 						for (IdPoolRef r : selected) {
@@ -737,13 +742,13 @@ bool UICache::bb_action(int action) {
 }
 #endif
 
-bool UICache::tile_at(float mx, float my, int &tx, int &ty) {
+bool UICache::tile_at(float mx, float my, int &tx, int &ty, bool allow_unexplored) {
 	// pick the tile whose diamond is closest to the point (the overlay
 	// images of mixed tiles have holes, so their masks are not reliable)
 	float best = 1.15f;
-	bool found = false;
+	const VisualTile *picked = nullptr;
 
-	for (VisualTile &vt : display_area) {
+	for (const VisualTile &vt : display_area) {
 		float hw = vt.bnds.w * 0.5f, hh = vt.bnds.h * 0.5f;
 		if (hw < 1 || hh < 1)
 			continue;
@@ -751,13 +756,14 @@ bool UICache::tile_at(float mx, float my, int &tx, int &ty) {
 		float d = fabsf(mx - cx) / hw + fabsf(my - cy) / hh;
 		if (d < best) {
 			best = d;
-			tx = vt.tx;
-			ty = vt.ty;
-			found = true;
+			picked = &vt;
 		}
 	}
 
-	return found;
+	if (!picked || (picked->unexplored && !allow_unexplored)) return false;
+	tx = picked->tx;
+	ty = picked->ty;
+	return true;
 }
 
 bool UICache::valid_site(EntityType type, int tx, int ty) {
@@ -879,11 +885,16 @@ void UICache::command_at(float mx, float my) {
 		notify(tr("Bấm Tiếp tục để ra lệnh"));
 		return;
 	}
+	int x, y;
+	const bool has_tile = tile_at(mx, my, x, y, true);
+	// In black fog, issue a ground command. A nearby visible sprite must not
+	// turn this into a gather/attack command via the forgiving tap radius.
 	{
+		const bool black = has_tile && fog_at(x, y) == 0;
 		std::vector<IdPoolRef> targets;
 		collect(targets, mx, my);
 		IdPoolRef t = !targets.empty() ? targets.front() :
-			nearest_tap_target(mx, my, 24.f * ImGui::GetIO().DisplaySize.y / 600.f);
+			black ? invalid_ref : nearest_tap_target(mx, my, 24.f * ImGui::GetIO().DisplaySize.y / 600.f);
 
 		if (t != invalid_ref) {
 			const Entity *tgt = e->gv.try_get(t);
@@ -907,9 +918,8 @@ void UICache::command_at(float mx, float my) {
 		}
 	}
 
-	// Use the same diamond picking rule as building placement, including mixed terrain.
-	int x, y;
-	if (!tile_at(mx, my, x, y)) return;
+	// Actual accessibility is still decided by the simulation.
+	if (!has_tile) return;
 	bool moved = false;
 	for (IdPoolRef ref : selected) {
 		const Entity *unit = e->gv.try_get(ref);

@@ -63,6 +63,19 @@ jobs:
             cat "$RUNNER_TEMP/deche-render/DeCheDocuments/log.txt"
             exit 1
           }
+      - name: Tap unexplored ground and verify a villager scouts it
+        env:
+          SDL_AUDIODRIVER: dummy
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          DECHE_FOG_SMOKE: '1'
+          DECHE_RENDER_SMOKE: ${{ github.workspace }}/smoke-shots/fog
+        run: |
+          mkdir -p "$RUNNER_TEMP/deche-fog"
+          HOME="$RUNNER_TEMP/deche-fog" timeout 100 xvfb-run -a -s '-screen 0 1920x1080x24' build-tests/DeChe --render-smoke || {
+            cat "$RUNNER_TEMP/deche-fog/DeCheDocuments/log.txt"
+            exit 1
+          }
+          grep -F 'Villager reached and revealed the previously black tile' "$RUNNER_TEMP/deche-fog/DeCheDocuments/log.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -70,6 +83,7 @@ jobs:
           path: |
             smoke-shots/
             ${{ runner.temp }}/deche-render/DeCheDocuments/log.txt
+            ${{ runner.temp }}/deche-fog/DeCheDocuments/log.txt
           retention-days: 7
 
   ipa:

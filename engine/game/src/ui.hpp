@@ -215,8 +215,10 @@ struct VisualEntity final {
 struct VisualTile final {
 	int tx, ty;
 	SDL_Rect bnds;
+	bool unexplored;
 
-	VisualTile(int tx, int ty, const SDL_Rect &bnds) : tx(tx), ty(ty), bnds(bnds) {}
+	VisualTile(int tx, int ty, const SDL_Rect &bnds, bool unexplored)
+		: tx(tx), ty(ty), bnds(bnds), unexplored(unexplored) {}
 };
 
 void show_player_game_table(ui::Frame &f);
@@ -321,7 +323,7 @@ public:
 	void show_debug(bool &open);
 private:
 	void play_sfx(SfxId id, int loops=0);
-	void draw_tile(uint8_t id, uint8_t h, int x, int y, const ImVec2 &size, ImU32 col);
+	void draw_tile(uint8_t id, uint8_t h, int x, int y, const ImVec2 &size, ImU32 col, bool clickable = true);
 	void show_terrain();
 	/** Show user selected entities. */
 	void show_selections();
@@ -336,7 +338,7 @@ private:
 	void mouse_right_process();
 	void command_at(float mx, float my);
 	bool valid_site(EntityType type, int tx, int ty);
-	bool tile_at(float mx, float my, int &tx, int &ty);
+	bool tile_at(float mx, float my, int &tx, int &ty, bool allow_unexplored = false);
 	void place_building(float mx, float my);
 
 	bool menu_btn(ImTextureID tex, const Assets &a, const char *lbl, float x, float scale, bool small);

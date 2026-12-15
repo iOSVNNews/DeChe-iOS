@@ -83,6 +83,53 @@ public:
 		if (sel.size()!=1 || !is_worker(eng->gv.get(sel.front()).type))
 			throw std::runtime_error("Direct villager tap failed");
 	}
+	// Generate the tap from the exact black diamond artwork, independently
+	// of the input resolver so the pre-fix code fails this smoke test.
+	inline static IdPoolRef scout = invalid_ref;
+	inline static int fog_x = 0, fog_y = 0;
+	static ImVec2 fogPoint() {
+		checkSingle();
+		auto &ui = eng->ui;
+		auto &map = eng->gv.t;
+		scout = ui.selected.front();
+		const auto &unit = eng->gv.get(scout);
+		const auto size = ImGui::GetIO().DisplaySize;
+		const auto &diamond = ui.imgtile(Terrain::tile_id(TileType::grass, 0));
+		float best = 15.f * 15.f;
+		ImVec2 tap;
+		for (int y = std::max(1,int(unit.y)-15); y < std::min(int(map.h)-1,int(unit.y)+16); ++y)
+			for (int x = std::max(1,int(unit.x)-15); x < std::min(int(map.w)-1,int(unit.x)+16); ++x) {
+				if (ui.fog_at(x,y) != 0 || !is_dry_land(Terrain::tile_type(map.tile_at(x,y)))) continue;
+				const float d = (x-unit.x)*(x-unit.x)+(y-unit.y)*(y-unit.y);
+				if (d >= best) continue;
+				auto pt = eng->tilepos(x,y,ui.left,ui.top,map.h_at(x,y));
+				pt.x = std::round(pt.x)-diamond.hotspot_x+(diamond.bnds.w+1)*.5f;
+				pt.y = std::round(pt.y)-diamond.hotspot_y+(diamond.bnds.h+1)*.5f;
+				if (pt.x < .23f*size.x || pt.x > .95f*size.x || pt.y < .18f*size.y || pt.y > .69f*size.y) continue;
+				std::vector<IdPoolRef> hit;
+				ui.collect(hit,pt.x,pt.y);
+				if (!hit.empty()) continue;
+				bool blocked = false;
+				for (const auto &ent : eng->gv.entities) {
+					const float radius = ent.is_building() ? entity_info.at(unsigned(ent.type)).size*.5f + .5f : .65f;
+					if (ent.is_alive() && std::abs(ent.x-x)<radius && std::abs(ent.y-y)<radius) { blocked=true; break; }
+				}
+				if (blocked) continue;
+				best=d; fog_x=x; fog_y=y; tap=ImVec2(pt.x/size.x,pt.y/size.y);
+			}
+		if (!fog_x) throw std::runtime_error("No black terrain in range for the scouting smoke test");
+		int picked_x, picked_y;
+		if (!ui.tile_at(tap.x*size.x,tap.y*size.y,picked_x,picked_y,true) ||
+		    picked_x!=fog_x || picked_y!=fog_y)
+			throw std::runtime_error("The black diamond cannot be picked for movement");
+		if (ui.tile_at(tap.x*size.x,tap.y*size.y,picked_x,picked_y))
+			throw std::runtime_error("The black diamond is incorrectly eligible for construction");
+		return tap;
+	}
+	static bool reachedFogPoint() {
+		const auto *unit = eng->gv.try_get(scout);
+		return unit && std::abs(unit->x-fog_x)<.9f && std::abs(unit->y-fog_y)<.9f && eng->ui.fog_at(fog_x,fog_y)==2;
+	}
 	static ImVec2 occupiedSite() {
 		auto size = ImGui::GetIO().DisplaySize;
 		for (const auto &unit : eng->gv.entities) {
@@ -243,6 +290,7 @@ void render_smoke_input() {
 }
 
 bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
+	const bool fog_only = std::getenv("DECHE_FOG_SMOKE") != nullptr;
 	const char *output = std::getenv("DECHE_RENDER_SMOKE");
 	if (!output) return false;
 	static Uint32 started = SDL_GetTicks();
@@ -401,6 +449,27 @@ bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
 			}
 			if (game_frames==63) tap(.91f,.048f);
 			if (game_frames==69) { tap(.41f,.94f); ++stage; home_frames=0; }
+			return false;
+		}
+		if (fog_only && stage == 1) {
+			using Smoke = aoe::ui::MobileSmoke;
+			static Uint32 issued = 0;
+			if (game_frames == 43) {
+				const auto worker = Smoke::workerPoint();
+				tap(worker.x,worker.y);
+			}
+			if (game_frames == 49) {
+				const auto target = Smoke::fogPoint();
+				tap(target.x,target.y);
+				issued = SDL_GetTicks();
+			}
+			if (issued && Smoke::reachedFogPoint()) {
+				screenshot("villager-explored-black-fog.png");
+				printf("[smoke] Villager reached and revealed the previously black tile\n");
+				return true;
+			}
+			if (issued && SDL_GetTicks()-issued > 20000)
+				throw std::runtime_error("Villager did not reach and reveal the tapped black tile");
 			return false;
 		}
 		bool wide = stage == 1;
