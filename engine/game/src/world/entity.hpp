@@ -130,6 +130,9 @@ public:
 	TechMask upgrades{};
 	UnitStance stance = UnitStance::aggressive;
 	float anchor_x = 0, anchor_y = 0;
+	unsigned tier_hp(const TechMask &tech) const;
+	unsigned reload_ms() const;
+	float movement_speed() const;
 	void apply_upgrades(const TechMask &learned);
 	bool has(Upgrade u) const noexcept { return upgrades.has(u); }
 	unsigned melee_armor() const noexcept;

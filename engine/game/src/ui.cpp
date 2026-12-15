@@ -1166,7 +1166,7 @@ void Engine::show_init() {
 	ImGui::SetWindowSize(vp->WorkSize);
 	ImGui::GetIO().FontGlobalScale = 1.35f;
 
-	f.str("Đế Chế Rebuild");
+	f.str("Đế Chế Rebuild 1");
 #ifdef BB_IOS
 	ImGui::TextWrapped("%s", "Du lieu game duoc giai nen tu IPA trong lan mo dau. Bam Start khi du lieu san sang.");
 	if (!bb::data_import_status().empty()) ImGui::TextWrapped("%s", bb::data_import_status().c_str());

@@ -69,6 +69,16 @@ std::string build_requirement(EntityType type, const Development &dev, unsigned 
 	return {};
 }
 
+inline std::string training_requirement(EntityType type, const Development &dev, const std::string &civ) {
+	if (!civ_allows_unit(civ, type)) return tr("Văn minh khóa");
+	if (dev.age < unlock_age(type)) return tr("Cần đời ") + std::to_string(unlock_age(type));
+	if (!dev.permits(type)) {
+		const char *name = training_technology(type) == Upgrade::wheel ? tr("Bánh xe") : tr("Thuyền 2");
+		return std::string(tr("Cần ")) + name;
+	}
+	return {};
+}
+
 struct UnitCardLook { unsigned icon; const char *name; };
 
 // Portrait indices follow the upgrade effect targets in Rise of Rome's

@@ -11,6 +11,7 @@
 #define MINIZ_HEADER_FILE_ONLY
 #include <miniz.c>
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -89,6 +90,119 @@ class GameplayTest {
 			if (kv.second.type == type && kv.second.playerid == pid && kv.second.is_alive()) return kv.second;
 		throw std::runtime_error("Entity not found");
 	}
+	static void check_unit_lines() {
+		using E = EntityType;
+		using U = Upgrade;
+		// Rise of Rome data2/empires.dat: 0, 59, 60, 68, 118 are
+		// unlock effects (not optional bonuses to an already-trainable line).
+		World w; TestServer server;
+		setup(w, server);
+		auto &p = w.players[1];
+		auto &dev = p.development;
+		p.res = Resources(5000, 5000, 5000, 5000);
+		w.add_building(E::dock, 1, 8, 8);
+		w.add_building(E::range, 1, 12, 8);
+		w.add_building(E::stable, 1, 16, 8);
+		auto &dock = find(w, E::dock, 1);
+		auto &range = find(w, E::range, 1);
+		auto &stable = find(w, E::stable, 1);
+		require(w.queue_unit(dock, E::trade_boat) && !w.queue_unit(dock, E::warship),
+		        "Stone Age dock offers trade but not warships");
+		dev.age = 3;
+		const auto before = p.res;
+		require(!w.queue_unit(stable, E::chariot) && !w.queue_unit(range, E::chariot_archer) &&
+		        !w.queue_unit(range, E::horse_archer) && before.food == p.res.food &&
+		        before.wood == p.res.wood && before.gold == p.res.gold,
+		        "Rejected training never charges resources");
+		require(!ui::training_requirement(E::chariot_archer, dev, "Egyptian").empty(),
+		        "HUD explains the Wheel prerequisite");
+		dev.completed.set(U::wheel);
+		require(w.queue_unit(stable, E::chariot) && w.queue_unit(range, E::chariot_archer) &&
+		        ui::training_requirement(E::chariot_archer, dev, "Egyptian").empty() &&
+		        !ui::training_requirement(E::chariot_archer, dev, "Roman").empty(),
+		        "Wheel enables both chariot lines only for eligible civilizations");
+		dev.age = 4;
+		require(w.queue_unit(range, E::horse_archer) && !w.queue_unit(dock, E::fire_galley),
+		        "Iron Age enables Horse Archer, but Naval Ram also needs War Galley");
+		dev.completed.set(U::war_galley);
+		require(w.queue_unit(dock, E::fire_galley), "War Galley unlocks Naval Ram at the dock");
+		dev.completed.set(U::composite_bow);
+		require(!dev.can_learn(U::heavy_horse_archer) && dev.missing_upgrade(U::heavy_horse_archer) == U::arch_armor3,
+		        "Heavy Horse Archer needs Chain Mail for archers, not Composite Bow");
+		dev.completed.set(U::arch_armor3);
+		require(dev.can_learn(U::heavy_horse_archer) && dev.can_learn(U::heavy_catapult),
+		        "Heavy Horse Archer and ordinary Catapult research follow DAT 38 and 54");
+		require(civ_allows_unit("Shang", E::academy) && civ_allows_unit("Shang", E::hoplite) &&
+		        civ_allows_unit("Shang", E::ballista) && civ_allows_upgrade("Shang", U::cataphract) &&
+		        !civ_allows_upgrade("Shang", U::phalanx), "Shang trains Hoplite but not Phalanx");
+		require(civ_allows_unit("Sumerian", E::chariot_archer) && !civ_allows_unit("Sumerian", E::cavalry) &&
+		        !civ_allows_unit("Sumerian", E::elephant_archer) && civ_allows_unit("Assyrian", E::cavalry) &&
+		        !civ_allows_unit("Macedonian", E::camel) && civ_allows_unit("Macedonian", E::horse_archer),
+		        "Civ-specific unit enables and disables match PC tech trees");
+
+		const auto saved = old_lang.civ_names;
+		old_lang.civ_names = {"Macedonian", "Choson", "Hittite", "Carthaginian", "Yamato"};
+		p.init.civ = 0;
+		require(p.init.cost(E::catapult).wood == 90 && p.init.cost(E::ballista).gold == 40 &&
+		        entity_info.at(unsigned(E::ballista)).time == 50, "Macedonian workshop discount and Ballista train time");
+		w.spawn_unit(E::hoplite, 1, 10, 12);
+		require(find(w, E::hoplite, 1).pierce_armor() == 2 && find(w, E::hoplite, 1).stats.maxhp == 120,
+		        "Macedonian academy bonus is pierce armor, not extra HP");
+		p.init.civ = 1;
+		require(p.init.cost(E::priest).gold == 85, "Choson priest discount");
+		w.spawn_unit(E::swordsman, 1, 11, 12);
+		auto &sword = find(w, E::swordsman, 1);
+		require(sword.stats.hp == 60 && sword.melee_armor() == 1, "No early Choson sword HP bonus");
+		sword.stats.hp -= 11;
+		TechMask tech{};
+		tech.set(U::broad_sword); tech.set(U::long_sword);
+		sword.apply_upgrades(tech);
+		require(sword.stats.maxhp == 160 && sword.stats.hp == 149 && sword.melee_armor() == 2,
+		        "Choson long swordsmen gain 80 HP without healing damage");
+		tech.set(U::legion);
+		sword.apply_upgrades(tech); sword.apply_upgrades(tech);
+		require(sword.stats.maxhp == 240 && sword.stats.hp == 229 && sword.stats.attack == 13,
+		        "Choson legion gets its civ bonus exactly once");
+
+		p.init.civ = 2;
+		w.spawn_unit(E::catapult, 1, 12, 12);
+		auto &cat = find(w, E::catapult, 1);
+		tech = {}; tech.set(U::heavy_catapult); cat.apply_upgrades(tech);
+		require(cat.stats.maxhp == 150 && cat.stats.attack == 60 && cat.attack_range() == 12,
+		        "Hittite doubles the correct catapult tier HP");
+		p.init.civ = 3;
+		w.spawn_unit(E::transport_boat, 1, 13, 12);
+		auto &boat = find(w, E::transport_boat, 1);
+		tech = {}; tech.set(U::heavy_transport); boat.apply_upgrades(tech);
+		require(boat.stats.maxhp == 200 && std::abs(boat.movement_speed() - 2.5f) < .001f,
+		        "Carthaginian heavy transport has its own speed bonus");
+		p.init.civ = 4;
+		w.spawn_unit(E::warship, 1, 14, 12);
+		auto &ship = find(w, E::warship, 1);
+		require(ship.stats.maxhp == 208 && ship.reload_ms() == 1700, "Yamato War Galley HP and reload");
+		dev.completed.set(U::trireme); ship.apply_upgrades(dev.completed);
+		require(ship.stats.maxhp == 260 && ship.reload_ms() == 1800, "Yamato Trireme HP and reload");
+		old_lang.civ_names = saved;
+
+		Entity villager(invalid_ref, E::villager, 1u, 0.f, 0.f, 0.f);
+		villager.civ_tag = "Palmyran";
+		require(std::abs(villager.movement_speed() - 1.1f) < .001f, "Palmyran productivity is not a walking speed bonus");
+		villager.civ_tag = "Assyrian";
+		villager.apply_upgrades(dev.completed);
+		require(std::abs(villager.movement_speed() - 2.f) < .001f, "Assyrian speed adds 0.2 to Wheel, not a multiplier");
+
+		Entity ha(invalid_ref, E::horse_archer, 1u, 0.f, 0.f, 0.f);
+		tech = {}; tech.set(U::arch_armor1); tech.set(U::cav_armor1); tech.set(U::bronze_shield);
+		ha.apply_upgrades(tech);
+		require(ha.melee_armor() == 2 && ha.pierce_armor() == 2, "Mounted archers never stack cavalry and infantry armor");
+		tech.set(U::nobility); ha.apply_upgrades(tech);
+		tech.set(U::heavy_horse_archer); ha.apply_upgrades(tech);
+		Entity fresh(invalid_ref, E::horse_archer, 1u, 0.f, 0.f, 0.f);
+		fresh.apply_upgrades(tech);
+		require(ha.stats.maxhp == 103 && fresh.stats.maxhp == ha.stats.maxhp,
+		        "Nobility scales target-tier HP independent of research order");
+	}
+
 	static void check_carcass_contact() {
 		using E = EntityType;
 		for (auto meat : {E::dead_gazelle, E::dead_elephant, E::dead_lion, E::dead_crocodile}) {
@@ -258,6 +372,156 @@ public:
 			d.tick();
 			require(d.gameover && dServer.winner == 1, "Dawn of a New Age wins upon reaching Tool Age");
 		}
+		// Real PC scenarios: use the original terrain, object ownership, teams and
+		// starting resources, then advance only the conditions under test.
+		using E = EntityType;
+		auto pulse = [](World &w) {
+			w.strategy_ticks = DEFAULT_TICKS_PER_SECOND - 1;
+			w.tick();
+		};
+		auto load = [&](World &w, TestServer &server, unsigned map) {
+			w.s = &server; w.game_root = root; w.map_index = map; w.map_mode = 2;
+			w.scn.width = w.scn.height = pc_maps[map].size;
+			for (unsigned p = 1; p <= 8; ++p) w.scn.players.emplace_back("Player", 0, p, Resources());
+			w.create_terrain(); w.create_players(); w.create_entities();
+			require(w.campaign_loaded, pc_maps[map].title);
+			pulse(w);
+			require(!w.gameover, pc_maps[map].title);
+		};
+		auto capture = [&](World &w, E type) {
+			const auto &e = find(w, type, 0);
+			w.add_unit(E::villager, 1, e.x, e.y);
+			pulse(w);
+			require(find(w, type, 1).is_alive(), "Capture the actual mission object");
+		};
+		auto place = [](World &w, E type, int left, int top, int right, int bottom) -> Entity & {
+			for (int y = top; y <= bottom; ++y)
+				for (int x = left; x <= right; ++x)
+					if (w.can_place(type, x, y)) return w.entities.at(w.spawn_building(type, 1, x, y));
+			throw std::runtime_error("Mission region has no valid building site");
+		};
+		{
+			TestServer server; World w; load(w, server, 5);
+			w.players[1].res.food = 800;
+			pulse(w);
+			require(!w.gameover, "Farming needs both the ruin and 800 food");
+			w.players[1].res.food = 799;
+			capture(w, E::ruins);
+			require(!w.gameover && !w.objective_ticks, "Owning the only ruin is not a separate victory");
+			w.players[1].res.food = 800;
+			pulse(w);
+			require(w.gameover && server.winner == 1, "Farming accepts both conditions");
+		}
+		{
+			TestServer server; World w; load(w, server, 6);
+			w.players[1].res = Resources(0, 0, 999, 1000);
+			pulse(w);
+			require(!w.gameover, "Trade still needs gold");
+			w.players[1].res = Resources(0, 0, 1000, 999);
+			pulse(w);
+			require(!w.gameover, "Trade still needs stone");
+			w.campaign_briefing = "Old briefing mentions a Wonder";
+			const auto slot = (std::filesystem::temp_directory_path() / "deche-trade-campaign.deche").string();
+			require(w.save_game(slot), "Save a campaign one stone short");
+			World resumed; resumed.s = &server;
+			require(resumed.load_game(slot), "Continue restores this mission without re-reading the PC files");
+			std::filesystem::remove(slot);
+			++resumed.players[1].res.stone;
+			pulse(resumed);
+			require(resumed.gameover && server.winner == 1, "Trade victory survives Continue independent of briefing text");
+		}
+		for (unsigned id : {5u, 6u}) {
+			TestServer server; World w; load(w, server, id);
+			if (id == 5) w.players[2].res.food = 2000;
+			else w.players[3].res.gold = 1000;
+			pulse(w);
+			require(w.gameover && server.winner == (id == 5 ? 2u : 3u), "Rival can win the resource race");
+		}
+		{
+			TestServer server; World w; load(w, server, 8);
+			place(w, E::tower, 22,39,58,69).state = EntityState::alive;
+			place(w, E::tower, 22,39,58,69).state = EntityState::alive;
+			pulse(w);
+			require(!w.gameover, "Starting Town Center is outside the River Outpost");
+			auto &center = place(w, E::town_center, 21,39,59,65);
+			pulse(w);
+			require(!w.gameover, "An unfinished Town Center cannot complete the outpost");
+			center.state = EntityState::alive;
+			pulse(w);
+			require(w.gameover && server.winner == 1, "River Outpost checks both building zones");
+		}
+		for (unsigned id : {10u, 23u, 58u}) {
+			TestServer server; World w; load(w, server, id);
+			w.players[1].development.age = 4;
+			pulse(w);
+			require(!w.gameover && !w.wonder_ticks, "Age, preplaced Wonders and skirmish timers are not the objective");
+			if (id != 10) {
+				auto &enemy = find(w, E::wonder, 2);
+				enemy.die();
+				w.t.add_building(enemy.type, enemy.x, enemy.y, false); // Free the destroyed footprint as in tick_entities.
+				pulse(w);
+				require(!w.gameover, "Destroying a Wonder alone does not rebuild it");
+			}
+			// A replacement on the exact old foundation is legal and belongs to a different player.
+			auto &b = id == 23 ? place(w, E::wonder, 68,88,68,88) :
+			          id == 58 ? place(w, E::wonder, 107,186,113,195) : place(w, E::wonder, 1,1,118,118);
+			pulse(w);
+			require(!w.gameover, "Wonder foundations cannot win");
+			b.state = EntityState::alive;
+			pulse(w);
+			require(w.gameover && server.winner == 1, "Completed Wonder at the required site wins");
+		}
+		{
+			TestServer server; World w; load(w, server, 23);
+			find(w, E::wonder, 1).die(); pulse(w);
+			require(w.gameover && server.winner == 2, "Losing the protected Wonder loses the mission");
+		}
+		for (unsigned id : {11u, 55u}) {
+			TestServer server; World w; load(w, server, id);
+			find(w, E::government, 2).die(); pulse(w);
+			require(w.gameover && server.winner == 1, "Destroy the designated Government Center, not the entire faction");
+		}
+		{
+			TestServer server; World w; load(w, server, 31);
+			for (int i = 0; i < 5; ++i) place(w, E::farm, 1,1,118,118).state = EntityState::alive;
+			pulse(w);
+			require(!w.gameover, "Land Grab also requires removing the rival farms");
+			for (auto &kv : w.entities)
+				if (kv.second.type == E::farm && kv.second.playerid == 2) kv.second.die();
+			pulse(w);
+			require(w.gameover && server.winner == 1, "Land Grab checks both sides' farms");
+		}
+		{
+			TestServer server; World w; load(w, server, 32);
+			capture(w, E::ruins);
+			place(w, E::tower, 1,1,118,118).state = EntityState::alive;
+			pulse(w);
+			require(!w.gameover, "One tower is insufficient at the Citadel");
+			place(w, E::tower, 1,1,118,118).state = EntityState::alive;
+			pulse(w);
+			require(w.gameover && server.winner == 1, "Citadel needs the ruin and both towers");
+		}
+		for (unsigned id : {44u, 62u}) {
+			TestServer server; World w; load(w, server, id);
+			// In The Caravan the escort starts beside the artifact and captures it on the first pulse.
+			if (id == 62) capture(w, E::artifact);
+			require(!w.gameover, "Capturing the artifact is not enough without its return");
+			auto &artifact = find(w, E::artifact, 1);
+			WorldView view(w);
+			const int x = id == 44 ? 71 : 30, y = id == 44 ? 5 : 106;
+			require(artifact.task_move(x, y) && view.route(artifact, nullptr), "Return zone reachable overland");
+			for (int i = 0; i < 300 * DEFAULT_TICKS_PER_SECOND && artifact.state == EntityState::moving; ++i)
+				artifact.tick(view);
+			pulse(w);
+			require(w.gameover && server.winner == 1, "Artifact reaches its designated return zone");
+		}
+		{
+			TestServer server; World w; load(w, server, 63);
+			w.players[2].alive = false; pulse(w);
+			require(!w.gameover, "Battle of Kadesh still has a surviving opponent");
+			w.players[3].alive = false; pulse(w);
+			require(w.gameover && server.winner == 1, "Battle of Kadesh checks conquest, not Bronze Age");
+		}
 	}
 
 	static void check_cpu_economy(MatchMode mode) {
@@ -395,6 +659,7 @@ public:
 		variant.civ = 2;
 		require(variant.cost(EntityType::barracks).wood == 106, "Roman construction cost");
 		old_lang.civ_names.clear();
+		check_unit_lines();
 		check_starting_ages();
 		Resources invalid(-5, 200000, 50, -1);
 		invalid.clamp();
@@ -428,6 +693,44 @@ public:
 		require(cap == 8, "Finished house increases population capacity");
 		w.players[1].res.food = 0;
 		require(!w.queue_unit(center, EntityType::villager), "Cannot train with no food");
+
+
+		// Logistics: 7 villagers and one Barracks infantry are 7.5/8.
+		{
+			using E = EntityType;
+			World slots;
+			TestServer slotsServer;
+			setup(slots, slotsServer);
+			slots.add_building(E::town_center, 1, 10, 10);
+			slots.add_building(E::house, 1, 20, 10);
+			slots.add_building(E::barracks, 1, 24, 12);
+			slots.add_building(E::range, 1, 28, 12);
+			for (unsigned i=0; i<7; ++i) slots.add_unit(E::villager, 1, 10+i, 17);
+			slots.add_unit(E::melee1, 1, 24, 17);
+			auto &owner = slots.players[1];
+			owner.development.age = 3;
+			owner.res = Resources(3000, 3000, 3000, 3000);
+			unsigned room = 0;
+			require(slots.population_halves(1, &room)==16 && room==8, "Full capacity before Logistics");
+			owner.development.completed.set(Upgrade::logistics);
+			require(slots.population_halves(1)==15, "Existing infantry frees half a slot");
+			require(population_halves_for(E::archer,true)==2, "Logistics must not discount Archery Range units");
+			require(population_halves_for(E::slinger,true)==1, "Rise of Rome DAT class 39 Slingers also cost half");
+			auto &range = find(slots,E::range,1);
+			require(slots.queue_unit(range,E::archer), "Queue a full-slot unit");
+			for (unsigned i=0;i<50*DEFAULT_TICKS_PER_SECOND;++i) slots.tick_training();
+			require(slots.population_halves(1)==15 && slots.production(range.ref).queued==1,
+					"An Archer must wait when only half a slot is free");
+			auto &barracks = find(slots,E::barracks,1);
+			require(slots.queue_unit(barracks,E::melee1), "Queue a second Barracks infantry");
+			for (unsigned i=0;i<50*DEFAULT_TICKS_PER_SECOND;++i) slots.tick_training();
+			require(slots.population_halves(1)==16 && slots.production(barracks.ref).queued==0 &&
+			        slots.production(range.ref).queued==1, "Only the half-slot unit can fill the gap");
+			slots.add_building(E::house, 1, 20, 23);
+			slots.tick_training();
+			require(slots.population_halves(1)==18 && slots.production(range.ref).queued==0,
+					"A finished house unblocks the ready Archer normally");
+		}
 
 		World paths;
 		TestServer pathServer;
@@ -487,6 +790,36 @@ public:
 		harvest.add_building(EntityType::storage_pit,1,20,10);
 		WorldView deliveries(harvest);
 		require(deliveries.drop_site(logger)->type==EntityType::storage_pit, "Prefer nearer drop site");
+
+
+		// Rise of Rome: every woodwork level improves rate and carry;
+		// Siege Craft stacks with Stone Mining instead of replacing it.
+		{
+			using E = EntityType;
+			World economy;
+			TestServer ecoServer;
+			setup(economy, ecoServer);
+			economy.add_building(E::town_center, 1, 11, 10);
+			economy.add_unit(E::worker_wood2, 1, 15, 10);
+			economy.add_unit(E::worker_stone, 1, 15, 12);
+			WorldView wv(economy);
+			auto &woodcutter = find(economy,E::worker_wood2,1);
+			auto &miner = find(economy,E::worker_stone,1);
+			for (auto tech : {Upgrade::wood, Upgrade::artisanship, Upgrade::craftsmanship})
+				woodcutter.upgrades.set(tech);
+			for (auto tech : {Upgrade::stone, Upgrade::siege_craft})
+				miner.upgrades.set(tech);
+			woodcutter.gather_tick(E::dead_tree1);
+			miner.gather_tick(E::stone);
+			require(woodcutter.work_credit == pc::cut_wood + 60u &&
+			        miner.work_credit == pc::mine_stone + 60u, "Gather rates stack by PC effect");
+			woodcutter.load_cargo(wv,Resources(15,0,0,0),false);
+			miner.load_cargo(wv,Resources(0,0,0,15),false);
+			require(!woodcutter.delivering() && !miner.delivering(), "Both improved carry thresholds exceed 15");
+			woodcutter.load_cargo(wv,Resources(1,0,0,0),false);
+			miner.load_cargo(wv,Resources(0,0,0,1),false);
+			require(woodcutter.delivering() && miner.delivering(), "Both sets of PC upgrades yield 16 carry");
+		}
 
 		// Test the construction orders a player sends from all five pages.
 		using ET=EntityType;
@@ -996,6 +1329,11 @@ public:
 		loaded.tick();
 
 		// Unit upgrades, civ tech locks, gate passability, trade boat, slinger bonus, and Writing.
+		require(!civ_allows_upgrade("Palmyran", Upgrade::logistics) &&
+		        !civ_allows_upgrade("Assyrian", Upgrade::engineering) &&
+		        !civ_allows_upgrade("Macedonian", Upgrade::siege_craft) &&
+		         civ_allows_upgrade("Roman", Upgrade::logistics),
+		        "Honor the explicitly disabled Rise of Rome technologies");
 		require(!civ_allows_unit("Persian", ET::wall) && !civ_allows_upgrade("Persian", Upgrade::wall), "Persian cannot build or research walls");
 		require(civ_allows_unit("Egyptian", ET::chariot) && !civ_allows_unit("Greek", ET::chariot), "Egyptian allows Chariots while Greek does not");
 		World upg;
@@ -1305,6 +1643,89 @@ public:
 			        house.stats.hp==house.stats.maxhp, "Instant house has full health");
 			ch.apply_cheat(1, "home run");
 			require(ch.gameover && chSrv.winner == 1, "Home run cheat victory");
+		}
+
+		// Microsoft Age of Empires 1.0 KB Q175343: these are set values,
+		// not stat stacking, and Jack Be Nimble only changes projectile art.
+		{
+			World cheats;
+			TestServer replies;
+			setup(cheats, replies);
+			cheats.add_unit(ET::ballista, 1, 10, 10);
+			cheats.add_unit(ET::catapult, 1, 10, 18);
+			cheats.add_unit(ET::priest, 1, 10, 26);
+			cheats.add_unit(ET::hoplite, 2, 18, 18);
+			cheats.add_unit(ET::hoplite, 2, 21, 21);
+			cheats.add_unit(ET::hoplite, 2, 24, 18);
+			auto &ballista = find(cheats, ET::ballista, 1);
+			auto &catapult = find(cheats, ET::catapult, 1);
+			auto &priest = find(cheats, ET::priest, 1);
+			TechMask upgrades;
+			upgrades.set(Upgrade::engineering);
+			upgrades.set(Upgrade::helepolis);
+			upgrades.set(Upgrade::heavy_catapult);
+			upgrades.set(Upgrade::polytheism);
+			ballista.apply_upgrades(upgrades);
+			catapult.apply_upgrades(upgrades);
+			priest.apply_upgrades(upgrades);
+			const auto ballista_attack = ballista.stats.attack, catapult_attack = catapult.stats.attack;
+			const auto catapult_hp = catapult.stats.maxhp;
+			const auto ballista_normal_range = ballista.attack_range(), catapult_normal_range = catapult.attack_range();
+			cheats.apply_cheat(1, "icbm");
+			cheats.apply_cheat(1, "big bertha");
+			cheats.apply_cheat(1, "hoyohoyo");
+			require(ballista.attack_range() == ballista_normal_range && catapult.attack_range() == catapult_normal_range &&
+			        priest.stats.maxhp != 600, "New matches reject the classic effects until explicit opt-in");
+
+			cheats.scn.cheating = true;
+			cheats.apply_cheat(1, " JACK BE NIMBLE ");
+			require(catapult.attack_range() == catapult_normal_range && catapult.stats.attack == catapult_attack &&
+			        catapult.stats.maxhp == catapult_hp, "Jack Be Nimble never boosts gameplay stats");
+			for (unsigned repeat = 0; repeat < 2; ++repeat) {
+				cheats.apply_cheat(1, " ICBM ");
+				cheats.apply_cheat(1, "BIG BERTHA");
+				cheats.apply_cheat(1, "hoyohoyo");
+			}
+			require(ballista.attack_range() == 100 && ballista.stats.attack == ballista_attack,
+			        "ICBM sets exact range and does not increase Ballista/Helepolis damage");
+			upgrades.set(Upgrade::mysticism);
+			upgrades.set(Upgrade::alchemy);
+			priest.apply_upgrades(upgrades);
+			catapult.apply_upgrades(upgrades);
+			require(catapult.attack_range() == 16 && catapult.stats.attack == 65 &&
+			        catapult.stats.maxhp == 200, "Big Bertha uses the original PC stats without stacking");
+			require(priest.stats.hp == 600 && priest.stats.maxhp == 600, "Hoyohoyo sets HP exactly");
+			WorldView view(cheats);
+			const float x = priest.x;
+			require(priest.task_move(14.f, 26.f) && priest.tick(view) &&
+			        std::fabs(priest.x - x - 6.f / DEFAULT_TICKS_PER_SECOND) < .002f,
+			        "Hoyohoyo sets actual movement to 6 even with Polytheism");
+			Entity *impact = view.try_get_alive(18.f, 18.f, ET::hoplite);
+			Entity *inside = view.try_get_alive(21.f, 21.f, ET::hoplite);
+			Entity *outside = view.try_get_alive(24.f, 18.f, ET::hoplite);
+			require(impact && inside && outside, "Big Bertha blast test targets present");
+			const auto inside_hp = inside->stats.hp, outside_hp = outside->stats.hp;
+			require(catapult.task_attack(*impact), "Big Bertha can target the central unit");
+			cheats.tick();
+			require(inside->stats.hp < inside_hp && outside->stats.hp == outside_hp,
+			        "Actual Big Bertha attack applies splash within radius 5 only");
+
+			const auto path = (std::filesystem::temp_directory_path() / "deche-cheat-parity.deche").string();
+			require(cheats.save_game(path), "Save classic offline cheat stats");
+			World reloaded;
+			TestServer reload_replies;
+			reloaded.s = &reload_replies;
+			require(reloaded.load_game(path), "Read classic offline cheat stats without changing format");
+			std::filesystem::remove(path);
+			require(find(reloaded, ET::ballista, 1).attack_range() == 100 &&
+			        find(reloaded, ET::catapult, 1).attack_range() == 16 &&
+			        find(reloaded, ET::priest, 1).stats.maxhp == 600,
+			        "Classic cheat stats remain after save reload");
+
+			cheats.apply_cheat(1, "kill arbitrary text ending with 2");
+			require(outside->is_alive(), "Malformed KILL cannot eliminate a player");
+			cheats.apply_cheat(1, "KILL2");
+			require(!outside->is_alive(), "Classic KILL2 selects player slot 2");
 		}
 
 		// The angle 0 maps to the second of five directional groups.

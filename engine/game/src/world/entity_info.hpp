@@ -171,18 +171,25 @@ constexpr EntityType producer_for(EntityType t) {
 	}
 }
 
+// Rise of Rome tech 121, effect 200: regular infantry (class 6) and Slingers
+// (class 39) consume half a slot. Keep exact halves for training and HUD.
+constexpr unsigned population_halves_for(EntityType t, bool logistics) {
+	using E = EntityType;
+	return logistics && (t == E::melee1 || t == E::swordsman || t == E::slinger) ? 1u : 2u;
+}
+
 constexpr unsigned unlock_age(EntityType type) {
 	using E=EntityType;
 	switch (type) {
 	case E::market: case E::farm: case E::tower: case E::wall: case E::gate:
 	case E::range: case E::stable: case E::scout: case E::slinger: case E::archer:
-	case E::warship: case E::transport_boat: case E::trade_boat: return 2;
+	case E::warship: case E::transport_boat: return 2;
 	case E::temple: case E::academy: case E::siege: case E::government:
 	case E::town_center: case E::swordsman: case E::chariot: case E::chariot_archer:
-	case E::cavalry: case E::horse_archer: case E::camel: case E::priest:
+	case E::cavalry: case E::camel: case E::priest:
 	case E::hoplite: case E::catapult: return 3;
 	case E::wonder: case E::war_elephant: case E::elephant_archer: case E::ballista:
-	case E::fire_galley: return 4;
+	case E::horse_archer: case E::fire_galley: return 4;
 	default: return 1;
 	}
 }

@@ -66,3 +66,17 @@ Bảng công nghệ bổ sung lấy giá, thời gian, đời và biểu tượn
 - Chi phí và thời gian lên đời lấy từ các mục 101, 102, 103 của data2/empires.dat. Bản port chưa áp dụng đầy đủ điều kiện công trình và công nghệ.
 - Dân thường đi 1,1 ô mỗi giây trong game. Thời gian mỗi khung đi bộ là 70 ms hoặc 80 ms theo nghề. Sau khi đốn cây, dân lấy 0,55 gỗ mỗi giây. Tốc độ hái quả, đào vàng và đá là 0,45 mỗi giây. Dân giao hàng tại nhà chính, kho lương (quả, lúa) hoặc kho chứa (gỗ, thịt hươu, vàng, đá). Tốc độ trận mặc định 1×, tùy chọn 0,75× hoặc 1,5×.
 - Trang bị, phân công dân và nhịp tiến công là quy tắc của bản port. Mức Dễ, Vừa, Khó có mục tiêu lần lượt 8, 10, 12 dân. AI cần lên đời và đủ quân trước khi chủ động tiến công. Tỉ lệ nước trên bản đồ làm tăng thời gian chuẩn bị. Quân vẫn tự vệ khi có địch ở gần.
+
+## Đối chiếu công nghệ bổ sung
+
+Tiếp tục dùng `data2/empires.dat` của Rise of Rome đi cùng gói v3 ở trên. Đã so sánh
+71 mục hiện có trong `pc_rules.hpp`: giá, thời gian nghiên cứu và biểu tượng khớp DAT.
+Các mục đó không bảo đảm mọi hiệu ứng đã được mô phỏng.
+
+- Hậu cần (121, hiệu ứng 200): dòng lính bộ binh nhà Barracks và Slinger thuộc
+  nhóm được giảm 0,5 suất; quân ở Archery Range vẫn tính một suất. Hàng chờ
+  và HUD sử dụng nửa suất, không làm tròn trước khi xét sinh quân.
+- Ba cấp nâng gỗ (107, 32, 110) cộng dồn tốc độ làm việc và số gỗ mang mỗi
+  chuyến. Công Thành (111) cộng dồn với Đào Đá (109) đối với dân đào đá.
+- DAT khóa Hậu cần cho Palmyran, Kỹ thuật cho Assyrian và Công Thành cho
+  Macedonian. Đây là ba khóa được đối chiếu, không phải toàn bộ bảng khóa.

@@ -35,7 +35,7 @@ inline constexpr Rule warship{120, 135, 0, 0, 0, 60, 22, 5, 5, 5, 1500, 1.75f};
 inline constexpr Rule horse_archer{60, 0, 50, 70, 0, 40, 29, 5, 7, 7, 1500, 2.20f};
 inline constexpr Rule camel{125, 0, 70, 60, 0, 30, 57, 5, 6, 0, 1500, 2.00f};
 inline constexpr Rule war_elephant{600, 0, 170, 40, 0, 50, 12, 5, 15, 0, 1500, 0.90f};
-inline constexpr Rule ballista{55, 100, 0, 80, 0, 40, 9, 5, 40, 9, 3000, 0.80f};
+inline constexpr Rule ballista{55, 100, 0, 80, 0, 50, 9, 5, 40, 9, 3000, 0.80f};
 inline constexpr Rule transport_boat{150, 150, 0, 0, 0, 75, 21, 5, 0, 0, 0, 1.40f};
 inline constexpr Rule slinger{25, 0, 40, 0, 10, 24, 56, 5, 2, 4, 1500, 1.20f};
 inline constexpr Rule swordsman{60, 0, 35, 15, 0, 26, 4, 5, 7, 0, 1500, 1.20f};

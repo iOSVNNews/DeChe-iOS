@@ -1,8 +1,10 @@
+#include "classic_cheats.hpp"
 #include "../localization.hpp"
 #include "../server.hpp"
 #include "pc_maps.hpp"
 #include "pc_random_maps.hpp"
 #include "techtree.hpp"
+#include "campaign_goals.hpp"
 
 #include <cmath>
 #include <limits>
@@ -151,6 +153,12 @@ void World::update_objectives() {
 			players[Player::gaia].new_entity(e);
 			dirty_entities.emplace(e.ref);
 		}
+	}
+	// Still capture objectives above, but neither a held relic nor a preplaced
+	// Wonder can substitute for the scenario's own victory/loss conditions.
+	if (match_mode == MatchMode::Offline && map_mode == 2 && campaign_loaded && campaign::rule(map_index)) {
+		wonder_team = wonder_ticks = objective_team = objective_ticks = 0;
+		return;
 	}
 	if (wonder_t && !mixed_wonder && players.size() > first_player_idx + 1u) {
 		if (wonder_team != wonder_t) { wonder_team = wonder_t; wonder_ticks = 200; }
@@ -535,13 +543,13 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 		for (auto &kv : entities) {
 			Entity &e = kv.second;
 			if (e.playerid == pid && e.is_alive() && e.type == EntityType::priest) {
-				e.stats.maxhp = e.stats.hp = 600;
-				e.bonus_speed = std::max(e.bonus_speed, 1.6f);
+				e.stats.maxhp = e.stats.hp = classic_cheats::hoyohoyo_hp;
+				e.bonus_speed = classic_cheats::hoyohoyo_speed - entity_info.at((unsigned)e.type).speed;
 				dirty_entities.emplace(e.ref);
 				++count;
 			}
 		}
-		return count ? tr("Cheat OK: Phù thủy 600HP + chạy siêu nhanh!") : tr("Chưa có Phù thủy để tăng lực");
+		return count ? tr("Cheat OK: Phù thủy 600 HP, tốc độ 6") : tr("Chưa có Phù thủy để tăng lực");
 	}
 	if (code == "dark rain") {
 		unsigned count = 0;
@@ -661,28 +669,30 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 		for (auto &kv : entities) {
 			Entity &e = kv.second;
 			if (e.playerid == pid && e.is_alive() && e.type == EntityType::ballista) {
-				e.bonus_range = 100;
-				e.stats.attack += 50;
+				e.bonus_range = classic_cheats::icbm_range;
 				dirty_entities.emplace(e.ref);
 				++n;
 			}
 		}
-		return n ? tr("Cheat OK: Pháo bẹt ICBM tầm bắn +100!") : tr("Chưa có Pháo bẹt (Ballista) để nâng ICBM");
+		return n ? tr("Cheat OK: Pháo bẹt ICBM, tầm bắn 100") : tr("Chưa có Pháo bẹt (Ballista) để nâng ICBM");
 	}
-	if (code == "jack be nimble" || code == "big bertha") {
+	if (code == "jack be nimble")
+		return tr("Jack Be Nimble chỉ đổi hình đạn; hiệu ứng này chưa có trên iOS");
+	if (code == "big bertha") {
 		unsigned n = 0;
 		for (auto &kv : entities) {
 			Entity &e = kv.second;
 			if (e.playerid == pid && e.is_alive() && e.type == EntityType::catapult) {
-				e.stats.maxhp += 200;
-				e.stats.hp = e.stats.maxhp;
-				e.stats.attack += 150;
-				e.stats.attack_bld += 150;
+				e.bonus_range = classic_cheats::big_bertha_range;
+				const auto injury = e.stats.maxhp - std::min(e.stats.maxhp, e.stats.hp);
+				e.stats.maxhp = classic_cheats::big_bertha_hp;
+				e.stats.hp = e.stats.maxhp - std::min(e.stats.maxhp - 1, injury);
+				e.stats.attack = e.stats.attack_bld = classic_cheats::big_bertha_attack;
 				dirty_entities.emplace(e.ref);
 				++n;
 			}
 		}
-		return n ? tr("Cheat OK: Siêu Cẩu Đá +150 sát thương!") : tr("Chưa có Cẩu đá để cường hóa");
+		return n ? tr("Cheat OK: Big Bertha, tầm bắn 16, vùng nổ 10") : tr("Chưa có Cẩu đá để cường hóa");
 	}
 	if (code == "upsidflintmobile") {
 		unsigned n = 0;
@@ -738,9 +748,9 @@ std::string World::apply_cheat(unsigned pid, const std::string &raw) {
 		}
 		return n ? tr("Cheat OK: Thu phục toàn bộ thú hoang!") : tr("Không còn thú hoang Gaia");
 	}
-	if (code.rfind("kill", 0) == 0 && code.size() >= 5) {
+	if ((code.size() == 5 || (code.size() == 6 && code[4] == ' ')) && code.compare(0, 4, "kill") == 0) {
 		char last = code.back();
-		if (last >= '1' && last <= '8') {
+		if (last >= '1' && last <= '9') {
 			unsigned target_pid = unsigned(last - '0');
 			if (target_pid < players.size() && target_pid != pid) {
 				for (auto &kv : entities) {

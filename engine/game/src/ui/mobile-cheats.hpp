@@ -11,7 +11,7 @@ inline constexpr CheatChoice cheat_choices[] = {
     {"photon man", "Photon Man (Laser)"}, {"stormbilly", "Robot Stormbilly"}, {"e=mc2 trooper", "Pháo E=MC2"},
     {"medusa", "Medusa"}, {"convert this!", "Phù thủy Sét"}, {"king arthur", "King Arthur"},
     {"flying dutchman", "Thuyền ma"}, {"hoyohoyo", "Phù thủy 600HP"}, {"dark rain", "Cung R siêu cấp"},
-    {"icbm", "Pháo bẹt +100 tầm"}, {"jack be nimble", "Cẩu đá +150 công"}, {"upsidflintmobile", "Ngựa R siêu tốc"},
+    {"icbm", "Pháo bẹt: tầm 100"}, {"big bertha", "Cẩu đá Big Bertha"}, {"upsidflintmobile", "Ngựa R siêu tốc"},
     {"black rider", "Black Rider"}, {"grantlinkspence", "Thú cuồng nộ"}, {"gaia", "Thu phục thú"},
     {"diediedie", "Diệt toàn bộ AI"}, {"home run", "Thắng ngay"}, {"resign", "Tự đầu hàng"},
 };

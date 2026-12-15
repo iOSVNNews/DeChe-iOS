@@ -46,15 +46,15 @@ void UICache::show_mobile_hud() {
 	dl->AddLine(ImVec2(0, top_h), ImVec2(W, top_h), edge, u);
 	const char *names[] = {tr("GỖ"), tr("THỰC"), tr("VÀNG"), tr("ĐÁ"), tr("DÂN")};
 	const int values[] = {p.res.wood, p.res.food, p.res.gold, p.res.stone};
-	unsigned pop = 0, room = 0;
-	for (const Entity &ent : e->gv.entities) {
-		if (ent.playerid != e->cv.playerindex || !ent.is_alive() || is_resource(ent.type) || ent.type == EntityType::bird1) continue;
-		if (is_building(ent.type)) { if (!ent.is_constructing()) room += ent.bld_info().pop; }
-		else ++pop;
-	}
-	room = std::min(room, e->cv.scn.popcap);
 	auto *host = dynamic_cast<Server *>(e->server.get());
 	Development dev = host ? host->development(player_index()) : e->gv.hud.dev;
+	unsigned pop = 0, room = 0;
+	for (const Entity &ent : e->gv.entities) {
+		if (ent.playerid != e->cv.playerindex || !ent.is_alive() || is_resource(ent.type) || ent.type == EntityType::bird1 || is_objective(ent.type)) continue;
+		if (is_building(ent.type)) { if (!ent.is_constructing()) room += ent.bld_info().pop; }
+		else pop += population_halves_for(ent.type, dev.learned(Upgrade::logistics));
+	}
+	room = std::min(room, e->cv.scn.popcap);
 	const float inset = W > 1.95f * H ? 66 * u : 12 * u;
 	const float chip_w = (W - 2 * inset - 494 * u) / 6;
 	constexpr ImU32 chip_accents[] = {
@@ -64,7 +64,7 @@ void UICache::show_mobile_hud() {
 	if (chip_w > 18*u) for (int i = 0; i < 6; ++i) {
 		const float x = inset + i * chip_w;
 		const float w = chip_w - 4*u;
-		const bool at_limit = i == 4 && room && pop >= room;
+		const bool at_limit = i == 4 && room && pop >= 2u*room;
 		const ImU32 accent = at_limit ? warn : chip_accents[i];
 		const auto a = ImVec2(x, 5*u), b = ImVec2(x+w, 53*u);
 		dl->AddRectFilled(a, b, i == 5 ? IM_COL32(43, 40, 48, 255) : panel, 9*u);
@@ -78,7 +78,7 @@ void UICache::show_mobile_hud() {
 		fit(10*u, i == 5 ? tr("ĐỜI") : names[i], 12, muted);
 		char value[48];
 		if (i < 4) snprintf(value, sizeof value, "%d", values[i]);
-		else if (i == 4) snprintf(value, sizeof value, "%u/%u", pop, room);
+		else if (i == 4) snprintf(value, sizeof value, "%u%s/%u", pop / 2u, pop % 2u ? ".5" : "", room);
 		else snprintf(value, sizeof value, "%u", dev.age);
 		fit(25*u, value, 21, at_limit ? warn : ivory);
 	}
@@ -802,12 +802,8 @@ void UICache::show_mobile_hud() {
 			default: break;
 			}
 			auto missing_tech = [&](Upgrade u) -> std::string {
-				Upgrade pre = prerequisite_upgrade(u);
-				if (pre != Upgrade::count && !dev.learned(pre)) return std::string(tr("Cần ")) + tech_name(pre);
-				if (u == Upgrade::ballista_tower && !dev.learned(Upgrade::ballistics)) return std::string(tr("Cần ")) + tech_name(Upgrade::ballistics);
-				if (u == Upgrade::heavy_horse_archer && !dev.learned(Upgrade::composite_bow)) return std::string(tr("Cần ")) + tech_name(Upgrade::composite_bow);
-				if (u == Upgrade::heavy_catapult && !dev.learned(Upgrade::siege_craft)) return std::string(tr("Cần ")) + tech_name(Upgrade::siege_craft);
-				if (u == Upgrade::helepolis && !dev.learned(Upgrade::craftsmanship)) return std::string(tr("Cần ")) + tech_name(Upgrade::craftsmanship);
+				Upgrade pre = dev.missing_upgrade(u);
+				if (pre != Upgrade::count) return std::string(tr("Cần ")) + tech_name(pre);
 				return {};
 			};
 			auto render_techs = [&](size_t tbegin, size_t tend, int start_col = 0) {
@@ -853,11 +849,9 @@ void UICache::show_mobile_hud() {
 					for (int j=begin; j<end; ++j) {
 						auto type=recruits[j];
 						auto cost=p.init.cost(type);
-						bool civ_ok = civ_allows_unit(civ, type);
-						bool available = civ_ok && dev.age >= unlock_age(type);
+						auto need = training_requirement(type, dev, civ);
 						card(j-begin,bb::recruit+int(type),type,town ? tr("Xin dân") : unit_card_look(type, dev.completed).name,
-							!civ_ok ? tr("Văn minh khóa") : available ? price_label(cost) : tr("Cần đời ")+std::to_string(unlock_age(type)),
-							available && p.res.can_afford(cost));
+							need.empty() ? price_label(cost) : need, need.empty() && p.res.can_afford(cost));
 					}
 					auto q = host ? host->production(ent->ref) : e->gv.hud.production(ent->ref);
 					float x=start+2*cell,w=2*cell-8*u;

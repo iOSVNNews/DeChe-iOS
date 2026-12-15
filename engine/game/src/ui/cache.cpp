@@ -592,9 +592,8 @@ bool UICache::bb_action(int action) {
 			else e->client->entity_advance(b->ref);
 			return notify(gear ? tr("Đã yêu cầu nâng trang bị") : tr("Đã yêu cầu lên đời"), true);
 		}
-		if (dev.age<unlock_age(train)) return notify(tr("Chưa đủ đời"));
-		if (!civ_allows_unit(e->gv.players[player_index()].init.civilization(), train))
-			return notify(tr("Văn minh này không có quân này"));
+		const auto need = training_requirement(train, dev, e->gv.players[player_index()].init.civilization());
+		if (!need.empty()) return notify(need.c_str());
 		if (!res.can_afford(e->gv.players[player_index()].init.cost(train))) return notify(tr("Chưa đủ tài nguyên"));
 		auto q = server ? server->production(b->ref) : e->gv.hud.production(b->ref);
 		if (q.queued >= 5) return notify(tr("Hàng đợi đã đầy"));

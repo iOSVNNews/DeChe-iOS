@@ -1184,7 +1184,7 @@ void Engine::show_mobile_home() {
 				}
 			} else if (tab == 2) {
 				ImGui::Spacing();
-				panel.paragraph("Đế Chế Rebuild", amber, 31);
+				panel.paragraph("Đế Chế Rebuild 1", amber, 31);
 				panel.paragraph("© iOSVN", ivory, 21);
 				ImGui::Spacing();
 				ImGui::Separator();
@@ -1201,7 +1201,7 @@ void Engine::show_mobile_home() {
 					state->SetInt(log_id, bb::diag::export_log() ? 1 : -1);
 				const int result = state->GetInt(log_id);
 				if (result > 0)
-					panel.paragraph(tr("Đã lưu: Tệp > Trên iPhone/iPad > Đế Chế Rebuild > DeChe-diagnostics.txt"), mint, 17);
+					panel.paragraph(tr("Đã lưu: Tệp > Trên iPhone/iPad > Đế Chế Rebuild 1 > DeChe-diagnostics.txt"), mint, 17);
 				else if (result < 0)
 					panel.paragraph(tr("Không lưu được log. Hãy kiểm tra dung lượng trống rồi thử lại."), amber, 17);
 				panel.paragraph(tr("Chỉ ghi thời gian, nền tảng, bản dựng, chế độ, ô lưu và mã sự kiện. Không tự gửi log."), muted, 17);

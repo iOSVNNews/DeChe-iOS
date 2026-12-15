@@ -206,6 +206,7 @@ private:
 
 	bool can_place(EntityType t, int x, int y);
 	unsigned population(unsigned player, unsigned *cap = nullptr);
+	unsigned population_halves(unsigned player, unsigned *cap = nullptr);
 	void tick_training();
 	unsigned age_buildings(unsigned player, unsigned current_age) const;
 	bool can_advance(unsigned player) const;

@@ -98,6 +98,9 @@ constexpr Upgrade prerequisite_upgrade(Upgrade u) {
 	case U::long_sword: return U::broad_sword;
 	case U::legion: return U::long_sword;
 	case U::composite_bow: return U::improved_bow;
+	case U::heavy_horse_archer: return U::arch_armor3;
+	case U::scythe_chariot: return U::wheel;
+	case U::helepolis: return U::craftsmanship;
 	case U::cataphract: return U::heavy_cavalry;
 	case U::armored_elephant: return U::iron_shield;
 	case U::centurion: return U::phalanx;
@@ -117,6 +120,14 @@ constexpr Upgrade prerequisite_upgrade(Upgrade u) {
 	}
 }
 
+// Trainable at the correct age only after the PC unlock effect's
+// additional prerequisites (DAT techs 59, 68 and 118).
+constexpr Upgrade training_technology(EntityType t) {
+	if (t == EntityType::chariot || t == EntityType::chariot_archer) return Upgrade::wheel;
+	if (t == EntityType::fire_galley) return Upgrade::war_galley;
+	return Upgrade::count;
+}
+
 struct Development {
 	TechMask completed{};
 	Upgrade project=Upgrade::count;
@@ -125,22 +136,23 @@ struct Development {
 	bool permits(EntityType t) const {
 		if (t == EntityType::tower) return learned(Upgrade::tower);
 		if (t == EntityType::wall || t == EntityType::gate) return learned(Upgrade::wall);
-		return true;
+		const Upgrade pre = training_technology(t);
+		return pre == Upgrade::count || learned(pre);
+	}
+	Upgrade missing_upgrade(Upgrade u) const {
+		const Upgrade pre = prerequisite_upgrade(u);
+		if (pre != Upgrade::count && !learned(pre)) return pre;
+		if (u == Upgrade::ballista_tower && !learned(Upgrade::ballistics)) return Upgrade::ballistics;
+		if (u == Upgrade::juggernaught && !learned(Upgrade::engineering)) return Upgrade::engineering;
+		if (u == Upgrade::centurion && !learned(Upgrade::aristocracy)) return Upgrade::aristocracy;
+		if (u == Upgrade::legion && !learned(Upgrade::fanaticism)) return Upgrade::fanaticism;
+		if (u == Upgrade::cataphract && !learned(Upgrade::metallurgy)) return Upgrade::metallurgy;
+		if (u == Upgrade::scythe_chariot && !learned(Upgrade::nobility)) return Upgrade::nobility;
+		return Upgrade::count;
 	}
 	bool can_learn(Upgrade u) const {
-		if (u>=Upgrade::count || learned(u) || age<pc::techs[unsigned(u)].age || seconds) return false;
-		Upgrade pre = prerequisite_upgrade(u);
-		if (pre != Upgrade::count && !learned(pre)) return false;
-		if (u == Upgrade::ballista_tower && !learned(Upgrade::ballistics)) return false;
-		if (u == Upgrade::heavy_horse_archer && !learned(Upgrade::composite_bow)) return false;
-		if (u == Upgrade::heavy_catapult && !learned(Upgrade::siege_craft)) return false;
-		if (u == Upgrade::helepolis && !learned(Upgrade::craftsmanship)) return false;
-		if (u == Upgrade::juggernaught && !learned(Upgrade::engineering)) return false;
-		if (u == Upgrade::centurion && !learned(Upgrade::aristocracy)) return false;
-		if (u == Upgrade::legion && !learned(Upgrade::fanaticism)) return false;
-		if (u == Upgrade::cataphract && !learned(Upgrade::metallurgy)) return false;
-		if (u == Upgrade::scythe_chariot && !learned(Upgrade::nobility)) return false;
-		return true;
+		return u < Upgrade::count && !learned(u) && age >= pc::techs[unsigned(u)].age &&
+		       !seconds && missing_upgrade(u) == Upgrade::count;
 	}
 	Resources price(Upgrade u) const {
 		const auto &t=pc::techs[unsigned(u)];

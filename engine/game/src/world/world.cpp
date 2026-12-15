@@ -1,3 +1,4 @@
+#include "classic_cheats.hpp"
 #include "../localization.hpp"
 #include "../server.hpp"
 #ifdef BB_IOS
@@ -5,6 +6,7 @@
 #endif
 #include "pc_random_maps.hpp"
 #include "techtree.hpp"
+#include "campaign_goals.hpp"
 
 #include "../legacy/legacy.hpp"
 
@@ -469,17 +471,7 @@ void World::tick_entities() {
 				bool combat=!building && !harvesting && !healing && (!is_resource(t->type) || is_live_animal(t->type));
 				if (building || (harvesting ? ent.gather_tick(t->type) : (combat || healing) ? !ent.cooldown : !more)) {
 					if (combat || healing) {
-						unsigned ms=entity_info.at((unsigned)ent.type).reload_ms;
-						if (ent.type==EntityType::ballista && ent.has(Upgrade::helepolis)) ms = 1500;
-						if ((ent.type==EntityType::archer || ent.type==EntityType::chariot_archer ||
-						     ent.type==EntityType::horse_archer || ent.type==EntityType::elephant_archer) && ent.civ_tag=="Assyrian")
-							ms = ms * 3 / 4;
-						else if (ent.type==EntityType::catapult && ent.civ_tag=="Sumerian")
-							ms = ms * 3 / 4;
-						else if ((ent.type==EntityType::melee1 || ent.type==EntityType::swordsman) && ent.civ_tag=="Roman")
-							ms = ms * 4 / 5;
-						else if (ent.type==EntityType::priest && ent.has(Upgrade::fanaticism))
-							ms = ms * 2 / 3;
+						const unsigned ms = ent.reload_ms();
 						ent.cooldown=std::max(1u,ms*DEFAULT_TICKS_PER_SECOND/1000);
 					}
 					bool was_alive = t->is_alive();
@@ -489,8 +481,11 @@ void World::tick_entities() {
 						if (combat && (ent.type==EntityType::catapult || ent.type==EntityType::war_elephant ||
 						               ent.type==EntityType::bigdaddy || ent.type==EntityType::emc2) && !is_resource(t->type)) {
 							if (ent.type!=EntityType::war_elephant) spawn_particle(ParticleType::explode1, t->x, t->y);
+							const bool big_bertha = match_mode == MatchMode::Offline && scn.cheating &&
+							                        ent.type == EntityType::catapult &&
+							                        ent.bonus_range == classic_cheats::big_bertha_range;
 							float rad = (ent.type==EntityType::bigdaddy || ent.type==EntityType::emc2) ? 2.0f :
-								ent.type==EntityType::catapult ? 1.6f : 1.2f;
+								ent.type==EntityType::catapult ? (big_bertha ? classic_cheats::big_bertha_blast_radius : 1.6f) : 1.2f;
 							unsigned splash = std::max(1u, ent.stats.attack / (ent.type==EntityType::war_elephant ? 3u : 2u));
 							for (auto &skv : entities) {
 								Entity &other = skv.second;
@@ -617,6 +612,19 @@ void World::tick_players() {
 		if (p.alive) {
 			alive_teams.emplace(p.init.team);
 			p.tick(wv);
+		}
+	}
+
+	// Scenario goals take priority over skirmish victory, even after an
+	// opponent disappears. Ownership updates at the same one-second cadence.
+	if (match_mode == MatchMode::Offline && map_mode == 2 && campaign_loaded) {
+		if (const auto *rule = campaign::rule(map_index)) {
+			if (!players[1].alive) { stop(0); return; }
+			if (strategy_ticks % DEFAULT_TICKS_PER_SECOND == 0) {
+				unsigned winner = rule->winner({entities, players});
+				if (winner && winner < players.size()) stop(players[winner].init.team);
+			}
+			return;
 		}
 	}
 
@@ -1381,29 +1389,19 @@ static void apply_civ_bonuses(Entity &e, const std::string &civ) {
 	e.civ_tag = civ;
 	if (civ == "Sumerian" && is_worker(e.type)) {
 		e.stats.maxhp = e.stats.hp = 40;
-	} else if (civ == "Egyptian" && (e.type == EntityType::chariot || e.type == EntityType::chariot_archer)) {
-		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 133 / 100;
 	} else if (civ == "Babylonian" && (e.type == EntityType::wall || e.type == EntityType::gate || e.type == EntityType::tower)) {
 		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 150 / 100;
 	} else if (civ == "Shang" && (e.type == EntityType::wall || e.type == EntityType::gate)) {
 		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 150 / 100;
-	} else if (civ == "Hittite") {
-		if (e.type == EntityType::archer || e.type == EntityType::horse_archer ||
-		    e.type == EntityType::chariot_archer || e.type == EntityType::elephant_archer) {
+	} else if (is_soldier(e.type) || is_boat(e.type)) {
+		e.stats.maxhp = e.stats.hp = e.tier_hp(e.upgrades);
+		if (civ == "Hittite" && (e.type == EntityType::archer || e.type == EntityType::horse_archer ||
+		    e.type == EntityType::chariot_archer || e.type == EntityType::elephant_archer)) {
 			++e.stats.attack; ++e.stats.attack_bld;
-		} else if (e.type == EntityType::catapult || e.type == EntityType::ballista) {
-			e.stats.maxhp = e.stats.hp = e.stats.maxhp * 150 / 100;
 		}
-	} else if (civ == "Choson" && (e.type == EntityType::melee1 || e.type == EntityType::swordsman || e.type == EntityType::hoplite)) {
-		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 120 / 100;
-	} else if ((civ == "Minoan" || civ == "Yamato") && (e.type == EntityType::warship || e.type == EntityType::fire_galley)) {
-		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 125 / 100;
-	} else if (civ == "Carthaginian" && (e.type == EntityType::camel || e.type == EntityType::war_elephant || e.type == EntityType::elephant_archer || e.type == EntityType::fire_galley)) {
-		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 125 / 100;
-	} else if (civ == "Palmyran" && e.type == EntityType::camel) {
-		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 115 / 100;
-	} else if (civ == "Macedonian" && (e.type == EntityType::hoplite || e.type == EntityType::catapult || e.type == EntityType::ballista)) {
-		e.stats.maxhp = e.stats.hp = e.stats.maxhp * 120 / 100;
+		if (civ == "Carthaginian" && e.type == EntityType::fire_galley) {
+			e.stats.attack += 6; e.stats.attack_bld += 6;
+		}
 	}
 }
 
@@ -1474,6 +1472,10 @@ bool World::can_place(EntityType type, int x, int y) {
 }
 
 unsigned World::population(unsigned player, unsigned *cap) {
+	return (population_halves(player, cap) + 1u) / 2u;
+}
+
+unsigned World::population_halves(unsigned player, unsigned *cap) {
 	unsigned halves = 0, room = 0;
 	bool logistics = player < players.size() && players[player].development.learned(Upgrade::logistics);
 
@@ -1486,15 +1488,14 @@ unsigned World::population(unsigned player, unsigned *cap) {
 			if (!e.is_constructing())
 				room += e.bld_info().pop;
 		} else {
-			bool half = logistics && (producer_for(e.type) == EntityType::barracks || producer_for(e.type) == EntityType::range);
-			halves += half ? 1u : 2u;
+			halves += population_halves_for(e.type, logistics);
 		}
 	}
 
 	if (cap)
 		*cap = std::min(room, scn.popcap);
 
-	return (halves + 1u) / 2u;
+	return halves;
 }
 
 ProductionStatus World::production(IdPoolRef building) {
@@ -1510,7 +1511,8 @@ bool World::queue_unit(Entity &building, EntityType type) {
 	if ((unsigned)type >= entity_info.size() || !building.task_train_unit(type))
 		return false;
 	Player &owner = players.at(building.playerid);
-	if (owner.development.age<unlock_age(type) || !civ_allows_unit(owner.init.civilization(), type)) return false;
+	if (owner.development.age < unlock_age(type) || !owner.development.permits(type) ||
+	    !civ_allows_unit(owner.init.civilization(), type)) return false;
 	Resources cost = owner.init.cost(type);
 	TrainQueue &q = train_queues[building.ref];
 	if (q.units.size() >= 5 || !owner.res.can_afford(cost))
@@ -1536,9 +1538,10 @@ void World::tick_training() {
 
 		if (q.ticks < need) ++q.ticks;
 		if (q.ticks >= need) {
-			unsigned cap = 0, pop = population(b->playerid, &cap);
+			unsigned cap = 0, pop = population_halves(b->playerid, &cap);
+			const bool logistics = players.at(b->playerid).development.learned(Upgrade::logistics);
 
-			if (pop < cap) {
+			if (pop + population_halves_for(type, logistics) <= 2u * cap) {
 				WorldView view(*this);
 				bool placed = false;
 				for (int r=2; r<=5 && !placed; ++r)
@@ -1811,6 +1814,10 @@ void World::create_entities() {
 				campaign_has_enemies = true;
 		}
 		if (p1_alive) {
+			if (match_mode == MatchMode::Offline) {
+				if (const auto *rule = campaign::rule(map_index))
+					campaign_briefing = ui_language() == UiLanguage::Vietnamese ? rule->vi : rule->en;
+			}
 			if (map_index==0) campaign_briefing="Săn thú · Phát triển làng đến 7 dân.";
 			if (map_index==1) campaign_briefing="Hái quả · Xây kho chứa, kho lương và bến thuyền.";
 			if (map_index==3 || map_index==59) campaign_briefing="Phát triển lên đời II.";

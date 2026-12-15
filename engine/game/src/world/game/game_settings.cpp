@@ -33,6 +33,8 @@ Resources PlayerSetting::cost(EntityType type) const {
 	}
 	if (civ == "Minoan" && type == EntityType::farm)
 		result.wood = result.wood * 75 / 100;
+	if (civ == "Choson" && type == EntityType::priest)
+		result.gold = result.gold * 68 / 100;
 	if (civ == "Choson" && type == EntityType::tower)
 		result.stone = result.stone * 80 / 100;
 	if (civ == "Yamato" && (type == EntityType::scout || type == EntityType::cavalry || type == EntityType::horse_archer)) {
@@ -44,8 +46,8 @@ Resources PlayerSetting::cost(EntityType type) const {
 		result.gold = result.gold * 75 / 100;
 	}
 	if (civ == "Macedonian" && (type == EntityType::catapult || type == EntityType::ballista)) {
-		result.wood = result.wood * 75 / 100;
-		result.gold = result.gold * 75 / 100;
+		result.wood /= 2;
+		result.gold /= 2;
 	}
 	if (civ == "Minoan" && is_boat(type))
 		result.wood = result.wood * 70 / 100;

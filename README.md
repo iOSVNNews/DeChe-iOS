@@ -1,14 +1,14 @@
-# Đế Chế Rebuild cho iPhone
+# Đế Chế 1
 
-Một bản Đế Chế cho iPhone và iPad, có điều khiển cảm ứng và chơi với tối đa 7 đối thủ máy. Bạn cũng có thể rủ bạn bè tạo phòng LAN. Đây là dự án của người hâm mộ, không phải bản phát hành chính thức của Microsoft.
+Đế Chế Rebuild 1 là bản Đế Chế cho iPhone và iPad, có điều khiển cảm ứng và chơi với tối đa 7 đối thủ máy. Bạn cũng có thể rủ bạn bè tạo phòng LAN. Đây là dự án của người hâm mộ, không phải bản phát hành chính thức của Microsoft.
 
-**[Tải DeChe.ipa](https://github.com/iOSVNNews/DeChe-iOS/releases/latest/download/DeChe.ipa)** · [Xem các bản phát hành](https://github.com/iOSVNNews/DeChe-iOS/releases) · [Báo lỗi](https://github.com/iOSVNNews/DeChe-iOS/issues)
+**[Tải Đế Chế Rebuild 1](https://github.com/iOSVNNews/DeChe-iOS/releases/latest/download/DeChe-Rebuild-1.ipa)** · [Xem các bản phát hành](https://github.com/iOSVNNews/DeChe-iOS/releases) · [Báo lỗi](https://github.com/iOSVNNews/DeChe-iOS/issues)
 
 ![Căn cứ Yamato bên bờ sông trên bản đồ Birth of Rome](docs/screenshots/rome-wide.png)
 
 ## Cài game
 
-Game chạy ngang trên iPhone và iPad từ iOS 15. Tải `DeChe.ipa` trong mục **Assets** của bản phát hành mới nhất. Ký IPA bằng chứng chỉ cá nhân của riêng bạn trước khi cài; lần đầu mở, đợi game giải nén dữ liệu.
+Game chạy ngang trên iPhone và iPad từ iOS 15. Tải `DeChe-Rebuild-1.ipa` trong mục **Assets** của bản phát hành mới nhất. Ký IPA bằng chứng chỉ cá nhân của riêng bạn trước khi cài; lần đầu mở, đợi game giải nén dữ liệu.
 
 - **Miễn phí:** Dùng [Sideloadly](https://sideloadly.io/) trên Windows hoặc macOS, kết nối iPhone rồi chọn file IPA và ký bằng Apple ID cá nhân. Nếu thích quản lý app ngay trên iPhone, dùng AltStore Classic: cài AltServer trên [Windows](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) hoặc [macOS](https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos), sau đó nhập IPA từ **My Apps → +**.
 - **Ký theo tài khoản developer cá nhân trả phí:** Đăng ký [Apple Developer Program](https://developer.apple.com/help/account/membership/program-enrollment). Để ký kiểu Ad Hoc, cần chứng chỉ phân phối và [hồ sơ ký có UDID của thiết bị](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/). Đây là lựa chọn trả phí, không bắt buộc nếu chỉ muốn chơi thử. Không gửi mật khẩu Apple ID hoặc khóa ký cho người bán chứng chỉ.
@@ -29,11 +29,11 @@ Nếu đang dùng bản cũ, **sao lưu file trận trước khi cập nhật**.
 
 [Hướng dẫn điều khiển, xây nhà và làm ruộng](docs/GAMEPLAY.md)
 
-**English:** Download `DeChe.ipa` from [Releases](https://github.com/iOSVNNews/DeChe-iOS/releases). On first launch, open **Cài đặt → Ngôn ngữ → English**. The interface switches immediately.
+**English:** Download `DeChe-Rebuild-1.ipa` from [Releases](https://github.com/iOSVNNews/DeChe-iOS/releases). On first launch, open **Cài đặt → Ngôn ngữ → English**. The interface switches immediately.
 
 ## Nếu gặp lỗi
 
-Để bắt lỗi, hãy thử lại thao tác gặp sự cố. Nếu game thoát, mở lại rồi chọn **Cài đặt → Giới thiệu → Xuất log**. Mở **Tệp → Trên iPhone/iPad → Đế Chế Rebuild → DeChe-diagnostics.txt**. Mỗi lần xuất sẽ thay bản báo cáo trước. Game giữ tối đa 128 mốc gần nhất, kể cả trước khi mở lại, với giờ UTC, nền tảng, bản dựng, chế độ, số ô và mã sự kiện. Không ghi tên, chat, địa chỉ hay nội dung trận vào báo cáo. Không có dữ liệu nào được tự gửi. Chỉ đính kèm tệp này nếu bạn muốn, không dùng `log.txt` thô.
+Để bắt lỗi, hãy thử lại thao tác gặp sự cố. Nếu game thoát, mở lại rồi chọn **Cài đặt → Giới thiệu → Xuất log**. Mở **Tệp → Trên iPhone/iPad → Đế Chế Rebuild 1 → DeChe-diagnostics.txt**. Mỗi lần xuất sẽ thay bản báo cáo trước. Game giữ tối đa 128 mốc gần nhất, kể cả trước khi mở lại, với giờ UTC, nền tảng, bản dựng, chế độ, số ô và mã sự kiện. Không ghi tên, chat, địa chỉ hay nội dung trận vào báo cáo. Không có dữ liệu nào được tự gửi. Chỉ đính kèm tệp này nếu bạn muốn, không dùng `log.txt` thô.
 
 Mở một [GitHub issue](https://github.com/iOSVNNews/DeChe-iOS/issues) và ghi phiên bản game, đời máy, bản iOS, các bước làm lỗi xuất hiện và bạn đang chơi offline hay online. Với lỗi lưu/tải, ghi thêm bản đồ, số người và bản lưu được tạo từ phiên bản nào. Ảnh hoặc video ngắn rất hữu ích.
 
