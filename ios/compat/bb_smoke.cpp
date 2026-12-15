@@ -188,8 +188,16 @@ public:
 	static void checkResearch() {
 		auto *host = dynamic_cast<Server *>(eng->server.get());
 		if (!host) throw std::runtime_error("Missing local host");
-		if (!host->development(eng->cv.playerindex).seconds && eng->ui.feedback != aoe::tr("Cần 2 nhà đời 1"))
-			throw std::runtime_error("Research button did not start or explain age requirement");
+		const auto pid = eng->cv.playerindex;
+		const auto dev = host->development(pid);
+		const auto have = host->age_buildings(pid);
+		if (have < 2) {
+			const std::string expected = aoe::tr("Cần 2 loại nhà khác nhau ở đời ") + std::to_string(dev.age);
+			if (dev.seconds || eng->ui.feedback != expected)
+				throw std::runtime_error("Age advancement must reject fewer than two distinct building types: " + eng->ui.feedback);
+		} else if (!dev.seconds || dev.equipping || dev.project != Upgrade::count) {
+			throw std::runtime_error("Age advancement button did not start the age research: " + eng->ui.feedback);
+		}
 	}
 	static void checkOverview(bool open) {
 		if ((eng->ui.mobile_panel == bb::overview) != open) throw std::runtime_error("Overview state mismatch");
