@@ -20,6 +20,7 @@
 
 #include <dirent.h>
 #include <ifaddrs.h>
+#include <net/if.h>
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -808,10 +809,44 @@ std::string local_ip() {
 
 namespace {
 constexpr uint16_t kLanBeaconPort = 32769;
+constexpr uint64_t kProbeEveryMs = 2000;   // while no room is visible
+constexpr uint64_t kRebindEveryMs = 6000;  // re-open the listener if still nothing
 int g_lan_pub = -1;
 int g_lan_sub = -1;
 uint64_t g_last_adv = 0;
+uint64_t g_sub_born = 0;
+uint64_t g_last_probe = 0;
 std::vector<LanRoom> g_lan_rooms;
+
+// 255.255.255.255 plus the directed broadcast address of every active Wi-Fi / hotspot
+// interface. Some networks and iOS hotspots drop the limited broadcast.
+std::vector<in_addr_t> lan_targets() {
+	std::vector<in_addr_t> out;
+	out.push_back(htonl(INADDR_BROADCAST));
+	struct ifaddrs *ifap = nullptr;
+	if (getifaddrs(&ifap) != 0 || !ifap) return out;
+	for (struct ifaddrs *ifa = ifap; ifa; ifa = ifa->ifa_next) {
+		if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
+		const unsigned want = IFF_UP | IFF_BROADCAST;
+		if ((ifa->ifa_flags & want) != want || (ifa->ifa_flags & IFF_LOOPBACK)) continue;
+		if (!ifa->ifa_dstaddr) continue;  // ifa_broadaddr on the BSDs
+		auto *bc = reinterpret_cast<const sockaddr_in *>(ifa->ifa_dstaddr);
+		if (bc->sin_family != AF_INET || !bc->sin_addr.s_addr) continue;
+		if (std::find(out.begin(), out.end(), bc->sin_addr.s_addr) == out.end()) out.push_back(bc->sin_addr.s_addr);
+	}
+	freeifaddrs(ifap);
+	return out;
+}
+
+void send_lan(int fd, const char *msg, size_t len) {
+	for (in_addr_t to : lan_targets()) {
+		sockaddr_in dst{};
+		dst.sin_family = AF_INET;
+		dst.sin_port = htons(kLanBeaconPort);
+		dst.sin_addr.s_addr = to;
+		sendto(fd, msg, len, 0, reinterpret_cast<sockaddr *>(&dst), sizeof dst);
+	}
+}
 } // namespace
 
 void advertise_lan(bool active, const std::string &host_name, uint16_t port,
@@ -837,18 +872,25 @@ void advertise_lan(bool active, const std::string &host_name, uint16_t port,
 	int len = snprintf(msg, sizeof msg, "DECHE_LAN_V1|%u|%u|%u|%u|%s",
 		unsigned(port), players, max_players, map_mode, safe.c_str());
 	if (len <= 0) return;
-	sockaddr_in dst{};
-	dst.sin_family = AF_INET;
-	dst.sin_port = htons(kLanBeaconPort);
-	dst.sin_addr.s_addr = htonl(INADDR_BROADCAST);
-	sendto(g_lan_pub, msg, size_t(len), 0, reinterpret_cast<sockaddr *>(&dst), sizeof dst);
+	send_lan(g_lan_pub, msg, size_t(len));
 }
 
 std::vector<LanRoom> poll_lan_rooms() {
+	uint64_t now = SDL_GetTicks64();
+	// A socket that only listens never makes iOS ask for Local Network access and
+	// receives nothing until it is granted. While no room is visible, re-open the
+	// listener now and then so it starts working right after the player allows it.
+	if (g_lan_sub >= 0 && g_lan_rooms.empty() && now - g_sub_born > kRebindEveryMs) {
+		close(g_lan_sub);
+		g_lan_sub = -1;
+	}
 	if (g_lan_sub < 0) {
 		g_lan_sub = socket(AF_INET, SOCK_DGRAM, 0);
+		g_sub_born = now;
+		g_last_probe = 0;
 		if (g_lan_sub >= 0) {
 			int yes = 1;
+			setsockopt(g_lan_sub, SOL_SOCKET, SO_BROADCAST, &yes, sizeof yes);
 			setsockopt(g_lan_sub, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
 #ifdef SO_REUSEPORT
 			setsockopt(g_lan_sub, SOL_SOCKET, SO_REUSEPORT, &yes, sizeof yes);
@@ -864,7 +906,12 @@ std::vector<LanRoom> poll_lan_rooms() {
 			}
 		}
 	}
-	uint64_t now = SDL_GetTicks64();
+	if (g_lan_sub >= 0 && g_lan_rooms.empty() && now - g_last_probe >= kProbeEveryMs) {
+		// Sending (not only listening) is what triggers the Local Network prompt.
+		static const char probe[] = "DECHE_LAN_PROBE|1";
+		send_lan(g_lan_sub, probe, sizeof probe - 1);
+		g_last_probe = now;
+	}
 	if (g_lan_sub >= 0) {
 		char buf[256];
 		sockaddr_in src{};

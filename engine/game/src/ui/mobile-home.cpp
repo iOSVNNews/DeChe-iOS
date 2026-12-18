@@ -412,9 +412,15 @@ void Engine::show_mobile_home() {
 					ImGui::TextColored(ImVec4(0.62f, 0.85f, 1.0f, 1.0f), tr("Phòng đang mở trên Wi-Fi / LAN (UDP 32769)"));
 					ImGui::Separator();
 					auto rooms = bb::poll_lan_rooms();
+					static double scan_since = 0;
+					if (!rooms.empty() || scan_since == 0) scan_since = ImGui::GetTime();
 					if (rooms.empty()) {
 						ImGui::Spacing();
 						ImGui::TextColored(ImVec4(0.75f, 0.72f, 0.65f, 1.0f), tr("Đang quét phòng cùng mạng Wi-Fi..."));
+						if (ImGui::GetTime() - scan_since > 6.0) {
+							ImGui::Spacing();
+							ImGui::TextWrapped("%s", tr("Chưa thấy phòng nào. Hãy bấm Cho phép khi iPhone hỏi quyền Mạng cục bộ. Nếu đã chọn Không cho phép: Cài đặt > Đế Chế Rebuild 1 > bật Mạng cục bộ. Hai máy phải cùng Wi-Fi, hoặc nhập IP của chủ phòng ở bên trái rồi bấm Kết nối trực tiếp."));
+						}
 					}
 					for (size_t ri = 0; ri < rooms.size(); ++ri) {
 						const auto &r = rooms[ri];
