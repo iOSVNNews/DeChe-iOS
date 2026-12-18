@@ -80,7 +80,5 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Đế Chế dùng mạng nội bộ để chơi cùng máy khác trong cùng Wi-Fi.</string>
 </dict>
 </plist>
