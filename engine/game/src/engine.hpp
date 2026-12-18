@@ -211,6 +211,7 @@ private:
 	void display_ui_tasks();
 	void show_init();
 	void show_mobile_home();
+	void show_mobile_online(const ImVec2 &origin, float W, float H, float u, ImFont *font);
 	bool mobile_home_active() const;
 	void show_gameover();
 

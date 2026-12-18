@@ -540,20 +540,78 @@ void Engine::display(gfx::GLprogram &prog, GLuint vao) {
 	GLCHK;
 }
 
+namespace {
+
+// Background task names come from the original engine in English. Show them in
+// the game's own language and never expose raw engine wording to the player.
+const char *task_text(const std::string &s) {
+	static const std::pair<const char *, const char *> known[] = {
+		{"Verifying game data", "Đang kiểm tra dữ liệu game"},
+		{"Loading interface data", "Nạp giao diện"},
+		{"Loading terrain data", "Nạp địa hình"},
+		{"Loading game entities data", "Nạp đơn vị và công trình"},
+		{"Packing graphics", "Ghép đồ họa"},
+		{"Load chat audio", "Nạp âm thanh trò chuyện"},
+		{"Load game audio", "Nạp âm thanh trận đấu"},
+		{"Load localisation data", "Nạp ngôn ngữ"},
+		{"Starting single player game", "Đang vào trận"},
+		{"Initializing player settings", "Khởi tạo người chơi"},
+		{"Starting client", "Đang vào phòng"},
+		{"Starting server", "Đang tạo phòng"},
+		{"Connecting to host", "Đang kết nối tới chủ phòng"},
+		{"Creating network area", "Tạo vùng mạng"},
+	};
+	for (const auto &k : known)
+		if (s == k.first) return tr(k.second);
+	return s.c_str();
+}
+
+} // namespace
+
 void Engine::display_ui_tasks() {
 	ZoneScoped;
 
 	// XXX this is racey but okay ish?
-	if (!ui_tasks.size())
+	static double busy_since = -1;
+	if (!ui_tasks.size()) {
+		busy_since = -1;
 		return;
+	}
+	// Short tasks (a cached data check, a LAN hello) finish before anyone could
+	// read a dialog. Showing one anyway is the flash of raw UI players saw.
+	if (busy_since < 0) busy_since = ImGui::GetTime();
+	if (ImGui::GetTime() - busy_since < 0.5) return;
 
 	std::lock_guard<std::mutex> lock(m_ui);
-	const char *title = "Loading... please wait";
+	static const char title[] = "###deche-loading";
+
+	ImGuiViewport *vp = ImGui::GetMainViewport();
+	const float u = std::max(0.6f, vp->WorkSize.y / 600.0f);
+	ImFont *font = fnt.copper.fnt ? fnt.copper.fnt : ImGui::GetFont();
+	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.10f, 0.075f, 0.055f, 0.99f));
+	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.86f, 0.70f, 0.42f, 0.90f));
+	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.97f, 0.94f, 0.88f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.16f, 0.12f, 0.09f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ImVec4(0.80f, 0.55f, 0.22f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.17f, 0.11f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.42f, 0.27f, 0.13f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.67f, 0.43f, 0.19f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0, 0, 0, 0.55f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22, 18));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8, 10));
+	ImGui::PushFont(font);
+	const float base = font->FontSize * ImGui::GetIO().FontGlobalScale;
 
 	ImGui::OpenPopup(title);
-	ImGui::SetNextWindowSize(ImVec2(400, 0));
+	ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f),
+		ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize(ImVec2(std::min(440 * u, vp->WorkSize.x - 40), 0));
 
-	if (ImGui::BeginPopupModal(title, NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
+	if (ImGui::BeginPopupModal(title, NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings)) {
+		ImGui::SetWindowFontScale(std::clamp(u * 28.0f, 16.0f, 22.0f) / base);
 		int i = 0;
 		unsigned cancellable = 0;
 		char label[32];
@@ -562,22 +620,28 @@ void Engine::display_ui_tasks() {
 			UI_Task &tsk = it->second;
 
 			float f = (float)tsk.steps / tsk.total;
-			DrawTextWrapped(tsk.title);
-			ImGui::ProgressBar(f, ImVec2(-1, 0));
-			DrawTextWrapped(tsk.desc);
+			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.93f, 0.76f, 0.50f, 1.0f));
+			DrawTextWrapped(task_text(tsk.title));
+			ImGui::PopStyleColor();
+			ImGui::ProgressBar(f, ImVec2(-1, 14 * u), "");
+			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.78f, 0.73f, 0.65f, 1.0f));
+			DrawTextWrapped(task_text(tsk.desc));
+			ImGui::PopStyleColor();
 
-			snprintf(label, sizeof label, "Cancel##%d", i);
-			if (tsk.is_cancellable())
+			snprintf(label, sizeof label, "%s##%d", tr("Hủy"), i);
+			// Cancelling the one-off data check would only leave a broken menu.
+			const bool can_cancel = tsk.is_cancellable() && tsk.title != "Verifying game data";
+			if (can_cancel)
 				++cancellable;
 
-			if (tsk.is_cancellable() && ImGui::Button(label))
+			if (can_cancel && ImGui::Button(label, ImVec2(110 * u, 0)))
 				it = eng->ui_tasks.erase(it);
 			else
 				++it;
 		}
 
 		// only show when more than one can be cancelled
-		if (cancellable > 1 && ImGui::Button("Cancel all tasks")) {
+		if (cancellable > 1 && ImGui::Button(tr("Hủy tất cả"))) {
 			for (auto it = eng->ui_tasks.begin(); it != eng->ui_tasks.end();) {
 				UI_Task &tsk = it->second;
 				if (tsk.is_cancellable())
@@ -589,6 +653,9 @@ void Engine::display_ui_tasks() {
 
 		ImGui::EndPopup();
 	}
+	ImGui::PopFont();
+	ImGui::PopStyleVar(5);
+	ImGui::PopStyleColor(9);
 }
 
 void Engine::push_error(const char *func, const std::string &msg) {

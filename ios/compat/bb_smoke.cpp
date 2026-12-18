@@ -9,6 +9,9 @@
 #define MINIZ_HEADER_FILE_ONLY
 #include <miniz.c>
 #include <cstdlib>
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <cstring>
 #include <filesystem>
 #include <stdexcept>
@@ -38,6 +41,8 @@ public:
 		eng->cfg.random_map=1;
 		eng->cfg.random_size=3;
 	}
+	static void openOnline() { next_menu_state = MenuState::multiplayer_menu; }
+	static void hostRoom() { eng->start_server(32768); }
 	static void checkAgeChoices(int player, int ai = 0) {
 		const auto &cfg = eng->cfg;
 		IniParser ini(cfg.path.empty() ? "config.ini" : cfg.path.c_str());
@@ -289,7 +294,55 @@ void render_smoke_input() {
 	}
 }
 
+
+// Dev-only: DECHE_ONLINE_SMOKE=<dir> captures the loading overlay, the Online / LAN hub and the lobby at iPhone size.
+static void save_shot(const char *output, const char *name) {
+	int w, h;
+	SDL_GL_GetDrawableSize(SDL_GL_GetCurrentWindow(), &w, &h);
+	std::vector<unsigned char> pixels((size_t)w * h * 4), row((size_t)w * 4);
+	glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+	for (int y = 0; y < h / 2; ++y) {
+		auto top = pixels.data() + (size_t)y * w * 4;
+		auto bottom = pixels.data() + (size_t)(h - y - 1) * w * 4;
+		memcpy(row.data(), top, row.size()); memcpy(top, bottom, row.size()); memcpy(bottom, row.data(), row.size());
+	}
+	size_t size = 0;
+	void *png = tdefl_write_image_to_png_file_in_memory(pixels.data(), w, h, 4, &size);
+	if (!png) throw std::runtime_error("Cannot encode online screenshot");
+	std::filesystem::create_directories(output);
+	FILE *file = fopen((std::filesystem::path(output) / name).string().c_str(), "wb");
+	if (!file) { std::free(png); throw std::runtime_error("Cannot save online screenshot"); }
+	fwrite(png, 1, size, file); fclose(file); std::free(png);
+	printf("[smoke] saved %s\n", name);
+}
+
+static bool online_smoke_frame(const char *output, bool ready, const std::string &error, bool in_game) {
+	static int loading = 0, home = 0;
+	if (!error.empty()) throw std::runtime_error(error);
+	if (in_game) return true;
+	if (!ready) {
+		if (++loading == 1) { SDL_SetWindowMinimumSize(SDL_GL_GetCurrentWindow(), 320, 240); SDL_SetWindowSize(SDL_GL_GetCurrentWindow(), 844, 390); }
+		if (loading == 6 || loading == 40) save_shot(output, loading == 6 ? "loading-a.png" : "loading-b.png");
+		return false;
+	}
+	++home;
+	if (home == 12) { save_shot(output, "home-phone.png"); aoe::ui::MobileSmoke::openOnline(); }
+	if (home == 20 || home == 30) {
+		// Pretend another device is hosting so the room list has a row to draw.
+		const char msg[] = "DECHE_LAN_V1|32768|2|8|0|Phòng của Long";
+		int fd = socket(AF_INET, SOCK_DGRAM, 0);
+		sockaddr_in to{}; to.sin_family = AF_INET; to.sin_port = htons(32769); inet_pton(AF_INET, "127.0.0.1", &to.sin_addr);
+		sendto(fd, msg, sizeof msg - 1, 0, (sockaddr *)&to, sizeof to);
+		close(fd);
+	}
+	if (home == 40) { save_shot(output, "online.png"); aoe::ui::MobileSmoke::hostRoom(); }
+	if (home == 50) save_shot(output, "starting-host.png");
+	if (home == 140) { save_shot(output, "lobby.png"); return true; }
+	return false;
+}
+
 bool render_smoke_frame(bool ready, const std::string &error, bool in_game) {
+	if (const char *online = std::getenv("DECHE_ONLINE_SMOKE")) return online_smoke_frame(online, ready, error, in_game);
 	const bool fog_only = std::getenv("DECHE_FOG_SMOKE") != nullptr;
 	const char *output = std::getenv("DECHE_RENDER_SMOKE");
 	if (!output) return false;
